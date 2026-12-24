@@ -35,7 +35,7 @@ pub struct Opened {
 
 pub struct File {
     pub json: Value,
-    /// Cut to `byteLength`. `None` if the buffer has no data or it could not be read.
+    /// All bytes, which may be more than `byteLength`. `None` if the buffer has no data or it could not be read.
     pub buffers: Vec<Option<Vec<u8>>>,
     /// Only images with a `uri`. `image` also finds those in a buffer view.
     images: Vec<Option<Vec<u8>>>,
@@ -63,7 +63,7 @@ pub fn open(path: &Path) -> Opened {
     // The name decides, as in the validator, and only without one of the two endings the first bytes do.
     let ending = path.extension().map(|e| e.to_ascii_lowercase());
     let glb = ending.as_ref().is_some_and(|e| e == "glb") || (bytes.starts_with(b"glTF") && ending.is_none_or(|e| e != "gltf"));
-    let (text, bin) = if glb { container(&bytes, &mut out) } else { (Some(&bytes[..]), None) };
+    let (text, bin, stopped) = if glb { container(&bytes, &mut out) } else { (Some(&bytes[..]), None, false) };
     let Some(mut text) = text else { return out };
     if text.first() == Some(&0xef) {
         out.errors.push(Issue::new("INVALID_JSON", "", "Invalid JSON: it must not start with a byte order mark."));
@@ -83,6 +83,11 @@ pub fn open(path: &Path) -> Opened {
 
     let folder = path.parent().unwrap_or(Path::new(""));
     let mut file = File { json, buffers: vec![], images: vec![] };
+    // As in the validator: without the end of the file, nothing that belongs to it is read.
+    if stopped {
+        out.file = Some(file);
+        return out;
+    }
     for (i, buffer) in list(&file.json, "buffers").iter().enumerate() {
         let at = format!("/buffers/{i}");
         let mut data = resource(buffer, &at, folder, true, &mut out);
@@ -93,12 +98,11 @@ pub fn open(path: &Path) -> Opened {
                 out.errors.push(Issue::new("BUFFER_MISSING_GLB_DATA", &at, "The buffer means the BIN chunk, and there is none."));
             }
         }
-        if let (Some(data), Some(length)) = (&mut data, whole(&buffer["byteLength"])) {
+        if let (Some(data), Some(length)) = (&data, whole(&buffer["byteLength"])) {
             if data.len() < length {
                 let message = format!("The buffer has {} bytes and declares {length}.", data.len());
                 out.errors.push(Issue::new("BUFFER_BYTE_LENGTH_MISMATCH", &at, message));
             }
-            data.truncate(length);
         }
         file.buffers.push(data);
     }
@@ -185,7 +189,10 @@ impl File {
     /// Takes the elements out of the view that `from` names, without the gaps between them.
     fn pack(&self, from: &Value, component: usize, columns: usize, rows: usize, count: usize) -> Option<Vec<u8>> {
         let view = whole(&from["bufferView"])?;
-        let data = self.view(view)?;
+        // A view may reach past its buffer, which is told, and an accessor in it still not.
+        let length = whole(&self.json["bufferViews"][view]["byteLength"])?;
+        let data = self.buffers.get(whole(&self.json["bufferViews"][view]["buffer"])?)?.as_ref()?;
+        let data = data.get(whole_or(&self.json["bufferViews"][view]["byteOffset"], 0)?..)?;
         let column = rows * size(component)?;
         // Each column of a matrix starts at a multiple of 4 bytes.
         let step = if columns > 1 { column.next_multiple_of(4) } else { column };
@@ -201,7 +208,7 @@ impl File {
             return None;
         }
         let end = stride.checked_mul(count - 1)?.checked_add(start)?.checked_add(span)?;
-        if (stride < span || end > data.len()) && !crate::fault("bounds") {
+        if (stride < span || end > length.min(data.len())) && !crate::fault("bounds") {
             return None;
         }
         let mut out = Vec::with_capacity(count * columns * column);
@@ -308,8 +315,8 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     }
 }
 
-/// The JSON and the BIN chunk of a GLB file. After the faults that the validator stops at, there is no JSON.
-fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option<&'a [u8]>) {
+/// The JSON and the BIN chunk of a GLB file, and whether the reading stopped at a fault. The JSON before it still counts.
+fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option<&'a [u8]>, bool) {
     const JSON: u32 = 0x4E4F534A;
     const BIN: u32 = 0x004E4942;
     let number = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
@@ -318,15 +325,15 @@ fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option
 
     let (Some(magic), Some(version), Some(length)) = (number(0), number(4), number(8)) else {
         error("GLB_UNEXPECTED_END_OF_HEADER", end, "The file ends inside its header.".into());
-        return (None, None);
+        return (None, None, true);
     };
     if magic.to_le_bytes() != *b"glTF" {
         error("GLB_INVALID_MAGIC", 0, format!("A GLB file starts with glTF, this one with {magic:#010x}."));
-        return (None, None);
+        return (None, None, true);
     }
     if version != 2 {
         error("GLB_INVALID_VERSION", 4, format!("The GLB version is {version}, not 2."));
-        return (None, None);
+        return (None, None, true);
     }
     let length = length as usize;
     if length <= 12 {
@@ -338,7 +345,7 @@ fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option
     while at < end && at != length {
         let (Some(size), Some(kind)) = (number(at), number(at + 4)) else {
             error("GLB_UNEXPECTED_END_OF_CHUNK_HEADER", end, "The file ends inside the header of a chunk.".into());
-            return (None, None);
+            return (json, None, true);
         };
         let size = size as usize;
         let (start, stop) = (at + 8, (at + 8).saturating_add(size));
@@ -368,15 +375,10 @@ fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option
             // What is there of the JSON may be wrong before it ends.
             let rest = bytes.get(start..).unwrap_or_default();
             if kind == JSON && !twice && serde_json::from_slice::<Value>(rest).is_err_and(|why| !why.is_eof()) {
-                return (Some(rest), None);
-            }
-            // Bad JSON is told, and good JSON is not looked at any more.
-            if json.is_some_and(|text| serde_json::from_slice::<Value>(text).is_err()) {
-                error("GLB_UNEXPECTED_END_OF_CHUNK_DATA", end, "The file ends inside a chunk.".into());
-                return (json, None);
+                return (Some(rest), None, true);
             }
             error("GLB_UNEXPECTED_END_OF_CHUNK_DATA", end, "The file ends inside a chunk.".into());
-            return (None, None);
+            return (json, None, true);
         };
         match kind {
             // The validator reads an empty JSON chunk, and finds bad JSON, only if another chunk follows.
@@ -391,7 +393,7 @@ fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option
     } else if at != length {
         error("GLB_LENGTH_MISMATCH", end, format!("The declared length is {length} and the file has {end} bytes."));
     }
-    (json, bin)
+    (json, bin, false)
 }
 
 /// The bytes behind the `uri` of a buffer or an image, if it has one.

@@ -61,9 +61,10 @@ fn sets(attributes: &Map<String, Value>, name: &str) -> Result<usize, ()> {
     if numbers.iter().all(|n| *n < numbers.len()) { Ok(numbers.len()) } else { Err(()) }
 }
 
-/// How many morph targets a primitive has. One that changes nothing does not count.
+/// How many morph targets a primitive has. With one that changes nothing, which is an error, none of them count.
 pub fn targets(part: &Value) -> usize {
-    objects(part, "targets").iter().filter(|target| **target != serde_json::json!({})).count()
+    let all = objects(part, "targets");
+    if all.iter().all(|target| *target != serde_json::json!({})) { all.len() } else { 0 }
 }
 
 impl Check<'_> {
