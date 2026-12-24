@@ -45,7 +45,7 @@ The view that fits the scene has a fov of 45. It looks at the middle of the box 
 
 A scene with no light in it gets a sun of 3 lux that shines the way the camera looks.
 
-The colour in a picture is `light x exposure`, clipped to 0..1, through the sRGB curve of IEC 61966-2-1, rounded to 8 bits. There is no other tone curve.
+The colour in a picture, the ground included, is `light x exposure`, clipped to 0..1, through the sRGB curve of IEC 61966-2-1, rounded to 8 bits. There is no other tone curve.
 
 ## check
 
