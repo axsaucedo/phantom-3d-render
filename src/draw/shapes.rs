@@ -10,6 +10,9 @@ pub struct Shapes {
     pub points: Vec<DVec3>,
     /// One for each point, and zero where the file has none. Not of length 1.
     pub normals: Vec<DVec3>,
+    /// The same for the direction in which u grows, and on which side of it the top of a picture is: 1 or -1.
+    pub tangents: Vec<DVec3>,
+    pub hands: Vec<f64>,
     pub triangles: Vec<Triangle>,
     pub parts: Vec<Drawn>,
 }
@@ -24,27 +27,36 @@ pub struct Triangle {
 pub struct Drawn {
     pub node: usize,
     pub material: Arc<Material>,
+    /// The number of its first point in `Shapes`, and what the file has for each point from there on.
+    pub first: u32,
+    pub uv: Vec<Vec<[f32; 2]>>,
+    pub colors: Vec<[f32; 4]>,
 }
 
 impl Shapes {
     pub fn of(tree: &Tree, globals: &[DMat4]) -> Shapes {
         let mut out = Shapes::default();
-        let still = crate::fault("morph");
+        let (still, unbound) = (crate::fault("morph"), crate::fault("inverse"));
         for node in tree.order() {
             let from = &tree.nodes[node];
+            // Nothing: a mesh with bones is where its bones are, and its own node does not count.
+            let above = if crate::fault("own_node") { globals[node] } else { DMat4::IDENTITY };
             for part in from.mesh.iter().flat_map(|m| &m.parts) {
                 if matches!(part.material.alpha, Alpha::Mask(cutoff) if part.material.base[3] < cutoff) {
                     continue;
                 }
                 let first = out.points.len();
                 let skin = from.skin.as_ref().filter(|_| !part.bones.is_empty() && !crate::fault("weights"));
-                let bones: Vec<DMat4> = skin.map_or(vec![], |s| s.joints.iter().zip(&s.inverse).map(|(j, inverse)| globals[*j] * *inverse).collect());
+                let bones: Vec<DMat4> = skin
+                    .map_or(vec![], |s| s.joints.iter().zip(&s.inverse).map(|(j, inverse)| if unbound { above * globals[*j] } else { above * globals[*j] * *inverse }).collect());
                 let whole = (globals[node], normals(&globals[node]));
                 for i in 0..part.points.len() {
-                    let (mut point, mut normal) = (part.points[i].as_dvec3(), part.normals.get(i).map_or(DVec3::ZERO, Vec3::as_dvec3));
-                    for (weight, (points, normals)) in from.weights.iter().zip(&part.shapes).filter(|_| !still) {
-                        point += points.get(i).map_or(DVec3::ZERO, Vec3::as_dvec3) * *weight;
-                        normal += normals.get(i).map_or(DVec3::ZERO, Vec3::as_dvec3) * *weight;
+                    let of = |list: &[Vec3]| list.get(i).map_or(DVec3::ZERO, Vec3::as_dvec3);
+                    let (mut point, mut normal, mut tangent) = (of(&part.points), of(&part.normals), of(&part.tangents));
+                    for (weight, [points, normals, tangents]) in from.weights.iter().zip(&part.shapes).filter(|_| !still) {
+                        point += of(points) * *weight;
+                        normal += of(normals) * *weight;
+                        tangent += of(tangents) * *weight;
                     }
                     let (matrix, turn) = if skin.is_some() {
                         let mut blend = DMat4::ZERO;
@@ -62,6 +74,9 @@ impl Shapes {
                     // Weights that do not sum up to 1 leave a last row that is not 0, 0, 0, 1. It has no meaning here.
                     out.points.push(matrix.transform_point3(point));
                     out.normals.push(turn * normal);
+                    out.tangents.push(matrix.transform_vector3(tangent));
+                    // A mirror also turns the picture on the surface round.
+                    out.hands.push(part.hands.get(i).map_or(1.0, |h| f64::from(*h)) * matrix.determinant().signum());
                 }
                 let turned = globals[skin.map_or(node, |s| s.root)].determinant() < 0.0 && !crate::fault("mirror");
                 let number = out.parts.len() as u32;
@@ -69,7 +84,7 @@ impl Shapes {
                     let [a, b, c] = t.map(|p| p + first as u32);
                     Triangle { points: if turned { [a, c, b] } else { [a, b, c] }, part: number }
                 }));
-                out.parts.push(Drawn { node, material: part.material.clone() });
+                out.parts.push(Drawn { node, material: part.material.clone(), first: first as u32, uv: part.uv.clone(), colors: part.colors.clone() });
             }
         }
         out

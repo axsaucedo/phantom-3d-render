@@ -33,7 +33,7 @@ pub fn tree(look: Look, tree: &Tree) -> Vec<String> {
         let what = look.paint(DIM, &format!("{:<16}", kinds(tree, *i).join(" ")));
         out.push(format!("  {name}  {what} {}", look.paint(BRIGHT, &three(globals[*i].w_axis.truncate().as_vec3().to_array()))));
     }
-    let animations: Vec<_> = order.iter().flat_map(|i| tree.nodes[*i].animations.iter().flatten().enumerate()).collect();
+    let animations: Vec<_> = order.iter().flat_map(|i| tree.nodes[*i].animations.iter().flat_map(|a| a.iter()).enumerate()).collect();
     if !animations.is_empty() {
         out.push(String::new());
     }

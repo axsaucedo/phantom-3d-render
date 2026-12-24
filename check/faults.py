@@ -4,7 +4,7 @@
 # ///
 """Plants one fault at a time in a test build and shows that a check notices: a case that passed does not pass any more.
 
-`make faults` builds the program first. The program reads E3D_FAULT only in that build. A fault that nothing notices is a missing check.
+`make faults` builds the program first, and `make faults TOPIC=light` plants only those of one topic. The program reads E3D_FAULT only in that build. A fault that nothing notices is a missing check.
 """
 import json, os, subprocess, sys
 from pathlib import Path
@@ -45,6 +45,43 @@ FAULTS = [
     ("image", "validator", "nobody looks into the images"),
     ("place", "validator", "an extension may stand anywhere"),
     ("lines", "samples", "nothing says that points and lines are not drawn"),
+    ("weights", "motion", "the weights of the bones are ignored"),
+    ("inverse", "motion", "the inverse bind matrices are ignored"),
+    ("own_node", "motion", "the node of a mesh with bones moves it too"),
+    ("morph", "motion", "changed shapes are ignored"),
+    ("still_shapes", "motion", "an animation does not move the weights of shapes"),
+    ("straight", "motion", "turns are blended in a straight line"),
+    ("longer", "motion", "turns go the longer way round"),
+    ("tangents", "motion", "the tangents of cubic curves are dropped"),
+    ("unscaled", "motion", "tangents are not scaled by the time between keys"),
+    ("no_step", "motion", "a step is blended like a line"),
+    ("again", "motion", "an animation starts again after its last key"),
+    ("bright", "light", "all light is 10% too bright"),
+    ("gamma", "light", "raw light is in sRGB and not linear"),
+    ("pi", "light", "the diffuse term is not divided by pi"),
+    ("alpha", "light", "alpha is the roughness and not its square"),
+    ("shadowing", "light", "masking and shadowing do not know of each other"),
+    ("fresnel", "light", "nothing mirrors more at a low angle"),
+    ("diffuse", "light", "what is mirrored also goes into the surface"),
+    ("falloff", "light", "a lamp fades with the distance and not its square"),
+    ("cone", "light", "the angles of a spot are taken as whole ones"),
+    ("green", "light", "green in a normal map points down"),
+    ("decode", "light", "the colours of a texture are not decoded"),
+    ("late", "light", "a texture is filtered before it is decoded"),
+    ("half_texel", "light", "the middle of a texel is at its corner"),
+    ("mirrored", "light", "a mirrored texture is repeated"),
+    ("upside_down", "light", "textures stand on their head"),
+    ("uv_turn", "light", "a moved texture turns the other way"),
+    ("uv_order", "light", "a moved texture is turned before it is scaled"),
+    ("swapped", "light", "red and blue are swapped in textures"),
+    ("png_gamma", "light", "the picture has a power of 2.2 in place of the sRGB curve"),
+    ("front_first", "light", "see-through surfaces are mixed from front to back"),
+    ("occlusion", "light", "occlusion also dims the light of lamps"),
+    ("cutoff", "light", "nothing is cut out"),
+    ("second_uv", "light", "every texture uses the first uv"),
+    ("tangent", "light", "the sign of a tangent is ignored"),
+    ("emission", "light", "surfaces give off no light"),
+    ("spot_way", "light", "a spot shines the other way"),
 ]
 
 
@@ -59,9 +96,11 @@ def passed(topic, fault):
 
 missed, healthy = 0, {}
 for fault, topic, what in FAULTS:
+    if sys.argv[1:] and topic not in sys.argv[1:]:
+        continue
     if topic not in healthy:
         healthy[topic] = passed(topic, "")
     lost = healthy[topic] - passed(topic, fault)
     missed += not lost
-    print(f"  {'noticed' if lost else 'MISSED ':8} {fault:<10} {topic:<10} {len(lost):>5} cases   {what}", flush=True)
+    print(f"  {'noticed' if lost else 'MISSED ':8} {fault:<12} {topic:<10} {len(lost):>5} cases   {what}", flush=True)
 sys.exit(1 if missed else 0)

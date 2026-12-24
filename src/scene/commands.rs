@@ -1,18 +1,21 @@
 //! The commands of COMMANDS.md that work on a scene, for the command line and for the lines of `e3d run`.
 
-use crate::draw::{fill::Frame, shapes::Shapes, view::View};
+use crate::draw::light::{Lights, Shade};
+use crate::draw::surface::Paint;
+use crate::draw::texture::{encoded, linear};
+use crate::draw::{fill::Frame, fill::Surface, shapes::Shapes, view::View};
 use crate::load::{check::check, read};
-use crate::scene::tree::Tree;
+use crate::scene::{animate, tree::Tree};
 use crate::show::files;
 use crate::show::look::{GROUND_BOTTOM, GROUND_TOP};
 use glam::{DMat4, DVec3};
 use rayon::prelude::*;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::path::Path;
 
-/// What `raw` can show. The rest comes with textures and light.
-const SHOWN: [&str; 5] = ["depth", "position", "face", "normal", "node"];
-const LATER: [&str; 7] = ["base", "metal", "rough", "diffuse", "specular", "emit", "light"];
+/// What `raw` can show.
+const SHOWN: [&str; 12] = ["depth", "position", "face", "normal", "node", "base", "metal", "rough", "diffuse", "specular", "emit", "light"];
 /// The longest side of a picture, and the most points along a side of a pixel. More is a slip of the finger.
 const LARGEST: usize = 16384;
 const SMOOTHEST: usize = 16;
@@ -25,6 +28,9 @@ pub struct Options {
     eye: Option<DVec3>,
     look: Option<DVec3>,
     fov: Option<f64>,
+    play: Option<String>,
+    time: Option<f64>,
+    ambient: Option<f64>,
     exposure: f64,
     background: Option<DVec3>,
     threads: usize,
@@ -34,7 +40,22 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { width: 640, height: 400, camera: None, eye: None, look: None, fov: None, exposure: 1.0, background: None, threads: 0, smooth: 2, show: vec![] }
+        Options {
+            width: 640,
+            height: 400,
+            camera: None,
+            eye: None,
+            look: None,
+            fov: None,
+            play: None,
+            time: None,
+            ambient: None,
+            exposure: 1.0,
+            background: None,
+            threads: 0,
+            smooth: 2,
+            show: vec![],
+        }
     }
 }
 
@@ -57,6 +78,7 @@ impl Options {
             ("eye", _) => self.eye = Some(three().ok_or(bad("X,Y,Z"))?),
             ("look", _) => self.look = Some(three().ok_or(bad("X,Y,Z"))?),
             ("fov", _) => self.fov = Some(number().filter(|n| *n > 0.0 && *n < 180.0).ok_or(bad("degrees between 0 and 180"))?),
+            ("ambient", _) => self.ambient = Some(number().filter(|n| *n >= 0.0).ok_or(bad("a number from 0"))?),
             ("exposure", _) => self.exposure = number().filter(|n| *n >= 0.0).ok_or(bad("a number from 0"))?,
             ("background", _) => self.background = Some(three().ok_or(bad("R,G,B"))?),
             ("threads", _) => self.threads = count(1024).ok_or(bad("a number from 1 to 1024"))?,
@@ -64,14 +86,25 @@ impl Options {
             ("show", "raw") => {
                 self.show = value.split(',').map(String::from).collect();
                 if let Some(name) = self.show.iter().find(|n| !SHOWN.contains(&n.as_str())) {
-                    let later = LATER.contains(&name.as_str());
-                    return Err(if later { format!("raw cannot show {name} yet") } else { format!("raw has nothing named '{name}'; it has {}", SHOWN.join(", ")) });
+                    return Err(format!("raw has nothing named '{name}'; it has {}", SHOWN.join(", ")));
                 }
             }
-            ("play" | "time" | "ambient", _) => return Err(format!("{name} is not built yet")),
+            ("play", _) => self.play = Some(value.into()),
+            ("time", _) => self.time = Some(number().ok_or(bad("seconds"))?),
             _ => return Err(format!("{command} has no option {name}")),
         }
         Ok(())
+    }
+
+    /// The tree in the pose that is asked for. The one given stays as it is, so no pose depends on another.
+    fn posed<'a>(&self, tree: &'a Tree) -> Result<Cow<'a, Tree>, String> {
+        let Some(name) = &self.play else {
+            return if self.time.is_some() { Err("time belongs to an animation: give play too".into()) } else { Ok(Cow::Borrowed(tree)) };
+        };
+        let animation = animate::find(tree, name)?;
+        let mut posed = tree.clone();
+        animate::pose(&mut posed, animation, self.time.unwrap_or(0.0));
+        Ok(Cow::Owned(posed))
     }
 
     fn view(&self, tree: &Tree, globals: &[DMat4], shapes: &Shapes) -> Result<View, String> {
@@ -88,6 +121,12 @@ impl Options {
         }
         let first = tree.order().into_iter().find_map(|i| View::of_node(tree, globals, i));
         Ok(first.unwrap_or_else(|| View::fit(shapes, self.width as f64 / self.height as f64)))
+    }
+
+    /// The light where nothing is, at a row of the picture.
+    fn ground(&self, row: usize) -> DVec3 {
+        let [top, bottom] = [GROUND_TOP, GROUND_BOTTOM].map(|c| DVec3::from(c.map(|c| linear(f64::from(c) / 255.0))));
+        self.background.unwrap_or(top.lerp(bottom, (row as f64 + 0.5) / self.height as f64))
     }
 
     /// Runs `work` on as many threads as asked.
@@ -118,49 +157,39 @@ pub fn open(name: &str) -> Result<Tree, String> {
     Ok(tree)
 }
 
-/// Writes a picture. Until light is built, a surface has its base colour, darker the more it turns away from the eye.
+/// Pictures are decoded when a pixel needs them, so a broken one shows only afterwards.
+fn decoded(tree: &Tree) -> Result<(), String> {
+    let parts = tree.nodes.iter().flat_map(|n| &n.mesh).flat_map(|m| &m.parts);
+    let broken = parts.flat_map(|p| p.material.textures()).find_map(|t| Some((t.picture.number, t.picture.broken()?)));
+    broken.map_or(Ok(()), |(number, why)| Err(format!("image {number} cannot be decoded: {why}")))
+}
+
+/// Writes a picture.
 pub fn draw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
+    let tree = &*options.posed(tree)?;
     let globals = tree.globals();
     let (width, height, smooth) = (options.width, options.height, options.smooth);
-    let [top, bottom] = [GROUND_TOP, GROUND_BOTTOM].map(|c| DVec3::from(c.map(linear)));
-    let ground = |y: usize| options.background.unwrap_or(top.lerp(bottom, (y as f64 + 0.5) / height as f64));
     let pixels = options.on_threads(|| {
         let shapes = Shapes::of(tree, &globals);
         let view = options.view(tree, &globals, &shapes)?;
+        let lights = Lights::of(tree, &globals, view.forward, options.ambient);
         let frame = Frame::new(&shapes, &view, width * smooth, height * smooth, 16 * smooth);
         let band = |band: usize| {
-            let hits = frame.band(band);
-            let mut sums = vec![DVec3::ZERO; hits.len() / smooth / smooth];
-            for (i, hit) in hits.iter().enumerate() {
-                let (x, y) = (i % frame.width, i / frame.width);
-                let row = band * frame.rows + y;
-                sums[y / smooth * width + x / smooth] += match frame.surface(x, row, hit) {
-                    Some(s) => {
-                        let [r, g, b, _] = s.drawn.material.base;
-                        let ray = if view.flat { view.forward } else { (s.position - view.eye).normalize() };
-                        DVec3::new(r, g, b) * s.normal.dot(ray).abs()
-                    }
-                    None => ground(row / smooth),
-                };
-            }
+            let seen = frame.band(band);
+            let mut sums = vec![DVec3::ZERO; seen.solid.len() / smooth / smooth];
+            lights.each(&frame, band, &seen, |row| options.ground(row / smooth), |x, y, light| sums[(y - band * frame.rows) / smooth * width + x / smooth] += light);
             let share = options.exposure / (smooth * smooth) as f64;
-            sums.into_iter().flat_map(|sum| (sum * share).to_array().map(encoded)).collect::<Vec<u8>>()
+            sums.into_iter().flat_map(|sum| (sum * share).to_array().map(eight)).collect::<Vec<u8>>()
         };
         Ok::<_, String>((0..frame.bands()).into_par_iter().flat_map_iter(band).collect::<Vec<u8>>())
     })??;
+    decoded(tree)?;
     files::png(to, width, height, &pixels)
 }
 
-/// The curve of IEC 61966-2-1, both ways.
-fn linear(c: u8) -> f64 {
-    let c = c as f64 / 255.0;
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
-}
-
-fn encoded(c: f64) -> u8 {
+fn eight(c: f64) -> u8 {
     let c = c.clamp(0.0, 1.0);
-    let c = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-    (c * 255.0).round() as u8
+    ((if crate::fault("png_gamma") { c.powf(1.0 / 2.2) } else { encoded(c) }) * 255.0).round() as u8
 }
 
 /// Writes one array for each name in `show`, and the paths of the nodes.
@@ -168,32 +197,62 @@ pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
     if options.show.is_empty() {
         return Err(format!("raw needs show, with any of {}", SHOWN.join(", ")));
     }
+    let tree = &*options.posed(tree)?;
     let globals = tree.globals();
     let (order, mut row_of) = (tree.order(), vec![-1i32; tree.nodes.len()]);
     for (row, node) in order.iter().enumerate() {
         row_of[*node] = row as i32;
     }
     let (width, height) = (options.width, options.height);
+    let shows = |names: &[&str]| options.show.iter().any(|n| names.contains(&n.as_str()));
+    let (painted, lit) = (shows(&["base", "metal", "rough", "diffuse", "specular", "emit"]), shows(&["diffuse", "specular"]));
     // One array after the other, each as the bytes of its pixels.
     let arrays = options.on_threads(|| {
         let shapes = Shapes::of(tree, &globals);
         let view = options.view(tree, &globals, &shapes)?;
+        let lights = Lights::of(tree, &globals, view.forward, options.ambient);
         let frame = Frame::new(&shapes, &view, width, height, 16);
         let bands: Vec<Vec<Vec<[u8; 4]>>> = (0..frame.bands())
             .into_par_iter()
             .map(|band| {
                 let mut out = vec![vec![]; options.show.len()];
-                for (i, hit) in frame.band(band).iter().enumerate() {
+                let seen = frame.band(band);
+                let mut light = vec![];
+                if shows(&["light"]) {
+                    lights.each(&frame, band, &seen, |row| options.ground(row), |_, _, l| light.push(l));
+                }
+                for (i, hit) in seen.nearest().iter().enumerate() {
                     let surface = frame.surface(i % width, band * frame.rows + i / width, hit);
+                    let surface = surface.as_ref();
+                    let paint = surface.filter(|_| painted).map(|s| s.place.paint());
+                    let shade = surface.zip(paint.as_ref()).filter(|_| lit).map(|(s, p)| lights.on(s, p, view.towards_eye(s.position)));
                     for (name, out) in options.show.iter().zip(&mut out) {
-                        let three = |of: fn(&crate::draw::fill::Surface) -> DVec3| surface.as_ref().map_or(DVec3::ZERO, of).as_vec3().to_array().map(f32::to_le_bytes);
-                        match name.as_str() {
-                            "depth" => out.push(surface.as_ref().map_or(f32::INFINITY, |s| s.distance as f32).to_le_bytes()),
-                            "node" => out.push(surface.as_ref().map_or(-1, |s| row_of[s.drawn.node]).to_le_bytes()),
-                            "position" => out.extend(three(|s| s.position)),
-                            "face" => out.extend(three(|s| s.face)),
-                            _ => out.extend(three(|s| s.normal)),
-                        }
+                        let of = |f: fn(&Surface) -> DVec3| surface.map_or(DVec3::ZERO, f);
+                        let shaded = |f: fn(&Shade) -> DVec3| shade.as_ref().map_or(DVec3::ZERO, f);
+                        let three = match name.as_str() {
+                            "depth" => {
+                                out.push(surface.map_or(f32::INFINITY, |s| s.distance as f32).to_le_bytes());
+                                continue;
+                            }
+                            "node" => {
+                                out.push(surface.map_or(-1, |s| row_of[s.drawn().node]).to_le_bytes());
+                                continue;
+                            }
+                            "metal" | "rough" => {
+                                let of = |p: &Paint| if name == "metal" { p.metal } else { p.rough };
+                                out.push((paint.as_ref().map_or(0.0, of) as f32).to_le_bytes());
+                                continue;
+                            }
+                            "position" => of(|s| s.position),
+                            "face" => of(|s| s.face),
+                            "normal" => of(|s| s.normal()),
+                            "base" => paint.as_ref().map_or(DVec3::ZERO, |p| p.base),
+                            "emit" => paint.as_ref().map_or(DVec3::ZERO, |p| p.emit),
+                            "diffuse" => shaded(|s| s.diffuse),
+                            "specular" => shaded(|s| s.specular),
+                            _ => light[i],
+                        };
+                        out.extend(three.as_vec3().to_array().map(f32::to_le_bytes));
                     }
                 }
                 out
@@ -201,10 +260,11 @@ pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
             .collect();
         Ok::<_, String>(bands)
     })??;
+    decoded(tree)?;
     std::fs::create_dir_all(to).map_err(|e| format!("cannot make {}: {e}", to.display()))?;
     for (i, name) in options.show.iter().enumerate() {
         let (kind, shape) = match name.as_str() {
-            "depth" => ("<f4", format!("{height}, {width}")),
+            "depth" | "metal" | "rough" => ("<f4", format!("{height}, {width}")),
             "node" => ("<i4", format!("{height}, {width}")),
             _ => ("<f4", format!("{height}, {width}, 3")),
         };
@@ -238,22 +298,25 @@ pub fn at(tree: &Tree, options: &Options, x: &str, y: &str) -> Result<At, String
         return Err(format!("pixel {px},{py} is outside the picture, which has {width}x{height}"));
     }
     let (x, y) = (px as usize, py as usize);
+    let tree = &*options.posed(tree)?;
     let globals = tree.globals();
-    options.on_threads(|| {
+    let at = options.on_threads(|| {
         let shapes = Shapes::of(tree, &globals);
         let view = options.view(tree, &globals, &shapes)?;
         let frame = Frame::new(&shapes, &view, width, height, 16);
-        let hits = frame.band(y / frame.rows);
+        let hits = frame.band(y / frame.rows).nearest();
         let seen = frame.surface(x, y, &hits[y % frame.rows * width + x]).map(|s| Seen {
-            node: tree.path(s.drawn.node),
+            node: tree.path(s.drawn().node),
             distance: s.distance as f32,
             position: s.position.as_vec3().to_array(),
             face: s.face.as_vec3().to_array(),
-            normal: s.normal.as_vec3().to_array(),
-            material: s.drawn.material.name.clone(),
+            normal: s.normal().as_vec3().to_array(),
+            material: s.drawn().material.name.clone(),
         });
-        Ok(At { x, y, seen })
-    })?
+        Ok::<_, String>(At { x, y, seen })
+    })??;
+    decoded(tree)?;
+    Ok(at)
 }
 
 impl At {
@@ -284,10 +347,10 @@ fn numbers(all: &[f32]) -> String {
 /// What a node is, in the words of COMMANDS.md.
 pub fn kinds(tree: &Tree, node: usize) -> Vec<&'static str> {
     let n = &tree.nodes[node];
-    let light = n.light.map(|l| match l {
-        read::Light::Sun => "sun",
-        read::Light::Lamp => "lamp",
-        read::Light::Spot => "spot",
+    let light = n.light.map(|l| match l.kind {
+        read::Kind::Sun => "sun",
+        read::Kind::Lamp => "lamp",
+        read::Kind::Spot => "spot",
     });
     [n.mesh.as_ref().map(|_| "mesh"), n.camera.map(|_| "camera"), light, n.animations.as_ref().map(|_| "model")].into_iter().flatten().collect()
 }
@@ -300,8 +363,9 @@ pub fn tree_json(tree: &Tree) -> String {
         let matrix = |m: DMat4| numbers(&m.as_mat4().to_cols_array());
         let kinds = Value::from(kinds(tree, i));
         nodes.push(format!(r#"{{"path":{path},"kinds":{kinds},"local":{},"global":{}}}"#, matrix(tree.nodes[i].place.matrix()), matrix(globals[i])));
-        for (k, a) in tree.nodes[i].animations.iter().flatten().enumerate() {
-            animations.push(format!(r#"{{"path":{path},"name":{},"number":{k},"seconds":{}}}"#, Value::from(a.name.clone()), number(a.seconds)));
+        for (k, a) in tree.nodes[i].animations.iter().flat_map(|a| a.iter()).enumerate() {
+            // All digits of the last key, since `--time` is read in 64 bits and must not fall short of it.
+            animations.push(format!(r#"{{"path":{path},"name":{},"number":{k},"seconds":{}}}"#, Value::from(a.name.clone()), a.seconds as f64));
         }
     }
     format!(r#"{{"nodes":[{}],"animations":[{}]}}"#, nodes.join(","), animations.join(","))
