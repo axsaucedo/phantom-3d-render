@@ -112,7 +112,7 @@ The first node is the `model`, and the nodes of the file are below it. Those of 
 
 ## run, and scene files
 
-Both use the same lines. A scene file may hold `add`, `script` and `play`, blank lines, and comments from `#` at the start of a line. Values with spaces stand in double quotes. Paths of files are seen from the scene file, or from the current folder in `run`.
+Both use the same lines. A scene file may hold `add`, `script` and `play`, blank lines, and comments from `#` at the start of a line; any other line in it is an error. Values with spaces stand in double quotes, and so may a whole word, as in `set "world/two words" pos=1,1,1`. Inside quotes `\\"` is a quote and `\\\\` a backslash. Paths of files are seen from the scene file whose line it is, also in the `do` of a script, or from the current folder in `run`.
 
 ```text
 add PATH node|model|sun|lamp|spot|camera [KEY=VALUE...]
@@ -143,6 +143,14 @@ Answers:
 {"error":"no node world/y"}
 ```
 
+`time` is all the time since the scene was opened, and `step 0` is fine. `log` holds what happened in the order it happened. A `do` that fails stands there with `error` in place of `ok`, and the line that caused it is still ok.
+
+A scene file used as a `model` has its roots below that node. One that contains itself, directly or through another, is an error. `move` is refused to a parent that has a child of that name and to a place below the node itself, and to the parent it has already it changes nothing. Keys that a kind does not have are errors, and so are `turn` and `look` together.
+
+`play` shows the pose at 0 at once, and a second `play` on a model takes the place of the first. A loop is its first pose again exactly at its end.
+
+`save` writes scripts and `play` lines too, and files so that they are found from the new folder. An opened scene starts from the beginning: animations at 0, and scripts as if new. A scene file cannot say everything: if a part inside a model file was set, moved or removed, or a `move` with `keep` left a node skewed, `save` is refused and names the node.
+
 A line that fails changes nothing and answers with `error` alone, one line of JSON whatever was wrong. Blank lines and comments get no answer. `log` is there when scripts said something. `time` comes with `step`. `at` and `tree` answer as above. With a SCENE, the first line that `run` prints is the answer to opening it.
 
 ## Scripts
@@ -152,17 +160,19 @@ A script is a Rust type in `src/scripts.rs` with `enter`, `ready`, `frame` and `
 - `spin speed=90` turns its node about its Y axis, in degrees a second.
 - `probe [on=enter|ready|frame|exit do="LINE"]` logs each callback, and runs LINE in the one named, the first time it comes.
 
+A node may have several scripts, which run in the order they were put on it.
+
 Order, as in Godot: enter runs a parent before its children; ready runs children before their parent, once in a node's life; frame runs in the order of the tree; exit runs the last child first, and children before their parent. A scene file enters as a whole when all its lines are read. A script put on a node that is in the tree gets enter and ready at once. The list for a frame is made when the frame starts: a node added during it waits for the next, and one removed or moved before its turn is skipped.
 
-While its children enter, become ready or exit, a parent is locked: adding a child to it, removing one or moving one away or in is refused with an error. So is adding to a node that is leaving. In frame nothing is locked.
+While the children in a branch enter, become ready or exit, their parent is locked: adding a child to it, removing one or moving one away or in is refused with an error. As in Godot, the node above the top of the branch that comes or goes is not part of it and is not locked. Adding to a node that is leaving is refused too. In frame nothing is locked. A child that a node adds to itself in enter enters before the children it had. `later` waits for the outermost pass to end.
 
 ## film
 
-An mp4 of exactly `fps x seconds` frames, written with ffmpeg. Frame i shows the time i / fps. An animation given with `--play` loops.
+An mp4 of `fps x seconds` frames, rounded and at least one, written with ffmpeg. The defaults are 30 and 5. Frame i shows the time i / fps, after i steps of 1 / fps, so scripts and `play` lines run. An animation given with `--play` loops. Both sides of the picture have to be even, since players ask for that.
 
 ## view
 
-Pictures by the kitty protocol where the terminal shows them, else half-block characters. Below the picture is one line of text. The camera moves to its new place in 200 ms, as `LOOK.md` says, and the picture it ends on is the same as `draw` gives for that camera. Arrow keys turn the camera about the middle of the scene by 10 degrees, `+` and `-` move it closer and further, space stops and starts time, `q` ends it. With `--play` the animation loops.
+Pictures by the kitty protocol where the terminal shows them, else half-block characters. The picture fills the pane and follows its size; `--size` is the most pixels it may have and does not count for half blocks. Scripts and `play` lines run. With `NO_COLOR` the line under the picture is plain. Where there is no terminal, or a dumb one, `view` ends at once with an error. Below the picture is one line of text. The camera moves to its new place in 200 ms, as `LOOK.md` says, and the picture it ends on is the same as `draw` gives for that camera. Arrow keys turn the camera, with what it looks at, about the middle of the scene by 10 degrees: left and right about the upright axis, up and down about the camera's own right side. `+` makes its distance from the middle 0.8 times as long, and `-` undoes that. Keys pressed during a motion add up. Space stops and starts time. `q` ends it with 0, and ctrl-c ends it too; both leave the terminal as it was. With `--play` the animation loops.
 
 ## compare
 
@@ -170,4 +180,4 @@ Pictures by the kitty protocol where the terminal shows them, else half-block ch
 {"flip":0.0312,"max":0.4,"same":false,"size":[640,400]}
 ```
 
-`flip` is the mean of NVIDIA's LDR-FLIP at 67 pixels a degree, and `max` its largest value. `DIFF.png` has the colours of `LOOK.md`, from dark purple for no difference to white for a FLIP value of 1. Pictures of different sizes are an error.
+`flip` is the mean of NVIDIA's LDR-FLIP at 67 pixels a degree, and `max` its largest value. `DIFF.png` has the colours of `LOOK.md`, from dark purple for no difference to white for a FLIP value of 1. Pictures of different sizes are an error. Pictures that differ are not: it exits with 0. `same` is about the pixels and not the bytes of the files. See-through pictures are laid over black, grey ones count as colour, and 16 bits as 8.
