@@ -5,7 +5,8 @@ use crate::scene::commands::{At, kinds};
 use crate::scene::tree::Tree;
 
 fn three(v: [f32; 3]) -> String {
-    v.map(|n| format!("{n:>9.3}")).join(" ")
+    // Rounded first, so that no zero gets a minus.
+    v.map(|n| format!("{:>9.3}", (n * 1000.0).round() / 1000.0 + 0.0)).join(" ")
 }
 
 pub fn count(n: usize, what: &str) -> String {
