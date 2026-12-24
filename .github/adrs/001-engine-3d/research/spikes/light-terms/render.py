@@ -4,6 +4,7 @@ Blender --background --factory-startup --python render.py -- <folder with cases.
 """
 import json, math, os, sys
 import bpy
+import mathutils
 import numpy as np
 
 folder = sys.argv[sys.argv.index("--") + 1]
@@ -39,6 +40,16 @@ def glossy(tree, m, distribution="GGX"):
 def swap(material, m, term):
     """Each term is the simplest Cycles node that contains it and nothing else."""
     if term == "keep":
+        return
+    if term == "decoded first":
+        # Cycles filters 8 bit pictures before it decodes them. A float picture, decoded by Blender beforehand, filters as glTF asks.
+        for node in (n for n in material.node_tree.nodes if n.type == "TEX_IMAGE"):
+            px = np.array(node.image.pixels).reshape(-1, 4)
+            px[:, :3] = [mathutils.Color(c).from_srgb_to_scene_linear()[:] for c in px[:, :3]]
+            image = bpy.data.images.new("decoded", *node.image.size, float_buffer=True, is_data=True)
+            image.pixels = px.ravel()
+            image.pack()
+            node.image = image
         return
     tree, out = new_nodes(material)
     if term == "diffuse":

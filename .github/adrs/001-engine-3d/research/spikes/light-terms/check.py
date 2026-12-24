@@ -40,6 +40,8 @@ def light_cases():
                     "terms": every})
     point = {"type": "point", "intensity": 40.0, "position": [-1, 1.5, 0.5]}
     spot = {"type": "spot", "intensity": 60.0, "position": [0.5, 3, 0.5], "direction": [-0.2, -1, -0.1], "inner": 0.25, "outer": 0.5}
+    # The specification calls its spot curve common practice, and Cycles has another one between the same two angles.
+    # So the cone is judged with Cycles' curve everywhere, and with the specification's curve where both are flat.
     for light in (point, spot):
         out.append({"name": light["type"], "eye": MID, "light": light,
                     "material": {"color": color, "roughness": 0.4, "metallic": 0}, "terms": ["diffuse", "specular", "metal", "dielectric specular"]})
@@ -55,15 +57,15 @@ def texture_cases():
         ("linear_repeat", "repeat", "repeat", "linear", None), ("linear_mirror", "mirror", "mirror", "linear", None),
         ("linear_clamp", "clamp", "clamp", "linear", None),
         ("nearest_moved", "repeat", "repeat", "nearest", turn), ("linear_moved", "repeat", "repeat", "linear", turn)):
-        out.append({"name": "tex_" + name, "eye": [0.5, 9, 1.5], "terms": ["keep"], "sampler": {"wrapS": ws, "wrapT": wt, "filter": filt},
+        out.append({"name": "tex_" + name, "eye": [0.5, 9, 1.5], "terms": ["keep"] + ["decoded first"] * (filt == "linear"), "sampler": {"wrapS": ws, "wrapT": wt, "filter": filt},
                     "transform": moved, "factor": [1.0, 0.7, 0.4]})
     return out
 
 
 def normal_cases():
     out = []
-    for flip in (False, True):
-        out.append({"name": "normalmap" + ("_flipped_u" if flip else ""), "eye": [0.5, 9, 1.5], "light": {**SUN, "direction": [-0.5, -1, 0.6]},
+    for name, flip, scale in (("", False, 1), ("_flipped_u", True, 1), ("_scale0.5", False, 0.5)):
+        out.append({"name": "normalmap" + name, "scale": scale, "eye": [0.5, 9, 1.5], "light": {**SUN, "direction": [-0.5, -1, 0.6]},
                     "material": {"color": [1, 1, 1], "roughness": 0.5}, "terms": ["diffuse", "specular"], "flip": flip,
                     "sampler": {"wrapS": "repeat", "wrapT": "repeat", "filter": "nearest"}})
     return out
@@ -116,12 +118,12 @@ def write_gltf(case, texels):
         if case.get("transform"):
             info["extensions"] = {"KHR_texture_transform": case["transform"]}
             used.append("KHR_texture_transform")
-        if case["terms"] == ["keep"]:
+        if "keep" in case["terms"]:
             material["pbrMetallicRoughness"] = {"baseColorTexture": info, "baseColorFactor": case["factor"] + [1]}
             material["extensions"] = {"KHR_materials_unlit": {}}
             used.append("KHR_materials_unlit")
         else:
-            material["normalTexture"] = info
+            material["normalTexture"] = {**info, "scale": case["scale"]}
     nodes = [{"mesh": 0}, {"camera": 0, "matrix": matrix(rotation_to(case["eye"]), case["eye"])}]
     g = {"asset": {"version": "2.0"}, "scene": 0,
          "buffers": [{"byteLength": len(blob), "uri": uri("application/octet-stream", blob)}],
@@ -173,12 +175,18 @@ def hits(case):
     return np.where(inside[..., None], p, 1.0), inside
 
 
-def expected(case, term, texels, fault=None):
+def expected(case, term, texels, fault=None, how=None):
     p, inside = hits(case)
     p = p * [1, 0, 1]
-    if term == "keep":
+    light = case.get("light")
+    if how == "Cycles' curve":
+        light = {**light, "curve": "smoothstep"}
+    if how == "flat part":
+        ramp = f.spot_ramp(light, f.light_at(light, p)[0])
+        inside = inside & ((ramp == 0) | (ramp == 1))
+    if term in ("keep", "decoded first"):
         uv = f.move_uv(uv_at(case, p), case.get("transform"), fault)
-        out = f.sample(texels / 255, uv, case["sampler"], True, fault) * case["factor"]
+        out = f.sample(texels / 255, uv, {**case["sampler"], "late": how == "filtered before decoded"}, True, fault) * case["factor"]
         return f.finish(out, fault), inside
     N = np.broadcast_to(np.array([0.0, 1, 0]), p.shape)
     if case.get("sampler"):
@@ -186,14 +194,15 @@ def expected(case, term, texels, fault=None):
         T = np.broadcast_to(np.array([-1.0 if case["flip"] else 1.0, 0, 0]), p.shape)
         w = -1.0 if case["flip"] else 1.0
         rgb = f.sample(texels / 255, uv_at(case, p), case["sampler"], False, fault)
-        N = f.normal_from_map(rgb, N, T, w, 1, fault)
-    return f.shade("whole" if term.startswith("whole") else term, p, N, case["eye"], case["light"], case["material"], fault), inside
+        N = f.normal_from_map(rgb, N, T, w, case["scale"], fault, how == "Blender's strength")
+    return f.shade("whole" if term.startswith("whole") else term, p, N, case["eye"], light, case["material"], fault), inside
 
 
 def difference(got, want, inside):
     """Relative error per lit pixel, on the worst channel. Pixels below a thousandth of the peak are left out."""
-    lit = inside & (want.max(-1) > want[inside].max() * 1e-3)
-    return (np.abs(got - want) / np.maximum(want, 1e-9)).max(-1)[lit]
+    floor = want[inside].max() * 1e-3
+    lit = inside & ((want.max(-1) > floor) | (got.max(-1) > floor))
+    return (np.abs(got - want) / np.maximum(want, floor)).max(-1)[lit]
 
 
 def verdict(kind, got, want, inside):
@@ -233,8 +242,16 @@ def main():
     rows = []  # name, kind, picture from Cycles, the function that gives the formula's answer
     for c in cases:
         for term in c["terms"]:
-            kind = "texel" if term == "keep" else "band" if term.startswith("whole") else "exact"
-            rows.append((c["name"] + ": " + term, kind, pic(c, term), c, term))
+            kind = "texel" if term in ("keep", "decoded first") else "band" if term.startswith("whole") else "exact"
+            hows = [None]
+            if c["name"] == "spot":
+                hows = ["Cycles' curve", "flat part"]
+            if term == "keep" and c["sampler"]["filter"] == "linear":
+                hows = ["filtered before decoded"]
+            if c.get("scale", 1) != 1:
+                hows = [None, "Blender's strength"]
+            for how in hows:
+                rows.append((c["name"] + ": " + term + (f" ({how})" if how else ""), kind, pic(c, term), c, term, how))
         if "whole, single" in c["terms"]:
             # The specification's mixing rule, applied to pictures of the single terms:
             # the Fresnel weight at each pixel is Cycles' own (dielectric specular / white specular).
@@ -242,20 +259,20 @@ def main():
             F = np.divide(diel, spec, out=np.zeros_like(spec), where=spec > 0)
             k = c["material"]["metallic"]
             whole = (1 - k) * (pic(c, "diffuse") * (1 - F) + diel) + k * pic(c, "metal")
-            rows.append((c["name"] + ": whole, put together from the terms", "exact", whole, c, "whole"))
+            rows.append((c["name"] + ": whole, put together from the terms", "exact", whole, c, "whole", None))
     bad = 0
-    for name, kind, got, c, term in rows:
-        want, inside = expected(c, term, texels[c["name"]])
+    for name, kind, got, c, term, how in rows:
+        want, inside = expected(c, term, texels[c["name"]], None, how)
         ok, text = verdict(kind, got, want, inside)
         bad += not ok
-        print(f"{'ok  ' if ok else 'FAIL'} {kind:5} {name:58} {text}")
+        print(f"{'ok  ' if ok else 'FAIL'} {kind:5} {name:62} {text}")
     print("\nplanted faults: rows that pass without the fault and fail with it")
     for fault in FAULTS:
         caught = {"exact": 0, "band": 0, "texel": 0}
         touched = 0
-        for name, kind, got, c, term in rows:
-            want, inside = expected(c, term, texels[c["name"]])
-            wrong, _ = expected(c, term, texels[c["name"]], fault)
+        for name, kind, got, c, term, how in rows:
+            want, inside = expected(c, term, texels[c["name"]], None, how)
+            wrong, _ = expected(c, term, texels[c["name"]], fault, how)
             touched += not np.allclose(wrong[inside], want[inside], rtol=1e-6)
             if verdict(kind, got, want, inside)[0] and not verdict(kind, got, wrong, inside)[0]:
                 caught[kind] += 1

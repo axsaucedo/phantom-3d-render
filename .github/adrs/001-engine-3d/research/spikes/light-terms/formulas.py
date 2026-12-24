@@ -27,7 +27,8 @@ def light_at(light, position, fault=None):
     L = to_light / distance[..., None]
     E = light["intensity"] / distance ** (1 if fault == "falloff 1/d" else 2)
     if light["type"] == "spot":
-        E = E * spot_ramp(light, L, fault) ** 2
+        ramp = spot_ramp(light, L, fault)
+        E = E * (ramp ** 2 if light.get("curve") != "smoothstep" else ramp ** 2 * (3 - 2 * ramp))
     return L, E
 
 
@@ -141,7 +142,7 @@ def sample(texels, uv, s, decode=True, fault=None):
     ws, wt = s["wrapS"], s["wrapT"]
     if fault == "mirror treated as repeat":
         ws, wt = ws.replace("mirror", "repeat"), wt.replace("mirror", "repeat")
-    late = fault == "filtered before decoded"
+    late = s.get("late") or fault == "filtered before decoded"
     if decode and not late and fault != "texture not decoded":
         texels = srgb_decode(texels)
     x, y = uv[..., 0] * w, uv[..., 1] * h
@@ -159,9 +160,11 @@ def sample(texels, uv, s, decode=True, fault=None):
     return srgb_decode(out) if decode and late else out
 
 
-def normal_from_map(rgb, N, T, w, scale=1, fault=None):
+def normal_from_map(rgb, N, T, w, scale=1, fault=None, blend=False):
     """Tangent space to world: bitangent = cross(N, T) * w, green points to the top of the picture."""
     n = (rgb * 2 - 1) * [scale, scale, 1]
+    if blend:  # Blender's 'strength': a blend towards the flat normal, not what glTF asks
+        n = unit(rgb * 2 - 1) * scale + np.array([0, 0, 1 - scale])
     if fault == "green points down":
         n = n * [1, -1, 1]
     n = unit(n)
