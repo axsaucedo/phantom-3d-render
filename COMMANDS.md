@@ -16,6 +16,8 @@ e3d compare A.png B.png [-o DIFF.png]     how different two pictures are
 
 SCENE is a glTF file (`.gltf`, `.glb`) or a scene file (any other name). A glTF file opened directly is the same as a scene file with the one line `add NAME model file=...`, where NAME is the file's name without its ending.
 
+Answers are JSON when the output is not a terminal, or with `--json`. In a terminal they are drawn as [LOOK.md](LOOK.md) says. The examples here are the JSON.
+
 A command that fails prints one line on stderr and exits with 1. Units are metres, seconds and degrees. Y is up. All directions, positions and transforms in answers are in world space unless they are called local.
 
 ## Options
@@ -30,7 +32,7 @@ For `draw`, `raw`, `at`, `film` and `view`:
 | `--play NAME --time S` | nothing plays | The pose of an animation, by name or number, S seconds after its start. Before the first key and after the last the pose holds |
 | `--ambient N` | 0 if the scene has a light, else 0.3 | Light from all sides: adds N x base colour x occlusion |
 | `--exposure N` | 1 | Multiplies the light before it is clipped |
-| `--background R,G,B` | 0.05,0.05,0.05 | Linear colour where nothing is |
+| `--background R,G,B` | the ground in `LOOK.md`, dark purple that gets lighter downwards | One linear colour where nothing is |
 | `--threads N` | all cores | The result is the same for every N |
 
 `draw`, `film` and `view` also have `--smooth N` (default 2): each pixel is the average, in linear light, of N x N points in a regular grid. With `--smooth 1` the one point is the pixel's centre, which is what `raw` and `at` always use. Pixel 0,0 is at the top left.
@@ -142,7 +144,7 @@ An mp4 of exactly `fps x seconds` frames, written with ffmpeg. Frame i shows the
 
 ## view
 
-Pictures by the kitty protocol where the terminal shows them, else half-block characters. Below the picture is one line of text. Arrow keys turn the camera about the middle of the scene by 10 degrees, `+` and `-` move it closer and further, space stops and starts time, `q` ends it. With `--play` the animation loops.
+Pictures by the kitty protocol where the terminal shows them, else half-block characters. Below the picture is one line of text. The camera moves to its new place in 200 ms, as `LOOK.md` says, and the picture it ends on is the same as `draw` gives for that camera. Arrow keys turn the camera about the middle of the scene by 10 degrees, `+` and `-` move it closer and further, space stops and starts time, `q` ends it. With `--play` the animation loops.
 
 ## compare
 
@@ -150,4 +152,4 @@ Pictures by the kitty protocol where the terminal shows them, else half-block ch
 {"flip":0.0312,"max":0.4,"same":false,"size":[640,400]}
 ```
 
-`flip` is the mean of NVIDIA's LDR-FLIP at 67 pixels a degree, and `max` its largest value. `DIFF.png` is grey, 0 for no difference and 255 for a FLIP value of 1. Pictures of different sizes are an error.
+`flip` is the mean of NVIDIA's LDR-FLIP at 67 pixels a degree, and `max` its largest value. `DIFF.png` has the colours of `LOOK.md`, from dark purple for no difference to white for a FLIP value of 1. Pictures of different sizes are an error.

@@ -18,6 +18,7 @@ Status: proposed.
 | Pane | The real ph with a scripted terminal. The picture that arrives against `draw` from the same camera, before and after a key | The same bytes |
 | Scene file | Our own rule, save and load again | Same tree and same picture |
 | Speed | Our own limit, fixed now: 100,000 generated triangles with a texture and a lamp at 640x400 | 250 ms of processor time a picture, one thread, `--smooth 1` |
+| The look: exact colours, and none in plain output | `LOOK.md`, copied from phactory | Exact |
 | Threads | Our own rule | 1 and 2 threads give the same bytes |
 
 **One reference process for many cases.** Blender and Godot start once for a run and take a list.

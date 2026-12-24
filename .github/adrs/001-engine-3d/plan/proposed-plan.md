@@ -11,7 +11,7 @@ Each phase starts with its checks, seen to fail, and ends when the orchestrator 
 | 3. Light | Textures, materials, sun, lamp, spot, see-through surfaces | Cycles term by term, formulas from the specification | 5, 6 |
 | 4. Motion | Animations, bones, changing shapes | Blender at keys and between them | 7 |
 | 5. Tree | Scene files, `run`, scripts | Godot on random trees and changes | 2, 8, 9 |
-| 6. Show | Pane, film, comparing, speed | ph with a scripted terminal, ffprobe, FLIP, the clock | 10, 11, 13, 14 |
+| 6. Show | Pane, film, comparing, speed, and `make look` with every screen of the program | ph with a scripted terminal, ffprobe, FLIP, the clock | 10, 11, 13, 14 |
 | 7. Close | Holdouts pass, faults are noticed, ten pictures, `REPORT.md` | All of it | all |
 
 The opening of a file and the build are merged first, by one builder, while the holdouts for phases 1 and 2 are written by a worker that builds nothing. Then checking and shapes are built side by side. The rest of the holdouts are written before phase 3. After that phases 3 and 4 run side by side, then 5 and 6. Never more than two workers, holdout writer included.
