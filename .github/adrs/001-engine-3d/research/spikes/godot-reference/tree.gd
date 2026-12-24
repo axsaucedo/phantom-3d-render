@@ -8,7 +8,7 @@
 #      {"op": "remove" | "free" | "queue_free", "node"}, {"op": "move", "node", "to", "keep"}, {"op": "set", "node", and what NODE has}
 #      "deferred": true hands it to call_deferred.
 # Out: {"cases": [{"name", "log": [...], "nodes": {id: {...}}, "order": [...]}]}
-#      In the log: ["frame", n], ["enter", id], ... and {"op", "node", "deferred", "ok"}: ok is false if the tree is not as asked right after the
+#      In the log: ["frame", n], ["enter", id], ... and {"op", "node", "deferred", "tag", "ok"}, tag as it was given: ok is false if the tree is not as asked right after the
 #      call, null if the call broke off the script. What Godot says of it is on stderr, after a line "#case op".
 extends SceneTree
 
@@ -80,7 +80,7 @@ func hit(what: String, n: Item):
 			else: run(op)
 
 func run(op: Dictionary):
-	var e := {"op": op.op, "node": op.node if op.has("node") else op.tree.id, "deferred": op.get("deferred", false), "ok": null}
+	var e := {"op": op.op, "node": op.node if op.has("node") else op.tree.id, "deferred": op.get("deferred", false), "tag": op.get("tag"), "ok": null}
 	events.append(e)
 	printerr("#%s %d" % [cases[at].name, events.size() - 1])
 	var n = nodes.get(e.node)
@@ -94,6 +94,7 @@ func run(op: Dictionary):
 			e.ok = n.get_parent() == null
 		"move":
 			n.reparent(nodes[op.to], op.get("keep", true))
+			if n.get_parent() == null: e.lost = true
 			e.ok = n.get_parent() == nodes[op.to]
 		"free":
 			n.free()
