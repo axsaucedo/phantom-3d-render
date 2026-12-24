@@ -164,7 +164,7 @@ A node may have several scripts, which run in the order they were put on it.
 
 Order, as in Godot: enter runs a parent before its children; ready runs children before their parent, once in a node's life; frame runs in the order of the tree; exit runs the last child first, and children before their parent. A scene file enters as a whole when all its lines are read. A script put on a node that is in the tree gets enter and ready at once. The list for a frame is made when the frame starts: a node added during it waits for the next, and one removed or moved before its turn is skipped.
 
-While the children in a branch enter, become ready or exit, their parent is locked: adding a child to it, removing one or moving one away or in is refused with an error. As in Godot, the node above the top of the branch that comes or goes is not part of it and is not locked. Adding to a node that is leaving is refused too. In frame nothing is locked. A child that a node adds to itself in enter enters before the children it had. `later` waits for the outermost pass to end.
+While the children in a branch enter, become ready or exit, their parent is locked: adding a child to it, removing one or moving one away or in is refused with an error. As in Godot, the node above the top of the branch is free while that branch enters and becomes ready, and locked while it leaves. Adding to a node that is leaving is refused too. In frame nothing is locked. A child that a node adds to itself in enter enters before the children it had. `later` waits for the outermost pass to end.
 
 ## film
 
