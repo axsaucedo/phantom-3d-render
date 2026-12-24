@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 SOURCES = {"program": "a program run live", "recorded": "recorded data", "spec": "a published specification", "own": "only our own rule"}
-SHOWN = 5
+SHOWN = int(os.environ.get("SHOWN", 5))
 
 # The colours of LOOK.md, and none of them in a pipe.
 drawn = sys.stdout.isatty() and not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb"

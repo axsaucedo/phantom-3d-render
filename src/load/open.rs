@@ -122,8 +122,8 @@ impl File {
     }
 
     /// The numbers of an accessor, with its sparse values put in.
-    pub fn elements(&self, accessor: usize) -> Option<Elements> {
-        let accessor = &self.json["accessors"][accessor];
+    pub fn elements(&self, index: usize) -> Option<Elements> {
+        let accessor = &self.json["accessors"][index];
         let count = whole(&accessor["count"])?;
         let component = whole(&accessor["componentType"])?;
         let (columns, rows) = shape(accessor["type"].as_str()?)?;
@@ -136,17 +136,23 @@ impl File {
         };
         let sparse = &accessor["sparse"];
         if sparse.is_object() && !crate::fault("sparse") {
-            let many = whole(&sparse["count"])?;
-            let kind = whole(&sparse["indices"]["componentType"])?;
-            let rows_to = Elements { count: many, width: 1, component: kind, normalized: false, bytes: self.pack(&sparse["indices"], kind, 1, 1, many)? };
-            let values = self.pack(&sparse["values"], component, columns, rows, many)?;
+            let values = self.pack(&sparse["values"], component, columns, rows, whole(&sparse["count"])?)?;
             let length = columns * rows * size(component)?;
-            for (to, value) in rows_to.ints().into_iter().zip(values.chunks_exact(length)) {
+            for (to, value) in self.sparse_indices(index)?.into_iter().zip(values.chunks_exact(length)) {
                 let from = (to as usize).checked_mul(length)?;
                 bytes.get_mut(from..from.checked_add(length)?)?.copy_from_slice(value);
             }
         }
         Some(Elements { count, width: columns * rows, component, normalized: accessor["normalized"] == true, bytes })
+    }
+
+    /// Which elements of an accessor its sparse values replace.
+    pub fn sparse_indices(&self, accessor: usize) -> Option<Vec<u32>> {
+        let sparse = &self.json["accessors"][accessor]["sparse"];
+        let count = whole(&sparse["count"])?;
+        let component = whole(&sparse["indices"]["componentType"])?;
+        let bytes = self.pack(&sparse["indices"], component, 1, 1, count)?;
+        Some(Elements { count, width: 1, component, normalized: false, bytes }.ints())
     }
 
     /// Extensions that the file requires and version 1 does not have. Such a file passes `check` and nothing else.
@@ -351,6 +357,9 @@ fn resource(thing: &Value, at: &str, folder: &Path, buffer: bool, out: &mut Open
                 if buffer && !["application/octet-stream", "application/gltf-buffer"].contains(&kind.to_ascii_lowercase().as_str()) {
                     let message = format!("The media type has to be application/octet-stream or application/gltf-buffer and is '{kind}'.");
                     out.errors.push(Issue::new("BUFFER_DATA_URI_MIME_TYPE_INVALID", at, message));
+                } else if !buffer && super::picture::kind(&data).is_ok_and(|real| real != Some(kind.to_ascii_lowercase().as_str())) {
+                    out.errors.push(Issue::new("INVALID_URI", at, format!("The image in the data URI is not '{kind}'.")));
+                    return None;
                 }
                 Some(data)
             }
@@ -383,15 +392,15 @@ fn data_uri(rest: &str) -> Result<(&str, Vec<u8>), &'static str> {
     let (head, data) = rest.split_once(',').ok_or("it has no comma")?;
     let mut parts = head.split(';');
     let kind = parts.next().unwrap_or("");
-    if !kind.is_empty() && !kind.contains('/') {
-        return Err("the media type has no slash");
+    if !kind.is_empty() && kind.matches('/').count() != 1 {
+        return Err("the media type is not two names with a slash");
     }
     let mut base64 = false;
     for part in parts {
-        if base64 || (part != "base64" && !part.contains('=')) {
+        if base64 || (!part.eq_ignore_ascii_case("base64") && !part.contains('=')) {
             return Err("a parameter has no value");
         }
-        base64 = part == "base64";
+        base64 = part.eq_ignore_ascii_case("base64");
     }
     let data = unescape(data);
     let data = if base64 { decode(&data).ok_or("the base64 is damaged")? } else { data };

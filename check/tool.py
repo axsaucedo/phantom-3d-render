@@ -20,7 +20,7 @@ CLEAN = {k: v for k, v in os.environ.items() if k not in ("PH_PANE", "NO_COLOR",
 
 def run(*args, env={}, timeout=300):
     """Runs e3d with pipes. The timeout is long because the machine is shared."""
-    return subprocess.run([E3D, *args], capture_output=True, text=True, env=CLEAN | env, timeout=timeout, cwd=ROOT)
+    return subprocess.run([E3D, *args], capture_output=True, text=True, env=CLEAN | env, timeout=timeout)
 
 
 def check(files, timeout=300):
@@ -34,7 +34,6 @@ def terminal(*args, env={}, size=(40, 100), timeout=60):
     pid, fd = pty.fork()
     if pid == 0:
         fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
-        os.chdir(ROOT)
         os.execve(E3D, [str(E3D), *map(str, args)], CLEAN | env)
     got, end = b"", time.time() + timeout
     while time.time() < end:
