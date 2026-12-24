@@ -94,6 +94,7 @@ FAULTS = [
     ("lost_node", "living", "a move that is refused loses the node"),
     ("forgets_range", "living", "save leaves out the range of a lamp"),
     ("turn_order", "living", "a turn is made in another order of axes"),
+    ("free_above", "living", "the node above a branch that leaves is not locked"),
     ("folder", "living", "files are looked for in the current folder"),
 ]
 

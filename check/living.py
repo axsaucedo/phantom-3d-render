@@ -133,6 +133,22 @@ def table():
                 tree = n("R", n("P", n("A"), n("X", n("C", n("D")), **{when: op | {"deferred": later}}), n("B")), n("Q", n("Z")))
                 yield f"{when}: {'later ' * later}{name}", tree, [[1, {"op": "remove", "node": "P"}]] if when == "exit" else []
 
+    # The node above the branch, R, asked by the top of the branch, by the middle and from deep below. A model M brings the branch when it enters.
+    above = {"add to": model() | {"to": "R"}, "remove one of": {"op": "remove", "node": "Q"}, "move one of": {"op": "move", "node": "Q", "to": "S", "keep": False}}
+    for name, op in above.items():
+        for asker in "PXD":
+            for how in ("enters", "is ready", "is removed", "is moved"):
+                rng = random.Random(f"{name}{asker}{how}")
+                n = lambda id, *c, **on: node(id, *c, rng=rng, **on)
+                when = {"enters": "enter", "is ready": "ready"}.get(how, "exit")
+                on = lambda id: {when: op | {"deferred": False}} if id == asker else {}
+                branch = n("P", n("X", n("D", **on("D")), **on("X")), **on("P"))
+                rest = [n("Q", n("Z")), n("S")]
+                if when == "exit":
+                    yield f"{name} the node above, {asker} asks, the branch {how}", n("R", branch, *rest), [[1, {"op": "remove", "node": "P"} if how == "is removed" else {"op": "move", "node": "P", "to": "S", "keep": False}]]
+                else:
+                    yield f"{name} the node above, {asker} asks, the branch {how}", n("R", *rest), [[1, {"op": "add", "tree": node("mP", branch), "to": "R"}]]
+
 
 def grown():
     """Random trees of probes, some of which change the tree, and changes from outside."""
@@ -216,8 +232,6 @@ class Followed:
                 self.drop = "Godot forgets the place of a node that has not entered"
             if op["op"] in ("move", "remove") and e["ok"] and when == "exit" and not op["deferred"] and any(who in self.line(w["node"]) for w in waiting):
                 self.drop = "Godot lets a node exit twice"
-            if e["ok"] is False and when == "exit" and not op["deferred"] and {op.get("to"), self.up[who]} & {self.up[w["node"]] for w in waiting}:
-                self.drop = "Godot also locks the node above a branch that leaves, and COMMANDS.md does not"
             if self.drop:
                 return
             if e["ok"] and op["op"] == "add":
@@ -593,8 +607,10 @@ def rules():
         ("move w/x w/z", log(call("exit", "w/x/y"), call("exit", "w/x"), call("enter", "w/z/x"), call("enter", "w/z/x/y"))), ("move w/z/x w/z", ok), ("tree", paths("w", "w/z", "w/z/x", "w/z/x/y"))])
     yield together("nobody joins one that leaves", 'add w node\nadd w/x node\nadd w/x/y node\nadd w/z node\nscript w/x probe on=exit do="add w/x/new node"\nscript w/x/y probe on=exit do="move w/z w/x/y"', [
         ("remove w/x", log(call("exit", "w/x/y"), failed("w/x/y", "move w/z w/x/y"), call("exit", "w/x"), failed("w/x", "add w/x/new node"))), ("tree", paths("w", "w/z"))])
-    yield together("the node above a branch that leaves is not locked", 'add w node\nadd w/x node\nadd w/z node\nscript w/x probe on=exit do="remove w/z"', [
-        ("remove w/x", log(call("exit", "w/x"), did("w/x", "remove w/z"))), ("tree", paths("w"))])
+    yield together("the node above a branch that leaves is locked", 'add w node\nadd w/x node\nadd w/x/y node\nadd w/z node\nscript w/x/y probe on=exit do="remove w/z"\nscript w/x probe on=exit do="add w/new node"', [
+        ("remove w/x", log(call("exit", "w/x/y"), failed("w/x/y", "remove w/z"), call("exit", "w/x"), failed("w/x", "add w/new node"))), ("tree", paths("w", "w/z")), ("add w/new node", ok), ("remove w/z", ok)])
+    yield together("a new parent elsewhere stays too", 'add w node\nadd w/x node\nadd v node\nadd v/z node\nscript w/x probe on=exit do="remove v/z"', [
+        ("move w/x v/z", log(call("exit", "w/x"), failed("w/x", "remove v/z"), call("enter", "v/z/x"))), ("tree", paths("w", "v", "v/z", "v/z/x"))])
     yield together("a move does not lose its node", 'add w node\nadd w/x node\nadd w/z node\nscript w/x probe on=exit do="remove w/z"', [
         ("move w/x w/z", log(call("exit", "w/x"), failed("w/x", "remove w/z"), call("enter", "w/z/x"))), ("tree", paths("w", "w/z", "w/z/x"))])
     yield together("nor its place to another of that name", 'add w node\nadd w/x node\nadd w/z node\nscript w/x probe on=exit do="add w/z/x node"', [
