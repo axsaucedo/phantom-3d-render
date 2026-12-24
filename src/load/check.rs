@@ -3,7 +3,8 @@
 //! `schema.rs` looks at each property alone. The rules here compare several: this file has the document, extensions, buffers, accessors,
 //! images, cameras and lights, `check_mesh.rs` the meshes, and `check_node.rs` the nodes, skins and animations.
 
-use super::open::{Elements, File, Issue, Opened, list, open, shape, size, whole};
+use super::check_mesh::bound;
+use super::open::{Elements, File, Issue, Opened, list, open, shape, size, stride, whole};
 use super::schema::{escape, int, number, used, walk};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -61,7 +62,7 @@ impl<'a> Check<'a> {
     /// The numbers of an accessor that has some. Without data all is zero, and nobody holds that against it.
     pub fn data(&self, accessor: usize) -> Option<Elements> {
         let this = &self.json["accessors"][accessor];
-        if this.get("bufferView").is_some() || this.get("sparse").is_some() { self.file.elements(accessor) } else { None }
+        if self.file.points(this) || this.get("sparse").is_some() { self.file.elements(accessor) } else { None }
     }
 
     /// A buffer view holds vertices, or indices, or something else, and never two of them.
@@ -136,7 +137,7 @@ impl<'a> Check<'a> {
     fn buffer_views(&mut self) {
         for (i, view) in list(self.json, "bufferViews").iter().enumerate() {
             let at = format!("/bufferViews/{i}");
-            let (from, length) = (whole(&view["byteOffset"]).unwrap_or(0), whole(&view["byteLength"]));
+            let (from, length) = (whole(&view["byteOffset"]).unwrap_or(0), whole(&view["byteLength"]).filter(|n| *n > 0));
             if let (Some(stride), Some(length)) = (stride(view), length) {
                 if stride > length {
                     self.error("BUFFER_VIEW_TOO_BIG_BYTE_STRIDE", format!("{at}/byteStride"), format!("The stride, {stride}, is longer than the whole view, {length}."));
@@ -207,7 +208,7 @@ impl<'a> Check<'a> {
         let (Some((columns, rows)), Some(count)) = (form, count) else { return };
         let column = if columns > 1 && !crate::fault("padding") { (rows * size).next_multiple_of(4) } else { rows * size };
         let span = column * (columns - 1) + rows * size;
-        let stride = stride(view);
+        let stride = stride(view).filter(|_| part.get("count").is_some());
         if let Some(stride) = stride.filter(|s| *s < span) {
             self.error("ACCESSOR_SMALL_BYTESTRIDE", at, format!("One element has {span} bytes and the stride only {stride}."));
         }
@@ -272,14 +273,17 @@ impl<'a> Check<'a> {
             [("min", "ACCESSOR_MIN_MISMATCH", "ACCESSOR_ELEMENT_OUT_OF_MIN_BOUND", 1.0), ("max", "ACCESSOR_MAX_MISMATCH", "ACCESSOR_ELEMENT_OUT_OF_MAX_BOUND", -1.0)]
         {
             let limits: Vec<f64> = list(accessor, name).iter().filter_map(number).map(|v| if elements.component == 5126 { v as f32 as f64 } else { v }).collect();
-            if elements.count == 0 || limits.len() != elements.width {
+            if elements.count == 0 || !bound(accessor, name) {
                 continue;
             }
             // Both ends are looked for as the smallest number, the largest one with its sign turned.
-            let mut found = vec![(f64::INFINITY, 0); elements.width];
+            // Where the first number is none, there is no smallest one.
+            let mut found: Vec<(f64, usize)> = elements.raw().take(elements.width).map(|v| (v * sign, 0)).collect();
             for (k, value) in elements.raw().enumerate() {
                 let c = k % elements.width;
-                found[c].0 = found[c].0.min(value * sign);
+                if value * sign < found[c].0 {
+                    found[c].0 = value * sign;
+                }
                 found[c].1 += (value * sign < limits[c] * sign) as usize;
             }
             for (c, (reached, beyond)) in found.into_iter().enumerate() {
@@ -312,7 +316,7 @@ impl<'a> Check<'a> {
             match super::picture::kind(bytes) {
                 Err((code, why)) => self.error(code, &at, why),
                 Ok(Some(kind)) => {
-                    kinds[i] = Some(kind);
+                    kinds[i] = kinds[i].or(Some(kind));
                     if kind == "image/webp" && !used(self.json).iter().any(|name| name == "EXT_texture_webp") {
                         self.error("IMAGE_NON_ENABLED_MIME_TYPE", &at, "WebP needs the extension EXT_texture_webp.");
                     }
@@ -371,11 +375,6 @@ impl<'a> Check<'a> {
 pub fn holds(component: usize, n: i64) -> bool {
     let Some(bits) = size(component).map(|size| 8 * size) else { return false };
     if matches!(component, 5120 | 5122) { (-(1 << (bits - 1))..1 << (bits - 1)).contains(&n) } else { (0..1 << bits).contains(&n) }
-}
-
-/// The bytes from one element of a buffer view to the next, if it says so and may.
-pub fn stride(view: &Value) -> Option<usize> {
-    whole(&view["byteStride"]).filter(|n| (4..=252).contains(n))
 }
 
 /// A list of objects. With anything else in it, it counts as not there.
