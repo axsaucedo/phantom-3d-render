@@ -112,7 +112,7 @@ The first node is the `model`, and the nodes of the file are below it. Those of 
 
 ## run, and scene files
 
-Both use the same lines. A scene file may hold `add`, `script` and `play`, blank lines, and comments from `#` at the start of a line; any other line in it is an error. Values with spaces stand in double quotes, and so may a whole word, as in `set "world/two words" pos=1,1,1`. Inside quotes `\\"` is a quote and `\\\\` a backslash. Paths of files are seen from the scene file whose line it is, also in the `do` of a script, or from the current folder in `run`.
+Both use the same lines. A scene file may hold `add`, `script` and `play`, blank lines, and comments from `#` at the start of a line; any other line in it is an error. Values with spaces stand in double quotes, and so may a whole word, as in `set "world/two words" pos=1,1,1`. Inside quotes `\"` is a quote and `\\` a backslash. Paths of files are seen from the scene file whose line it is, also in the `do` of a script, or from the current folder in `run`.
 
 ```text
 add PATH node|model|sun|lamp|spot|camera [KEY=VALUE...]
