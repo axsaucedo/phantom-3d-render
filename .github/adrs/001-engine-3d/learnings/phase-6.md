@@ -6,6 +6,8 @@
 - 2026-12-24: ph answers the kitty question only with `U=1` in it. Without that it says that it shows only pictures placed by characters.
 - 2026-12-24: ph does not answer `CSI 16 t`, so in a pane a program cannot know how large a cell is. e3d takes 10 by 20, and the picture has thin borders where the letters have another shape.
 - 2026-12-24: On macOS a program that ends in a pseudo-terminal does not go away before somebody has read what it said, and a check that waits for it without reading waits for ever. When the first program of a terminal ends, its settings can no longer be asked for, so the check puts a shell around `view`.
+- 2026-12-24: On macOS a terminal that goes back from single keys to whole lines keeps one more bit set (lflag 0x20000000) until somebody reads from it. `view` could end before its own thread had done so, once in about five runs of the check.
+- 2026-12-24: Under load a `ph` command can start a second daemon on a socket that is not ready yet. Three were left by the planted fault runs, so the check ends all on its own socket.
 - 2026-12-24: Reading the variable of the planted fault at every pixel made a film with a fault take minutes. It is read once now.
 - 2026-12-24: A program without unsafe code cannot be told that the size of the terminal has changed. `view` asks stty twice a second, which costs less than 2% of a processor at rest.
 - 2026-12-24: `view` puts the terminal back after `q`, ctrl-c and an error, but not when it is killed from outside, since that needs a signal handler.
