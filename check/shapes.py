@@ -1,11 +1,14 @@
 """What each pixel sees: Blender's rays on real models, geometry on small files, and e3d against itself."""
-import json, os, subprocess, sys
+import json, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import unquote
 
 import numpy as np
+from PIL import Image
 
-from tool import ASSETS, E3D, LIMITS, ROOT, TMP, Made, arrays, ask, paths, run
+import formulas
+from tool import ASSETS, E3D, LIMITS, ROOT, TMP, Made, arrays, ask, blender, paths, run
 
 # The second opinion of the spike, written from the specification with numpy alone.
 sys.path.append(str(ROOT / ".github/adrs/001-engine-3d/research/spikes/blender-reference"))
@@ -15,7 +18,6 @@ RAYS = LIMITS["rays"]
 SIZE = (256, 144)
 YFOV = 0.8
 VIEWS = {"front": (0.6, 0.45, 1.0), "behind": (-0.7, -0.35, -1.0)}
-BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
 OUT = TMP / "shapes"
 MODELS = json.loads((ROOT / "check/models.json").read_text())
 # Models that Blender cannot judge, and why.
@@ -26,6 +28,24 @@ REFUSED = {"ClearCoatCarPaint": "KHR_materials_clearcoat"}
 def path_of(name):
     found = sorted((ASSETS / "samples/Models" / name / "glTF").glob("*.gltf"))
     return found[0] if found else ASSETS / "generated/Output/Positive" / name.rsplit("_", 1)[0] / f"{name}.gltf"
+
+
+def colour_of(file, material, uv):
+    """The base colour that a material has at places of the first uv, with its alpha, and with the pictures read by Pillow."""
+    pbr = material.get("pbrMetallicRoughness", {})
+    out = np.ones((*uv.shape[:-1], 4)) * pbr.get("baseColorFactor", [1, 1, 1, 1])
+    if "baseColorTexture" not in pbr:
+        return out
+    info, gltf = pbr["baseColorTexture"], json.loads(Path(file).read_text())
+    texture = gltf["textures"][info["index"]]
+    given = gltf["samplers"][texture["sampler"]] if "sampler" in texture else {}
+    wraps = {33648: "mirror", 33071: "clamp"}
+    sampler = {k: wraps.get(given.get(k), "repeat") for k in ("wrapS", "wrapT")} | {"filter": "nearest" if given.get("magFilter") == 9728 else "linear"}
+    move = info.get("extensions", {}).get("KHR_texture_transform", {})
+    if move.get("texCoord", info.get("texCoord", 0)):
+        raise RuntimeError("Blender's rays give the first uv only")
+    texels = np.asarray(Image.open(Path(file).parent / unquote(gltf["images"][texture["source"]]["uri"])).convert("RGBA")) / 255
+    return out * formulas.sample(texels, formulas.move_uv(uv, move), sampler)
 
 
 def camera(corners, view):
@@ -45,20 +65,6 @@ def size(width, height):
     return f"size={width}x{height}"
 
 
-def blender(jobs, folder=OUT):
-    """All jobs in one start, which first exports the made scene. A run with a planted fault asks the same again, so it may keep the answers."""
-    folder.mkdir(parents=True, exist_ok=True)
-    questions, answers = folder / "jobs.json", folder / "answers.npz"
-    text = json.dumps(jobs)
-    if not (os.environ.get("E3D_FAULT") and answers.exists() and questions.read_text() == text):
-        answers.unlink(missing_ok=True)
-        questions.write_text(text)
-        with open(folder / "blender.log", "w") as log:
-            scripts = ["--python", ROOT / "check/blender_scene.py", "--python", ROOT / "check/blender_rays.py"]
-            subprocess.run([BLENDER, "--background", "--factory-startup", "--threads", "2", *scripts, "--", questions, answers], stdout=log, stderr=log, check=True, timeout=1800)
-    return np.load(answers)
-
-
 def ask_views(file, lines):
     """raw for each line, in one start of e3d."""
     folders = [OUT / f"{file.stem}{file.suffix}-{i}" for i in range(len(lines))]
@@ -68,7 +74,17 @@ def ask_views(file, lines):
     return [arrays(d) for d in folders]
 
 
-def judge(ours, theirs, camera, number, width=SIZE[0], height=SIZE[1]):
+def cut_out(file, theirs):
+    """Where Blender's ray hits what is cut out. Its rays know nothing of alpha, so it says nothing about what is seen there."""
+    out = np.zeros(theirs["hit"].shape, bool)
+    for i, material in enumerate(json.loads(file.read_text()).get("materials", []) if file.suffix == ".gltf" else []):
+        here = theirs.get("material", np.full(out.shape, -1)) == i
+        if material.get("alphaMode") == "MASK" and here.any():
+            out[here] = colour_of(file, material, theirs["uv"][here])[..., 3] < material.get("alphaCutoff", 0.5)
+    return out
+
+
+def judge(ours, theirs, camera, number, cut=None, width=SIZE[0], height=SIZE[1]):
     """Pixels hit, and None if as many as the limits ask are good: same hit, node and distance, and the flat direction turned to the eye."""
     if "error" in theirs:
         return 0, f"the reference fails: {theirs['error']}"
@@ -87,7 +103,8 @@ def judge(ours, theirs, camera, number, width=SIZE[0], height=SIZE[1]):
     turned = both & ~(np.einsum("ij,ij->i", face, normal) >= np.cos(np.radians(RAYS["face_degrees"])))
     numbers = np.array(number)[node]
     other = (hit != hits) | (both & (numbers != theirs["node"]))
-    good = 1 - (other | far | turned).mean()
+    bad = other | far | turned
+    good = 1 - (bad if cut is None else bad[~cut]).mean()
     if good >= RAYS["share"]:
         return both.sum(), None
     return both.sum(), f"{good:.4%} of the pixels agree: {(hit != hits).sum()} differ in hit, {(both & (numbers != theirs['node'])).sum()} in node, {far.sum()} in distance, {turned.sum()} in direction"
@@ -106,7 +123,8 @@ def model(name, cameras, theirs):
             if ours["nodes"] != [p for _, p in paths(file)]:
                 why.append("the paths in nodes.json are not those of COMMANDS.md")
                 continue
-            count, bad = judge(ours, theirs[k], c, numbers_of(file))
+            cut = cut_out(file, theirs[k]) if "hit" in theirs[k] else None
+            count, bad = judge(ours, theirs[k], c, numbers_of(file), cut)
             hits += count
             why += [f"view {k}: {bad}"] if bad else []
         # A single-sided model may show nothing from behind, but not from everywhere.
@@ -132,13 +150,13 @@ def against_programs():
     exported = [OUT / "made.glb", OUT / "made.gltf"]
     groups = [(f, own + [camera(box, v) for v in VIEWS]) for f in exported] + [(n, cameras[n]) for n in names if n not in BY_READER]
     jobs = [dict(model=str(path_of(n) if isinstance(n, str) else n), camera=c, width=SIZE[0], height=SIZE[1]) for n, group in groups for c in group]
-    answers = blender(jobs)
+    answers = blender(OUT, jobs, "blender_scene.py", "blender_rays.py")
     keys, at, work = {}, 0, []
     for key in answers.files:
         i, _, what = key.partition(".")
         keys.setdefault(int(i), []).append(what)
     for name, group in groups:
-        work.append((name, group, [{k: answers[f"{at + i}.{k}"] for k in keys[at + i] if k in ("hit", "distance", "normal", "node", "error")} for i in range(len(group))]))
+        work.append((name, group, [{k: answers[f"{at + i}.{k}"] for k in keys[at + i] if k in ("hit", "distance", "normal", "node", "material", "uv", "error")} for i in range(len(group))]))
         at += len(group)
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(lambda w: model(*w), work))
@@ -327,7 +345,7 @@ def against_itself():
     spots = [(x, y) for x in (3, 90, 128, 131, 170) for y in (0, 71, 72, 90, 143)]
     agree, threads = [], []
     for file in models:
-        shown = ["depth", "position", "face", "node", "normal"]
+        shown = ["depth", "position", "face", "node", "normal", "base", "light"]
         full = f"{size(*SIZE)} eye=3,2,4 look=0,0.5,0" if file.stem != "Duck" else size(*SIZE)
         folder = OUT / f"own-{file.stem}"
         lines = [f'raw "{folder}-{n}" show={",".join(shown)} {full} threads={n}' for n in LIMITS["threads"]]

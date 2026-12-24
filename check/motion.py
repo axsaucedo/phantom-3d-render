@@ -101,7 +101,7 @@ def formulas(jobs):
 def against_blender():
     walking, keys = walkers(), over_models(at_keys)
     jobs = walking + keys
-    answers = blender(jobs, OUT)
+    answers = blender(OUT, jobs, "blender_rays.py")
     theirs = [{k: answers[f"{i}.{k}"] for k in ("hit", "distance", "normal", "node", "error") if f"{i}.{k}" in answers} for i in range(len(jobs))]
     yield "a man and a fox that walk, two views", "program", in_files(walking, theirs)
     yield f"{len(keys)} poses at keys of {len(MODELS)} models", "program", in_files(keys, theirs[len(walking) :])

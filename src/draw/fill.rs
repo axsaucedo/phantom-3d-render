@@ -4,8 +4,11 @@
 //! cutting at the near plane: each pixel compares its own depth with it. Two triangles that share an edge get the same plane with
 //! the sign turned, to the last bit, so a pixel on it belongs to exactly one of them.
 
+use crate::draw::light::cut;
 use crate::draw::shapes::{Drawn, Shapes};
+use crate::draw::surface::Place;
 use crate::draw::view::View;
+use crate::load::read::Alpha;
 use glam::DVec3;
 use rayon::prelude::*;
 
@@ -44,13 +47,44 @@ pub struct Hit {
 
 const NOTHING: Hit = Hit { depth: f64::INFINITY, face: u32::MAX, share: [0.0; 2] };
 
-/// The surface at a pixel. All directions have length 1 and look to the eye's side.
+/// What the pixels of some rows see.
+pub struct Band {
+    /// The nearest surface at each pixel that nothing shines through.
+    pub solid: Vec<Hit>,
+    /// What is in front of it and see-through, with the number of its pixel: pixel by pixel, the farthest first.
+    pub clear: Vec<(u32, Hit)>,
+}
+
+impl Band {
+    /// The nearest surface of either kind.
+    pub fn nearest(mut self) -> Vec<Hit> {
+        for (pixel, hit) in self.clear {
+            self.solid[pixel as usize] = hit;
+        }
+        self.solid
+    }
+}
+
+/// The surface at a pixel.
 pub struct Surface<'a> {
-    pub drawn: &'a Drawn,
+    pub place: Place<'a>,
     pub position: DVec3,
     pub distance: f64,
+    /// Turned to the eye, with length 1.
     pub face: DVec3,
-    pub normal: DVec3,
+    /// -1 if it is seen from behind.
+    side: f64,
+}
+
+impl<'a> Surface<'a> {
+    pub fn drawn(&self) -> &'a Drawn {
+        self.place.drawn
+    }
+
+    /// The direction after smoothing and normal map, turned with the face.
+    pub fn normal(&self) -> DVec3 {
+        self.place.normal(self.face * self.side) * self.side
+    }
 }
 
 impl<'a> Frame<'a> {
@@ -126,15 +160,17 @@ impl<'a> Frame<'a> {
     }
 
     /// The pixels of one band, row by row.
-    pub fn band(&self, band: usize) -> Vec<Hit> {
+    pub fn band(&self, band: usize) -> Band {
         let first = band * self.rows;
         let last = (first + self.rows).min(self.height) - 1;
         let across: Vec<f64> = (0..self.width).map(|x| self.at(x, 0).0).collect();
         let farthest = crate::fault("farthest");
         let mut out = vec![NOTHING; (last - first + 1) * self.width];
+        let mut clear = vec![];
         for number in &self.bands[band] {
             let face = &self.faces[*number as usize];
             // A pixel on an edge belongs to the side where this is true, and it is true for one of the two.
+            let alpha = self.shapes.parts[self.shapes.triangles[face.triangle].part as usize].material.alpha;
             let own = face.edges.map(|e| e.x > 0.0 || (e.x == 0.0 && (e.y > 0.0 || (e.y == 0.0 && e.z > 0.0))));
             for y in face.rows[0].max(first)..=face.rows[1].min(last) {
                 let up = self.at(0, y).1;
@@ -148,32 +184,46 @@ impl<'a> Frame<'a> {
                     let share = DVec3::from(inner) / (inner[0] + inner[1] + inner[2]);
                     let depth = share.dot(face.depths);
                     let nearer = if farthest { row[x].face == u32::MAX || depth > row[x].depth } else { depth < row[x].depth };
-                    if nearer && depth >= self.view.near && depth <= self.view.far {
-                        row[x] = Hit { depth, face: *number, share: [share.y as f32, share.z as f32] };
+                    if !(nearer && depth >= self.view.near && depth <= self.view.far) {
+                        continue;
+                    }
+                    let hit = Hit { depth, face: *number, share: [share.y as f32, share.z as f32] };
+                    if alpha == Alpha::Blend {
+                        clear.push((((y - first) * self.width + x) as u32, hit));
+                    } else if !cut(alpha, || self.place(&hit).base().w) {
+                        row[x] = hit;
                     }
                 }
             }
         }
-        out
+        // Of two at the same depth the first one is in front, as among solid ones.
+        clear.retain(|(pixel, hit)| {
+            let solid = &out[*pixel as usize];
+            (hit.depth, hit.face) < (solid.depth, solid.face)
+        });
+        clear.sort_unstable_by(|(p, a), (q, b)| p.cmp(q).then(b.depth.total_cmp(&a.depth)).then(b.face.cmp(&a.face)));
+        Band { solid: out, clear }
+    }
+
+    fn place(&self, hit: &Hit) -> Place<'a> {
+        let triangle = &self.shapes.triangles[self.faces[hit.face as usize].triangle];
+        let [b, c] = hit.share.map(f64::from);
+        Place { shapes: self.shapes, drawn: &self.shapes.parts[triangle.part as usize], corners: triangle.points, share: [1.0 - b - c, b, c] }
     }
 
     /// The surface behind a pixel, or `None` where nothing is.
     pub fn surface(&self, x: usize, y: usize, hit: &Hit) -> Option<Surface<'a>> {
         let face = self.faces.get(hit.face as usize)?;
-        let triangle = &self.shapes.triangles[face.triangle];
-        let [a, b, c] = triangle.points.map(|p| self.shapes.points[p as usize]);
-        let sign = if face.away { -1.0 } else { 1.0 };
-        let flat = (b - a).cross(c - a).normalize_or_zero() * sign;
-        let [na, nb, nc] = triangle.points.map(|p| self.shapes.normals[p as usize].normalize_or_zero());
-        let [sb, sc] = hit.share.map(f64::from);
-        let smooth = (na * (1.0 - sb - sc) + nb * sb + nc * sc).normalize_or_zero() * sign;
+        let place = self.place(hit);
+        let [a, b, c] = place.corners.map(|p| self.shapes.points[p as usize]);
+        let side = if face.away { -1.0 } else { 1.0 };
         let (x, y) = self.at(x, y);
         Some(Surface {
-            drawn: &self.shapes.parts[triangle.part as usize],
+            place,
             position: self.view.place(x, y, hit.depth),
             distance: self.view.distance(x, y, hit.depth),
-            face: flat,
-            normal: if smooth == DVec3::ZERO { flat } else { smooth },
+            face: (b - a).cross(c - a).normalize_or_zero() * side,
+            side,
         })
     }
 }

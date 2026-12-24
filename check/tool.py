@@ -13,6 +13,7 @@ E3D = Path(os.environ.get("E3D_PROGRAM", ROOT / "target/release/e3d"))
 ASSETS = Path(os.environ.get("ENGINE_ASSETS", ROOT / "tmp/assets"))
 LIMITS = json.loads((ROOT / "check/limits.json").read_text())
 TMP = ROOT / "tmp/check"
+BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
 
 # What decides the look is set by each check, never taken from the terminal that runs it.
 CLEAN = {k: v for k, v in os.environ.items() if k not in ("PH_PANE", "NO_COLOR", "TERM")} | {"TERM": "xterm-256color"}
@@ -63,6 +64,23 @@ def ask(scene, lines, timeout=300):
     return answers[1:]
 
 
+def blender(folder, jobs, *scripts):
+    """One start of Blender for some scripts of this folder. blender_rays.py answers the jobs.
+
+    A run with a planted fault asks the same again, so it may keep the answers.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    questions, answers = folder / "jobs.json", folder / "answers.npz"
+    text = json.dumps(jobs)
+    if not (os.environ.get("E3D_FAULT") and answers.exists() and questions.read_text() == text):
+        answers.unlink(missing_ok=True)
+        questions.write_text(text)
+        with open(folder / "blender.log", "w") as log:
+            python = [word for script in scripts for word in ("--python", ROOT / "check" / script)]
+            subprocess.run([BLENDER, "--background", "--factory-startup", "--threads", "2", "--python-exit-code", "1", *python, "--", questions, answers], stdout=log, stderr=log, check=True, timeout=1800)
+    return np.load(answers)
+
+
 def arrays(folder):
     """What `raw` wrote: each array by name, and the paths as `nodes`."""
     found = {f.stem: np.load(f) for f in Path(folder).glob("*.npy")}
@@ -103,24 +121,29 @@ class Made:
 
     def add(self, values, kind, component="<f4"):
         values = np.asarray(values, component)
-        self.data += bytes(-len(self.data) % 4)
-        views, accessors = self.json.setdefault("bufferViews", []), self.json.setdefault("accessors", [])
-        views.append({"buffer": 0, "byteOffset": len(self.data), "byteLength": values.nbytes})
-        accessors.append({"bufferView": len(views) - 1, "componentType": {"<f4": 5126, "<u4": 5125, "<u2": 5123, "<i2": 5122, "u1": 5121, "i1": 5120}[component], "count": len(values), "type": kind})
+        accessors = self.json.setdefault("accessors", [])
+        accessors.append({"bufferView": self.view(values.tobytes()), "componentType": {"<f4": 5126, "<u4": 5125, "<u2": 5123, "<i2": 5122, "u1": 5121, "i1": 5120}[component], "count": len(values), "type": kind})
         if kind == "VEC3":
             accessors[-1] |= {"min": values.min(0).tolist(), "max": values.max(0).tolist()}
-        self.data += values.tobytes()
         return len(accessors) - 1
+
+    def view(self, data):
+        """The number of a new buffer view that holds these bytes."""
+        self.data += bytes(-len(self.data) % 4)
+        views = self.json.setdefault("bufferViews", [])
+        views.append({"buffer": 0, "byteOffset": len(self.data), "byteLength": len(data)})
+        self.data += data
+        return len(views) - 1
 
     def mesh(self, points, triangles, material=0, **attributes):
         at = {"POSITION": self.add(points, "VEC3")} | attributes
         self.json.setdefault("meshes", []).append({"primitives": [{"attributes": at, "indices": self.add(np.ravel(triangles), "SCALAR", "<u4"), "material": material}]})
         return len(self.json["meshes"]) - 1
 
-    def save(self, name):
+    def save(self, name, folder=TMP / "made"):
         if self.data:
             self.json["buffers"] = [{"byteLength": len(self.data), "uri": "data:application/octet-stream;base64," + base64.b64encode(self.data).decode()}]
-        file = TMP / "made" / f"{name}.gltf"
+        file = folder / f"{name}.gltf"
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps(self.json))
         return file

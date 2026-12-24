@@ -37,13 +37,14 @@ look: build ## show every screen of the program, for the owner to judge
 	@$(E3D) tree $(ASSETS)/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf; echo
 	@$(E3D) at $(ASSETS)/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf 320 200; echo
 	@mkdir -p tmp/look
-	@$(E3D) draw $(ASSETS)/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf -o tmp/look/truck.png; echo
-	@$(E3D) draw $(ASSETS)/samples/Models/CesiumMan/glTF/CesiumMan.gltf -o tmp/look/walk.png --play 0 --time 0.6; echo
+	@$(E3D) draw $(ASSETS)/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf -o tmp/look/truck.png
+	@$(E3D) draw $(ASSETS)/samples/Models/CesiumMan/glTF/CesiumMan.gltf -o tmp/look/walk.png --play 0 --time 0.6
+	@$(E3D) draw $(ASSETS)/samples/Models/LightsPunctualLamp/glTF/LightsPunctualLamp.gltf -o tmp/look/lamp.png; echo
 	@$(E3D) check; true
 
 holdout: build ## run the checks that no builder reads
 	@uv run -q holdout/run.py
 
-faults: ## plant one fault at a time and show that a check notices
+faults: ## plant one fault at a time and show that a check notices, or those of one TOPIC
 	@cargo build -q --release -j 2 --features faults --target-dir target/faults
-	@uv run -q check/faults.py
+	@uv run -q check/faults.py $(TOPIC)
