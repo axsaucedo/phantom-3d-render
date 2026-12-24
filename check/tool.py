@@ -106,7 +106,7 @@ class Made:
         self.data += bytes(-len(self.data) % 4)
         views, accessors = self.json.setdefault("bufferViews", []), self.json.setdefault("accessors", [])
         views.append({"buffer": 0, "byteOffset": len(self.data), "byteLength": values.nbytes})
-        accessors.append({"bufferView": len(views) - 1, "componentType": {"<f4": 5126, "<u4": 5125, "u1": 5121}[component], "count": len(values), "type": kind})
+        accessors.append({"bufferView": len(views) - 1, "componentType": {"<f4": 5126, "<u4": 5125, "<u2": 5123, "<i2": 5122, "u1": 5121, "i1": 5120}[component], "count": len(values), "type": kind})
         if kind == "VEC3":
             accessors[-1] |= {"min": values.min(0).tolist(), "max": values.max(0).tolist()}
         self.data += values.tobytes()
