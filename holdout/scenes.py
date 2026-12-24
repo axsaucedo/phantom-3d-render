@@ -194,8 +194,8 @@ def save(path, j, b, how="gltf"):
     path.write_bytes(glb(j, b) if how == "glb" else json.dumps(j).encode())
 
 
-def write(path, roots, how="gltf", index=5123, interleave=False, sparse=False, mode=4, normals=True, unlit=False, **more):
-    """roots as glTF. The keywords pick between ways to say the same thing."""
+def write(path, roots, how="gltf", index=5123, interleave=False, sparse=False, mode=4, normals=True, unlit=False, also=None, **more):
+    """roots as glTF. The keywords pick between ways to say the same thing. also(file) may add to it before it is saved."""
     f = Gltf(); made = {}
 
     def shape(n):
@@ -263,5 +263,8 @@ def write(path, roots, how="gltf", index=5123, interleave=False, sparse=False, m
     used = (["KHR_materials_unlit"] if unlit else []) + (["KHR_lights_punctual"] if "extensions" in f.j else [])
     if used:
         f.j["extensionsUsed"] = used
-    f.j.update(more); f.save(path, how)
+    f.j.update(more)
+    if also:
+        also(f)
+    f.save(path, how)
     return path

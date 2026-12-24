@@ -9,11 +9,11 @@ Prints passed of total for each intent. --detail names the failing cases, for th
 Where the answers come from: "program" is the live Khronos validator, "spec" is geometry worked out in scenes.py from the
 rules of glTF 2.0 (or the sRGB curve), "own" is only COMMANDS.md, such as two answers that have to agree.
 """
-import argparse, collections, concurrent.futures, itertools, json, os, pty, random, select, subprocess, sys
+import argparse, collections, concurrent.futures, itertools, json, os, pty, random, select, shutil, subprocess, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
-import broken
+import broken, lab, motion, surfaces
 from scenes import camera, local, look, node, quat, truth, walk, write
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -347,7 +347,7 @@ def intent3():
         for a, b in itertools.product(range(smooth), repeat=2):
             o = lambda dx=0.0, dy=0.0, a=a, b=b: rays((a + 0.5) / smooth - 0.5 + dx, (b + 0.5) / smooth - 0.5 + dy)
             t = truth(s.shapes, o); sure = sure & t["sure"]
-            total = total + np.where((t["who"] >= 0)[:, None], np.clip(colors[t["who"]] * exposure, 0, 1), back)
+            total = total + np.where((t["who"] >= 0)[:, None], np.clip(colors[t["who"]] * exposure, 0, 1), np.clip(back * exposure, 0, 1))
         want = np.round(curve(total / smooth ** 2) * 255)
         def check(answer):
             if answer != {"ok": True}:
@@ -504,18 +504,21 @@ def ordinary():
             record(intent, "own", f"a real model in the short form: {name}", attempt(check))
 
 
-INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 12: intent12}
+INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 5: surfaces.intent5, 6: surfaces.intent6, 7: motion.intent7, 12: intent12}
 if __name__ == "__main__":
     a = argparse.ArgumentParser(); a.add_argument("e3d", nargs="?", default=ROOT / "target" / "release" / "e3d"); a.add_argument("--intent", type=int, choices=INTENTS); a.add_argument("--detail", action="store_true"); a = a.parse_args()
     E3D, WANTED, sessions = Path(a.e3d).resolve(), {a.intent} if a.intent else set(INTENTS), []
     if not E3D.exists():
         sys.exit(f"no program at {E3D}")
-    TMP.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(TMP / "out", ignore_errors=True); (TMP / "out").mkdir(parents=True)  # an old picture must not answer for a new one
+    lab.use(sys.modules[__name__])
     for i in sorted(WANTED):
         INTENTS[i]()
     ordinary()
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         list(pool.map(Session.play, sessions))
+    for intent, source, name, check in lab.after:  # these look at several pictures at once
+        record(intent, source, name, attempt(check))
     for i in sorted(WANTED):
         record(i, "own", "no escape character in a pipe", f"in {sorted(set(escaped))}" if escaped else None)
     show([(i, [r for r in results if r[0] == i]) for i in sorted(WANTED)], a.detail)
