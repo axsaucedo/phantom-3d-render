@@ -12,3 +12,4 @@
 - 2026-12-24: What the validator cannot read counts as absent, and a list with one wrong element as a list that is not there. Most differences after the first version of the rules came from that, and none of the 287 recorded files showed it. Good files with one property changed did.
 - 2026-12-24: A weight on a joint that is out of range or named twice does not count towards the sum of a vertex. The recorded reports show this in one file only.
 - 2026-12-24: The order of attributes in a file matters: the first one sets the count that the others are compared with. serde_json sorts keys unless `preserve_order` is on.
+- 2026-12-24: The builder's 580 live cases against the validator all pass, and the holdouts still find 11 wrong answers against the same validator. The same judge on the same kind of case is not enough: a second person picks other models and other properties.
