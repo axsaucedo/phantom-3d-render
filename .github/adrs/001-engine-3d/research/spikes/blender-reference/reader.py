@@ -67,12 +67,7 @@ class Gltf:
 
 
 def sample(times, values, how, t, path):
-    """Appendix C of the specification. Rotations stored in bytes are not quite of length one, so they are always made so."""
-    v = curve(times, values, how, t, path)
-    return v / np.linalg.norm(v) if path == "rotation" else v
-
-
-def curve(times, values, how, t, path):
+    """Appendix C of the specification. The matrix makes rotations unit."""
     times = times[:, 0]
     cubic = how == "CUBICSPLINE"
     t = min(max(t, times[0]), times[-1])
@@ -103,7 +98,9 @@ def curve(times, values, how, t, path):
 def local_matrix(node):
     if "matrix" in node:
         return np.array(node["matrix"], float).reshape(4, 4).T
-    x, y, z, w = node.get("rotation", (0, 0, 0, 1))
+    # Files round their rotations, and bytes cannot hold a length of exactly one.
+    turn = np.array(node.get("rotation", (0, 0, 0, 1)), float)
+    x, y, z, w = turn / np.linalg.norm(turn)
     if FAULT == "rotation":
         x, y, z = -x, -y, -z
     m = np.eye(4)
