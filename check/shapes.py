@@ -45,15 +45,15 @@ def size(width, height):
     return f"size={width}x{height}"
 
 
-def blender(jobs):
+def blender(jobs, folder=OUT):
     """All jobs in one start, which first exports the made scene. A run with a planted fault asks the same again, so it may keep the answers."""
-    OUT.mkdir(parents=True, exist_ok=True)
-    questions, answers = OUT / "jobs.json", OUT / "answers.npz"
+    folder.mkdir(parents=True, exist_ok=True)
+    questions, answers = folder / "jobs.json", folder / "answers.npz"
     text = json.dumps(jobs)
     if not (os.environ.get("E3D_FAULT") and answers.exists() and questions.read_text() == text):
         answers.unlink(missing_ok=True)
         questions.write_text(text)
-        with open(OUT / "blender.log", "w") as log:
+        with open(folder / "blender.log", "w") as log:
             scripts = ["--python", ROOT / "check/blender_scene.py", "--python", ROOT / "check/blender_rays.py"]
             subprocess.run([BLENDER, "--background", "--factory-startup", "--threads", "2", *scripts, "--", questions, answers], stdout=log, stderr=log, check=True, timeout=1800)
     return np.load(answers)
