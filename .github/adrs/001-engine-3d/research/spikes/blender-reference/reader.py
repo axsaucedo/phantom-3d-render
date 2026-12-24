@@ -67,7 +67,12 @@ class Gltf:
 
 
 def sample(times, values, how, t, path):
-    """Appendix C of the specification."""
+    """Appendix C of the specification. Rotations stored in bytes are not quite of length one, so they are always made so."""
+    v = curve(times, values, how, t, path)
+    return v / np.linalg.norm(v) if path == "rotation" else v
+
+
+def curve(times, values, how, t, path):
     times = times[:, 0]
     cubic = how == "CUBICSPLINE"
     t = min(max(t, times[0]), times[-1])
@@ -79,21 +84,20 @@ def sample(times, values, how, t, path):
     dt = times[k + 1] - times[k]
     s = (t - times[k]) / dt
     if cubic:
-        v = ((2 * s**3 - 3 * s**2 + 1) * here + dt * (s**3 - 2 * s**2 + s) * values[k, 2]
-             + (-2 * s**3 + 3 * s**2) * values[k + 1, 1] + dt * (s**3 - s**2) * values[k + 1, 0])
-        return v / np.linalg.norm(v) if path == "rotation" else v
+        return ((2 * s**3 - 3 * s**2 + 1) * here + dt * (s**3 - 2 * s**2 + s) * values[k, 2]
+                + (-2 * s**3 + 3 * s**2) * values[k + 1, 1] + dt * (s**3 - s**2) * values[k + 1, 0])
     after = values[k + 1, 0]
     if path != "rotation":
         return (1 - s) * here + s * after
+    if TURN == "specification":
+        here, after = here / np.linalg.norm(here), after / np.linalg.norm(after)
     d = here @ after
     if d < 0:
         after, d = -after, -d
     angle = np.arccos(min(d, 1.0))
     if angle < 1e-6 or TURN == "blender":
-        v = (1 - s) * here + s * after
-    else:
-        v = (np.sin((1 - s) * angle) * here + np.sin(s * angle) * after) / np.sin(angle)
-    return v / np.linalg.norm(v)
+        return (1 - s) * here + s * after
+    return (np.sin((1 - s) * angle) * here + np.sin(s * angle) * after) / np.sin(angle)
 
 
 def local_matrix(node):
@@ -136,9 +140,11 @@ def pose(gltf, animation=None, time=0.0):
                 continue
             s = anim["samplers"][c["sampler"]]
             nodes[at][path] = sample(gltf.accessor(s["input"]), gltf.accessor(s["output"]), s.get("interpolation", "LINEAR"), time, path)
-    world, seen = {}, []
+    world, seen, above = {}, [], {}
 
     def walk(i, parent):
+        for child in nodes[i].get("children", []):
+            above[child] = i
         world[i] = (np.eye(4) if FAULT == "parent" else parent) @ local_matrix(nodes[i])
         seen.append(i)
         for child in nodes[i].get("children", []):
@@ -146,6 +152,9 @@ def pose(gltf, animation=None, time=0.0):
 
     for root in gltf.get("scenes")[gltf.json.get("scene", 0)].get("nodes", []):
         walk(root, np.eye(4))
+
+    def line(i):
+        return [i] + (line(above[i]) if i in above else [])
 
     parts = [(np.empty((0, 3, 3)), np.empty((0, 3, 2)), np.empty(0, int), np.empty(0, int), np.empty(0, bool))]
     for i in seen:
@@ -177,11 +186,15 @@ def pose(gltf, animation=None, time=0.0):
                     blend += np.einsum("vk,vkab->vab", w, mats[j])
                     n += 1
                 p = np.einsum("vab,vb->va", blend[:, :3, :3], p) + blend[:, :3, 3]
+                # With bones, the node that counts for the winding is the skeleton, or else the lowest one above all joints.
+                shared = [n for n in line(skin["joints"][0]) if all(n in line(j) for j in skin["joints"])]
+                root = skin.get("skeleton", shared[0] if shared else None)
+                m = np.eye(4) if root is None else world[root]
             else:
                 p = p @ m[:3, :3].T + m[:3, 3]
-                # Section 3.7.4: a negative determinant turns the winding round.
-                if np.linalg.det(m[:3, :3]) < 0 and FAULT != "mirror":
-                    tri = tri[:, [0, 2, 1]]
+            # A negative determinant turns the winding round.
+            if np.linalg.det(m[:3, :3]) < 0 and FAULT != "mirror":
+                tri = tri[:, [0, 2, 1]]
             uv = gltf.accessor(at["TEXCOORD_0"]) if "TEXCOORD_0" in at else np.zeros((len(p), 2))
             material = prim.get("material", -1)
             double = material >= 0 and gltf.json["materials"][material].get("doubleSided", False)
