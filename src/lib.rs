@@ -3,6 +3,17 @@
 pub mod load {
     pub mod check;
     pub mod open;
+    pub mod read;
+}
+
+pub mod scene {
+    pub mod tree;
+}
+
+pub mod draw {
+    pub mod fill;
+    pub mod shapes;
+    pub mod view;
 }
 
 pub mod show {

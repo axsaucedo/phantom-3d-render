@@ -1,0 +1,84 @@
+//! Every triangle of the scene, in the world: changing shapes, bones and transforms are worked in.
+
+use crate::load::read::{Alpha, Material};
+use crate::scene::tree::Tree;
+use glam::{DMat3, DMat4, DVec3, Vec3};
+use std::sync::Arc;
+
+#[derive(Default)]
+pub struct Shapes {
+    pub points: Vec<DVec3>,
+    /// One for each point, and zero where the file has none. Not of length 1.
+    pub normals: Vec<DVec3>,
+    pub triangles: Vec<Triangle>,
+    pub parts: Vec<Drawn>,
+}
+
+pub struct Triangle {
+    /// Counter-clockwise from the front, also where a mirror turned the file's order round.
+    pub points: [u32; 3],
+    pub part: u32,
+}
+
+/// One primitive of one node.
+pub struct Drawn {
+    pub node: usize,
+    pub material: Arc<Material>,
+}
+
+impl Shapes {
+    pub fn of(tree: &Tree, globals: &[DMat4]) -> Shapes {
+        let mut out = Shapes::default();
+        let still = crate::fault("morph");
+        for node in tree.order() {
+            let from = &tree.nodes[node];
+            for part in from.mesh.iter().flat_map(|m| &m.parts) {
+                if matches!(part.material.alpha, Alpha::Mask(cutoff) if part.material.base[3] < cutoff) {
+                    continue;
+                }
+                let first = out.points.len();
+                let skin = from.skin.as_ref().filter(|_| !part.bones.is_empty() && !crate::fault("weights"));
+                let bones: Vec<DMat4> = skin.map_or(vec![], |s| s.joints.iter().zip(&s.inverse).map(|(j, inverse)| globals[*j] * *inverse).collect());
+                let whole = (globals[node], normals(&globals[node]));
+                for i in 0..part.points.len() {
+                    let (mut point, mut normal) = (part.points[i].as_dvec3(), part.normals.get(i).map_or(DVec3::ZERO, Vec3::as_dvec3));
+                    for (weight, (points, normals)) in from.weights.iter().zip(&part.shapes).filter(|_| !still) {
+                        point += points.get(i).map_or(DVec3::ZERO, Vec3::as_dvec3) * *weight;
+                        normal += normals.get(i).map_or(DVec3::ZERO, Vec3::as_dvec3) * *weight;
+                    }
+                    let (matrix, turn) = if skin.is_some() {
+                        let mut blend = DMat4::ZERO;
+                        for (joints, weights) in &part.bones {
+                            for k in i * 4..i * 4 + 4 {
+                                if let Some(bone) = bones.get(joints[k] as usize) {
+                                    blend += *bone * weights[k] as f64;
+                                }
+                            }
+                        }
+                        (blend, normals(&blend))
+                    } else {
+                        whole
+                    };
+                    // Weights that do not sum up to 1 leave a last row that is not 0, 0, 0, 1. It has no meaning here.
+                    out.points.push(matrix.transform_point3(point));
+                    out.normals.push(turn * normal);
+                }
+                let turned = globals[skin.map_or(node, |s| s.root)].determinant() < 0.0 && !crate::fault("mirror");
+                let number = out.parts.len() as u32;
+                out.triangles.extend(part.triangles.iter().map(|t| {
+                    let [a, b, c] = t.map(|p| p + first as u32);
+                    Triangle { points: if turned { [a, c, b] } else { [a, b, c] }, part: number }
+                }));
+                out.parts.push(Drawn { node, material: part.material.clone() });
+            }
+        }
+        out
+    }
+}
+
+/// What turns normals along with points: the inverse of the transpose, up to a length. It is there for a flat scale too.
+fn normals(m: &DMat4) -> DMat3 {
+    let m = DMat3::from_mat4(*m);
+    let sign = if m.determinant() < 0.0 { -1.0 } else { 1.0 };
+    DMat3::from_cols(m.y_axis.cross(m.z_axis), m.z_axis.cross(m.x_axis), m.x_axis.cross(m.y_axis)) * sign
+}
