@@ -6,7 +6,7 @@
 uv run holdout/run.py [--intent N] [--detail] [E3D_PATH]      default target/release/e3d
 
 Prints passed of total for each intent. --detail names the failing cases, for the orchestrator only.
-Where the answers come from: "program" is the live Khronos validator, "spec" is geometry worked out in scenes.py from the
+Where the answers come from: "program" is the live Khronos validator, ffprobe or NVIDIA's FLIP, "spec" is geometry worked out in scenes.py from the
 rules of glTF 2.0 (or the sRGB curve), "own" is only COMMANDS.md, such as two answers that have to agree.
 """
 import argparse, collections, concurrent.futures, itertools, json, os, pty, random, select, shutil, subprocess, sys
