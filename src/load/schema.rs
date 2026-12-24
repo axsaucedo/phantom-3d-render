@@ -12,6 +12,8 @@ enum Kind {
     Flag,
     /// A whole number of at least this.
     Whole(i64),
+    /// The step of a buffer view: 4 to 252, and a multiple of 4.
+    Stride,
     /// A number from the first to the second, both included.
     Number(f64, f64),
     /// A number greater than the first and at most the second.
@@ -27,6 +29,8 @@ enum Kind {
     /// An object, or a list of objects, of another block.
     Object(&'static str),
     List(&'static str),
+    /// An object that is required, and looked at, only if `type` says its name.
+    ByType(&'static str),
     Names,
 }
 
@@ -88,8 +92,8 @@ const BLOCKS: &[(&str, &[Field])] = &[
     ("Animation Sampler", &[must("input", Index("accessors")), may("interpolation", Text), must("output", Index("accessors"))]),
     ("Asset", &[may("copyright", Text), may("generator", Text), may("minVersion", Text), must("version", Text)]),
     ("Buffer", &[must("byteLength", Whole(1)), may("uri", Text)]),
-    ("Buffer View", &[must("buffer", Index("buffers")), must("byteLength", Whole(1)), may("byteOffset", Whole(0)), may("byteStride", Whole(4)), may("target", Whole(i64::MIN))]),
-    ("Camera", &[may("orthographic", Object("Camera Orthographic")), may("perspective", Object("Camera Perspective")), must("type", Text)]),
+    ("Buffer View", &[must("buffer", Index("buffers")), must("byteLength", Whole(1)), may("byteOffset", Whole(0)), may("byteStride", Stride), may("target", Whole(i64::MIN))]),
+    ("Camera", &[may("orthographic", ByType("Camera Orthographic")), may("perspective", ByType("Camera Perspective")), must("type", Text)]),
     ("Camera Orthographic", &[must("xmag", ANY), must("ymag", ANY), must("zfar", Above(0.0, MAX)), must("znear", Number(0.0, MAX))]),
     ("Camera Perspective", &[may("aspectRatio", Above(0.0, MAX)), must("yfov", Above(0.0, MAX)), may("zfar", Above(0.0, MAX)), must("znear", Above(0.0, MAX))]),
     ("Image", &[may("bufferView", Index("bufferViews")), may("mimeType", Text), may("uri", Text)]),
@@ -145,8 +149,17 @@ const BLOCKS: &[(&str, &[Field])] = &[
     // KHR_lights_punctual
     ("glTF KHR_lights_punctual", &[must("lights", List("Light"))]),
     ("Node KHR_lights_punctual", &[must("light", Index("extensions/KHR_lights_punctual/lights"))]),
-    ("Light", &[may("color", Numbers(3, 0.0, 1.0)), may("intensity", Number(0.0, MAX)),
-            may("name", Text), may("range", Above(0.0, MAX)), may("spot", Object("Light Spot")), must("type", Text)]),
+    (
+        "Light",
+        &[
+            may("color", Numbers(3, 0.0, 1.0)),
+            may("intensity", Number(0.0, MAX)),
+            may("name", Text),
+            may("range", Above(0.0, MAX)),
+            may("spot", ByType("Light Spot")),
+            must("type", Text),
+        ],
+    ),
     ("Light Spot", &[may("innerConeAngle", Number(0.0, RIGHT)), may("outerConeAngle", Above(0.0, RIGHT))]),
     // KHR_materials_unlit
     ("Material KHR_materials_unlit", &[]),
@@ -176,7 +189,11 @@ impl Walk<'_> {
         let Some(fields) = BLOCKS.iter().find(|b| b.0 == block).map(|b| b.1) else { return };
         for Field(name, kind, must) in fields {
             let found = value.get(name);
-            if found.is_none_or(Value::is_null) && *must && !crate::fault("required") {
+            let chosen = value["type"] == *name;
+            if matches!(kind, ByType(_)) && !chosen {
+                continue;
+            }
+            if found.is_none_or(Value::is_null) && (*must || chosen) && !crate::fault("required") {
                 self.error("UNDEFINED_PROPERTY", if at.is_empty() { "/" } else { at }, format!("{block} needs '{name}'."));
             }
             if let Some(found) = found {
@@ -195,7 +212,7 @@ impl Walk<'_> {
     }
 
     fn extension(&mut self, block: &str, name: &str, inside: &Value, at: &str) {
-        if !list(self.json, "extensionsUsed").iter().any(|used| used == name) {
+        if !used(self.json).iter().any(|used| used == name) {
             return self.error("UNDECLARED_EXTENSION", at, format!("{name} is not in extensionsUsed."));
         }
         let place = format!("{block} {name}");
@@ -203,9 +220,13 @@ impl Walk<'_> {
             if !crate::fault("place") {
                 self.error("UNEXPECTED_EXTENSION_OBJECT", at, format!("{name} has no place in {block}."));
             }
-        } else if !inside.is_object() {
-            self.wrong(at, "an object");
         } else {
+            if !inside.is_object() {
+                self.wrong(at, "an object");
+            }
+            if place == "Node KHR_lights_punctual" && self.json["extensions"].get(name).is_none() {
+                self.error("UNSATISFIED_DEPENDENCY", at, "The document has no lights.".into());
+            }
             self.object(&place, inside, at);
         }
     }
@@ -222,6 +243,11 @@ impl Walk<'_> {
             Whole(least) => match int(value) {
                 None => self.wrong(at, "a whole number"),
                 Some(n) => self.range(n >= *least, at, n as f64),
+            },
+            Stride => match int(value) {
+                None => self.wrong(at, "a whole number"),
+                Some(n) if (4..=252).contains(&n) && n % 4 != 0 => self.error("VALUE_MULTIPLE_OF", at, format!("{n} is not a multiple of 4.")),
+                Some(n) => self.range((4..=252).contains(&n), at, n as f64),
             },
             Number(least, most) => match number(value) {
                 None => self.wrong(at, "a number"),
@@ -270,8 +296,8 @@ impl Walk<'_> {
                     }
                 }
             }
-            Object(_) if !value.is_object() => self.wrong(at, "an object"),
-            Object(block) => self.object(block, value, at),
+            Object(_) | ByType(_) if !value.is_object() => self.wrong(at, "an object"),
+            Object(block) | ByType(block) => self.object(block, value, at),
             List(block) => {
                 let Some(all) = self.list(value, at) else { return };
                 for (i, one) in all.iter().enumerate() {
@@ -326,11 +352,19 @@ impl Walk<'_> {
         let Some(n) = int(value).filter(|n| *n >= 0) else {
             return self.error("INVALID_INDEX", at, "An index is a whole number from 0.".into());
         };
-        let there = self.json.pointer(&format!("/{to}")).and_then(Value::as_array).map_or(0, Vec::len);
-        if n as usize >= there && !crate::fault("reference") {
-            self.error("UNRESOLVED_REFERENCE", at, format!("There is no {n} in {to}, which has {there}."));
+        // What is in the list and is no object does not count as there.
+        let place = self.json.pointer(&format!("/{to}/{n}"));
+        let no_lights = to.starts_with("extensions") && self.json["extensions"].get(EXTENSIONS[0]).is_none();
+        if !place.is_some_and(Value::is_object) && !no_lights && !crate::fault("reference") {
+            self.error("UNRESOLVED_REFERENCE", at, format!("There is no {n} in {to}."));
         }
     }
+}
+
+/// The extensions that the document says it uses. A list with something else in it is not read.
+pub fn used(json: &Value) -> &[Value] {
+    let names = list(json, "extensionsUsed");
+    if names.iter().all(Value::is_string) { names } else { &[] }
 }
 
 /// A name as part of a JSON pointer.
