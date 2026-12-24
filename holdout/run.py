@@ -347,7 +347,7 @@ def intent3():
         for a, b in itertools.product(range(smooth), repeat=2):
             o = lambda dx=0.0, dy=0.0, a=a, b=b: rays((a + 0.5) / smooth - 0.5 + dx, (b + 0.5) / smooth - 0.5 + dy)
             t = truth(s.shapes, o); sure = sure & t["sure"]
-            total = total + np.where((t["who"] >= 0)[:, None], np.clip(colors[t["who"]] * exposure, 0, 1), back)
+            total = total + np.where((t["who"] >= 0)[:, None], np.clip(colors[t["who"]] * exposure, 0, 1), np.clip(back * exposure, 0, 1))
         want = np.round(curve(total / smooth ** 2) * 255)
         def check(answer):
             if answer != {"ok": True}:
