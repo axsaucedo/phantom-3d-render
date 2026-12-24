@@ -34,8 +34,8 @@ def attempt(check, *args):
         return f"{type(e).__name__}: {e}"
 
 
-def cli(*args, **more):
-    p = subprocess.run([str(E3D), *map(str, args)], capture_output=True, text=True, timeout=600, cwd=TMP, **more)
+def cli(*args, folder=None, **more):
+    p = subprocess.run([str(E3D), *map(str, args)], capture_output=True, text=True, timeout=600, cwd=folder or TMP, **more)
     if "\x1b" in p.stdout + p.stderr:
         escaped.append(args[0])
     return p
@@ -473,6 +473,37 @@ def show(rows, detail):
             print(f"    {paint(dim, r[2])} {r[3]}" if drawn else f"  {r[2]}: {r[3]}")
 
 
+def ordinary():
+    """Real models, opened the way a person types it: beside the file, by its short name, with no options but the needed one."""
+    models = ASSETS / "samples" / "Models"; fruit, crate = models / "Avocado" / "glTF-Binary", models / "Box With Spaces" / "glTF"; out = TMP / "out"; out.mkdir(exist_ok=True)
+
+    def complain(text):
+        raise ValueError(text)
+
+    def right(p):
+        return p.stdout if p.returncode == 0 and not p.stderr else complain(f"exit {p.returncode}, {p.stderr[:200]}")
+
+    def checked():
+        a = [json.loads(right(cli("check", name, folder=f))) for f, name in ((fruit, "Avocado.glb"), (crate, "Box With Spaces.gltf"))]
+        return None if [(x["file"], x["errors"]) for x in a] == [("Avocado.glb", []), ("Box With Spaces.gltf", [])] else str(a)
+
+    def parts():
+        a, b = (json.loads(right(cli("tree", name, folder=f)))["nodes"] for f, name in ((fruit, "Avocado.glb"), (crate, "Box With Spaces.gltf")))
+        turned = [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1]  # half a turn about Y, as the file says
+        return None if [n["path"] for n in a + b] == ["Avocado", "Avocado/Avocado", "Box With Spaces", "Box With Spaces/Cube"] and np.allclose(a[1]["global"], turned, atol=1e-6) else str(a + b)
+
+    def drawn():
+        right(cli("draw", "Avocado.glb", "-o", out / "avocado.png", folder=fruit)); im = np.asarray(Image.open(out / "avocado.png").convert("RGB"), int)
+        return None if im.shape == (400, 640, 3) and np.abs(im[200, 320] - im[200, 2]).max() > 20 and np.abs(im[0, [0, -1]] - [14, 10, 28]).max() <= 1 and np.abs(im[-1, [0, -1]] - [38, 24, 72]).max() <= 1 else f"{im.shape}, middle {im[200, 320]}, corners {im[0, 0]} {im[-1, -1]}"
+
+    def asked():
+        a = json.loads(right(cli("at", "Avocado.glb", 320, 200, folder=fruit))); right(cli("raw", "Avocado.glb", "-o", out / "avocado", "--show", "depth", folder=fruit)); d = np.load(out / "avocado" / "depth.npy")[200, 320]
+        return None if (a["node"], a["material"]) == ("Avocado/Avocado", "2256_Avocado_d") and abs(a["distance"] - d) <= 1e-4 * d and max(map(abs, a["position"])) < 0.1 else f"{a}, raw {d}"
+    for intent, name, check in ((1, "check", checked), (2, "tree", parts), (3, "draw", drawn), (12, "at and raw", asked)):
+        if intent in WANTED:
+            record(intent, "own", f"a real model in the short form: {name}", attempt(check))
+
+
 INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 12: intent12}
 if __name__ == "__main__":
     a = argparse.ArgumentParser(); a.add_argument("e3d", nargs="?", default=ROOT / "target" / "release" / "e3d"); a.add_argument("--intent", type=int, choices=INTENTS); a.add_argument("--detail", action="store_true"); a = a.parse_args()
@@ -482,6 +513,7 @@ if __name__ == "__main__":
     TMP.mkdir(parents=True, exist_ok=True)
     for i in sorted(WANTED):
         INTENTS[i]()
+    ordinary()
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         list(pool.map(Session.play, sessions))
     for i in sorted(WANTED):
