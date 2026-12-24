@@ -225,7 +225,8 @@ def by_formulas():
     animate(made, (0, "translation", "LINEAR", [1, 2], places[:2]), (0, "scale", "STEP", [0.3, 0.9, 1.4], sizes))
     file("second", made, [0.0, 0.5, 0.9, 1.2, 1.5, 3.0], 1)
 
-    unit = np.array([[0, 0, 0, 1], [1, 0, 0, 0], [0.5, 0.5, 0.5, 0.5], [0, 0.6, 0, 0.8]])
+    # A half in each number would be too long in bytes: 64 of 127, and the file would be refused.
+    unit = np.array([[0, 0, 0, 1], [1, 0, 0, 0], [0.1, 0.7, 0.5, 0.5], [0, 0.6, 0, 0.8]])
     for component in ("i1", "u1", "<i2", "<u2"):
         most = np.iinfo(component).max
         signs = [[1], [1], [-1 if component in ("i1", "<i2") else 1], [1]]
