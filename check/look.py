@@ -89,7 +89,8 @@ def checks():
             colours = {tuple(map(int, m.groups())) for m in COLOUR.finditer(text) if m[1]}
             why = drawn(text, in_ph)
             if not screen.startswith("a") or screen.startswith("at"):  # an error line has its red mark and no title
-                if in_ph and not NEON <= colours:
+                # One row has a name that glows and no title.
+                if in_ph and not (NEON if screen not in ("draw", "raw") else {(184, 44, 255)}) <= colours:
                     why = why or "no neon inside ph"
                 if not in_ph and not any(mixed(c) for c in colours):
                     why = why or "no purple outside ph"
