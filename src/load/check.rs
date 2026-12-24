@@ -20,6 +20,7 @@ pub fn check(path: &Path) -> Opened {
         // The first use of a buffer view or an accessor says what it is for, so the order counts.
         check.accessors();
         check.images();
+        check.meshes();
         check.cameras();
         check.lights();
     }
