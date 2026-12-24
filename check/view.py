@@ -289,6 +289,8 @@ def in_ph():
             window.close()
         daemon.terminate()
         daemon.wait(20)
+        # Under load a ph command can find the socket not ready yet and start a second daemon on it, which nobody else would end.
+        subprocess.run(["/usr/bin/pkill", "-f", f"ph daemon {home / 's'} "])
 
 
 def halves(screen, rows, columns):
