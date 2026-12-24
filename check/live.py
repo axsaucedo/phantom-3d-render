@@ -17,14 +17,16 @@ def spec_says(file, code, at):
     """Where the validator lets a file pass that the specification does not, and e3d follows the specification. Looked at here once more.
 
     Joint Hierarchy (3.7.3.2): the joints of a skin have a common root. The validator forgets the joints before, once it finds none.
-    Transformations (3.5): a matrix has to be decomposable to TRS. The validator only compares the largest column sums, so a move hides a skew.
+    Transformations (3.5): a matrix has to be decomposable to TRS. The validator only compares the largest column sums, so a move hides a skew,
+    and it finds a fault in a plain scale of 34962 with a turn of 90 degrees. For a matrix the answer is whether it really has the fault.
     """
     data = file.read_bytes()
     tree = json.loads(data[20 : 20 + struct.unpack("<I", data[12:16])[0]] if file.suffix == ".glb" else data)
     if code == "NODE_MATRIX_NON_TRS":
         matrix = tree["nodes"][int(at.split("/")[2])]["matrix"]
         x, y, z = matrix[:3], matrix[4:7], matrix[8:11]
-        return any(abs(sum(p * q for p, q in zip(a, b))) > 1e-4 * math.hypot(*a) * math.hypot(*b) for a, b in ((x, y), (y, z), (x, z)))
+        flat = 0 in map(math.hypot, *zip(x, y, z)) or matrix[3::4] != [0, 0, 0, 1]
+        return flat or any(abs(sum(p * q for p, q in zip(a, b))) > 1e-4 * math.hypot(*a) * math.hypot(*b) for a, b in ((x, y), (y, z), (x, z)))
     if code in ("SKIN_NO_COMMON_ROOT", "SKIN_SKELETON_INVALID"):
         skin, nodes = tree["skins"][int(at.split("/")[2])], tree["nodes"]
         parent = {c: i for i, n in enumerate(nodes) if isinstance(n, dict) and isinstance(n.get("children"), list) for c in n["children"] if type(c) is int}
@@ -49,6 +51,7 @@ def agree(folder, files):
     for file, theirs, answer in zip(files, judged, ours):
         theirs, mine = Counter(map(tuple, theirs)), Counter((e["code"], e["at"]) for e in answer["errors"])
         mine = Counter({one: n for one, n in mine.items() if one in theirs or not spec_says(file, *one)})
+        theirs = Counter({one: n for one, n in theirs.items() if one in mine or one[0] != "NODE_MATRIX_NON_TRS" or spec_says(file, *one)})
         parts = [f"{word} {', '.join(f'{c} at {a}' for c, a in list(some.elements())[:3])}" for word, some in (("misses", theirs - mine), ("invents", mine - theirs)) if some]
         yield theirs, "STOPPED" if any(code == "STOPPED" for code, _ in theirs) else "; ".join(parts) or None
 
@@ -178,6 +181,7 @@ OWN = {
 
 OVERRULED = {
     "three joints under no common node": {"nodes": [{}, {}, {}], "skins": [{"joints": [0, 1, 2]}]},
+    "a large scale that also turns, and is good": {"nodes": [{"matrix": [1, 0, 0, 0, 0, 0, 34962, 0, 0, -1, 0, 0, 0, 0, 0, 1]}]},
     "a skewed matrix that also moves": {"nodes": [{"matrix": [1, 0, 0, 0, -1, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1]}]},
 }
 
@@ -266,7 +270,8 @@ def checks():
     cases = []
     for name, file, answer in zip(names, files, check(files)[0]):
         got = [(e["code"], e["at"]) for e in answer["errors"]]
-        cases.append((name, None if len(got) == 1 and spec_says(file, *got[0]) else f"e3d finds {got}"))
+        right = not got if "good" in name else len(got) == 1 and spec_says(file, *got[0])
+        cases.append((name, None if right else f"e3d finds {got}"))
     yield "where the specification overrules the validator", "spec", cases
 
     names, trees = zip(*changed(SEED, CASES))
