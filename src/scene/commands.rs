@@ -2,12 +2,13 @@
 
 use crate::draw::{fill::Frame, shapes::Shapes, view::View};
 use crate::load::{check::check, read};
-use crate::scene::tree::Tree;
+use crate::scene::{animate, tree::Tree};
 use crate::show::files;
 use crate::show::look::{GROUND_BOTTOM, GROUND_TOP};
 use glam::{DMat4, DVec3};
 use rayon::prelude::*;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::path::Path;
 
 /// What `raw` can show. The rest comes with textures and light.
@@ -25,6 +26,8 @@ pub struct Options {
     eye: Option<DVec3>,
     look: Option<DVec3>,
     fov: Option<f64>,
+    play: Option<String>,
+    time: Option<f64>,
     exposure: f64,
     background: Option<DVec3>,
     threads: usize,
@@ -34,7 +37,21 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options { width: 640, height: 400, camera: None, eye: None, look: None, fov: None, exposure: 1.0, background: None, threads: 0, smooth: 2, show: vec![] }
+        Options {
+            width: 640,
+            height: 400,
+            camera: None,
+            eye: None,
+            look: None,
+            fov: None,
+            play: None,
+            time: None,
+            exposure: 1.0,
+            background: None,
+            threads: 0,
+            smooth: 2,
+            show: vec![],
+        }
     }
 }
 
@@ -68,10 +85,23 @@ impl Options {
                     return Err(if later { format!("raw cannot show {name} yet") } else { format!("raw has nothing named '{name}'; it has {}", SHOWN.join(", ")) });
                 }
             }
-            ("play" | "time" | "ambient", _) => return Err(format!("{name} is not built yet")),
+            ("play", _) => self.play = Some(value.into()),
+            ("time", _) => self.time = Some(number().ok_or(bad("seconds"))?),
+            ("ambient", _) => return Err(format!("{name} is not built yet")),
             _ => return Err(format!("{command} has no option {name}")),
         }
         Ok(())
+    }
+
+    /// The tree in the pose that is asked for. The one given stays as it is, so no pose depends on another.
+    fn posed<'a>(&self, tree: &'a Tree) -> Result<Cow<'a, Tree>, String> {
+        let Some(name) = &self.play else {
+            return if self.time.is_some() { Err("time belongs to an animation: give play too".into()) } else { Ok(Cow::Borrowed(tree)) };
+        };
+        let animation = animate::find(tree, name)?;
+        let mut posed = tree.clone();
+        animate::pose(&mut posed, animation, self.time.unwrap_or(0.0));
+        Ok(Cow::Owned(posed))
     }
 
     fn view(&self, tree: &Tree, globals: &[DMat4], shapes: &Shapes) -> Result<View, String> {
@@ -120,6 +150,7 @@ pub fn open(name: &str) -> Result<Tree, String> {
 
 /// Writes a picture. Until light is built, a surface has its base colour, darker the more it turns away from the eye.
 pub fn draw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
+    let tree = &*options.posed(tree)?;
     let globals = tree.globals();
     let (width, height, smooth) = (options.width, options.height, options.smooth);
     let [top, bottom] = [GROUND_TOP, GROUND_BOTTOM].map(|c| DVec3::from(c.map(linear)));
@@ -168,6 +199,7 @@ pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
     if options.show.is_empty() {
         return Err(format!("raw needs show, with any of {}", SHOWN.join(", ")));
     }
+    let tree = &*options.posed(tree)?;
     let globals = tree.globals();
     let (order, mut row_of) = (tree.order(), vec![-1i32; tree.nodes.len()]);
     for (row, node) in order.iter().enumerate() {
@@ -238,6 +270,7 @@ pub fn at(tree: &Tree, options: &Options, x: &str, y: &str) -> Result<At, String
         return Err(format!("pixel {px},{py} is outside the picture, which has {width}x{height}"));
     }
     let (x, y) = (px as usize, py as usize);
+    let tree = &*options.posed(tree)?;
     let globals = tree.globals();
     options.on_threads(|| {
         let shapes = Shapes::of(tree, &globals);

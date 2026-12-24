@@ -11,6 +11,7 @@ pub mod load {
 }
 
 pub mod scene {
+    pub mod animate;
     pub mod commands;
     pub mod tree;
 }

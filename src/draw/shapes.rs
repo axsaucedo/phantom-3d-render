@@ -29,16 +29,19 @@ pub struct Drawn {
 impl Shapes {
     pub fn of(tree: &Tree, globals: &[DMat4]) -> Shapes {
         let mut out = Shapes::default();
-        let still = crate::fault("morph");
+        let (still, unbound) = (crate::fault("morph"), crate::fault("inverse"));
         for node in tree.order() {
             let from = &tree.nodes[node];
+            // Nothing: a mesh with bones is where its bones are, and its own node does not count.
+            let above = if crate::fault("own_node") { globals[node] } else { DMat4::IDENTITY };
             for part in from.mesh.iter().flat_map(|m| &m.parts) {
                 if matches!(part.material.alpha, Alpha::Mask(cutoff) if part.material.base[3] < cutoff) {
                     continue;
                 }
                 let first = out.points.len();
                 let skin = from.skin.as_ref().filter(|_| !part.bones.is_empty() && !crate::fault("weights"));
-                let bones: Vec<DMat4> = skin.map_or(vec![], |s| s.joints.iter().zip(&s.inverse).map(|(j, inverse)| globals[*j] * *inverse).collect());
+                let bones: Vec<DMat4> = skin
+                    .map_or(vec![], |s| s.joints.iter().zip(&s.inverse).map(|(j, inverse)| if unbound { above * globals[*j] } else { above * globals[*j] * *inverse }).collect());
                 let whole = (globals[node], normals(&globals[node]));
                 for i in 0..part.points.len() {
                     let (mut point, mut normal) = (part.points[i].as_dvec3(), part.normals.get(i).map_or(DVec3::ZERO, Vec3::as_dvec3));
