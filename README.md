@@ -14,8 +14,48 @@ make build    # build target/release/e3d
 target/release/e3d check tmp/assets/samples/Models/Duck/glTF/Duck.gltf
 target/release/e3d draw tmp/assets/samples/Models/BrainStem/glTF/BrainStem.gltf -o tmp/brainstem.png
 target/release/e3d tree tmp/assets/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf
+target/release/e3d draw scenes/street.scene -o tmp/street.png
 make look     # every screen of the program
 make test     # the checks
 ```
 
-`e3d check` says what is wrong with a glTF file, by the names of the Khronos validator. `draw`, `raw`, `at` and `tree` work for a glTF file at rest, also as lines of `e3d run`; colours are a stand-in until light is built. The other commands of [COMMANDS.md](COMMANDS.md) say so while they are not built yet.
+`e3d check` says what is wrong with a glTF file, by the names of the Khronos validator. `draw`, `raw`, `at`, `tree` and `run` take a glTF file or a scene file. The other commands of [COMMANDS.md](COMMANDS.md) say so while they are not built yet.
+
+## Write a scene
+
+A scene file is text with one line for each thing. `scenes/street.scene` is a longer one.
+
+```text
+# a duck on a tray, in warm light
+add tray node pos=0,1,0
+add tray/duck model file=../tmp/assets/samples/Models/Duck/glTF/Duck.gltf
+add sun sun turn=-45,30,0 power=3 color=1,0.9,0.8
+script tray spin speed=30
+```
+
+A path names a node, and its parent has to be there already. Files are found from the folder of the scene file. A scene file can be the `file=` of a model in another one. The first camera in the tree is the one that counts, and some models bring their own, so put yours first.
+
+`e3d run` takes the same lines and more, and answers each in JSON:
+
+```sh
+printf '%s\n' 'step 0.5' 'set street/lamp power=40' 'draw tmp/later.png' 'save tmp/later.scene' | target/release/e3d run scenes/street.scene
+```
+
+## Write a script
+
+A script is a Rust type in `src/scripts.rs` and a line in `make` there, which gives it its name and reads its keys. This one lets a node hop:
+
+```rust
+struct Hop {
+    time: f64,
+}
+
+impl Script for Hop {
+    fn frame(&mut self, me: &mut Me, seconds: f64) {
+        self.time += seconds;
+        me.ask(&format!("set {} pos=0,{},0", quote(&me.path), (self.time * 3.0).sin().abs()));
+    }
+}
+```
+
+`quote` is in `src/scene/file.rs` and keeps a path with blanks in one word. `enter`, `ready`, `frame` and `exit` come in Godot's order. A script may change `me.place`, its own place, and ask for any line of `e3d run` but `step`. What it asks for runs right after the callback. A line that is refused changes nothing, so no script can break the tree.
