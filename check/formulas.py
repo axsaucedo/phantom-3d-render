@@ -46,10 +46,10 @@ def surface(base, metal, rough, N, V, L):
     H = unit(L + V)
     a2 = np.maximum(rough, 0.045) ** 4
     nl, nv, nh = np.abs(dot(N, L)), np.abs(dot(N, V)), dot(N, H)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        D = a2 * (nh > 0) / (np.pi * (nh**2 * (a2 - 1) + 1) ** 2)
-        G = 2 * nl * (dot(H, L) > 0) / (nl + np.sqrt(a2 + (1 - a2) * nl**2)) * 2 * nv * (dot(H, V) > 0) / (nv + np.sqrt(a2 + (1 - a2) * nv**2))
-        spec = np.nan_to_num(D * G / (4 * nl * nv))[..., None]
+    D = a2 * (nh > 0) / (np.pi * (nh**2 * (a2 - 1) + 1) ** 2)
+    below = 2 * (nv * np.sqrt(a2 + (1 - a2) * nl**2) + nl * np.sqrt(a2 + (1 - a2) * nv**2))
+    seen = np.divide((dot(H, L) > 0) & (dot(H, V) > 0), below, out=np.zeros(below.shape), where=below > 0)
+    spec = (D * seen)[..., None]
     schlick = ((1 - np.abs(dot(V, H))) ** 5)[..., None]
     metal, dielectric = metal[..., None], 0.04 + 0.96 * schlick
     return (1 - metal) * (1 - dielectric) * base / np.pi, spec * ((1 - metal) * dielectric + metal * (base + (1 - base) * schlick))

@@ -219,7 +219,8 @@ def model(case, size):
         p = np.where(there[..., None], p, 0) * [1, 0, 1]
         m = painted(floor, p)
         if floor.get("mode") == "MASK":
-            there &= m["alpha"] >= floor.get("cutoff", 0.5)
+            # In 32 bits, as numbers are stored in a file: mixing equal corners is off by a hair in 64.
+            there &= m["alpha"].astype("f4") >= np.float32(floor.get("cutoff", 0.5))
         N = m["normal"] = m["normal"] * (1 if above else -1)
         p = p + [0, floor.get("y", 0), 0]
         if floor.get("unlit"):
@@ -309,6 +310,9 @@ def cycles_cases():
         add("normal-map" + "-flipped-u" * flip, HIGH, SUN, three, color=[1, 1, 1], roughness=0.5, metallic=0, flip=flip, textures={"normal": {"texels": BUMPS, "sampler": NEAREST}})
     for name, ws, wt, transform in (("repeat", "repeat", "repeat", None), ("mirror", "mirror", "mirror", None), ("clamp", "clamp", "clamp", None), ("mirror-repeat", "mirror", "repeat", None), ("moved", "repeat", "repeat", MOVED)):
         for kind in ("nearest", "linear"):
+            if (name, kind) == ("mirror-repeat", "linear"):
+                # Blender builds two different ways out of nodes before it filters, so it does not filter across the edge of the picture. by_formula has this case.
+                continue
             sampler = {"wrapS": ws, "wrapT": wt, "filter": kind}
             add(f"{kind}-{name}", HIGH, None, ["keep" if kind == "nearest" else "decoded first"], color=[1.0, 0.7, 0.4], unlit=True, textures={"base": {"texels": COLORS, "sampler": sampler, "transform": transform}})
     return out
@@ -410,7 +414,8 @@ def by_formula():
         case("second-uv", grey | {"textures": {"base": base | {"set": 1}, "emissive": base}, "emissive": [1, 1, 1]}),
         case("second-uv-by-transform", grey | {"textures": {"base": base | {"set": 1, "transform": MOVED | {"texCoord": 1}}}}),
         case("picture-16-bit", grey | {"textures": {"base": {"texels": wide}}}), case("picture-grey", grey | {"textures": {"base": {"texels": COLORS[..., :1]}}}),
-        case("picture-one-texel", grey | {"textures": {"base": {"texels": COLORS[:1, :1]}}}), case("picture-odd", grey | {"textures": {"base": {"texels": COLORS[:3, :5], "sampler": {"wrapS": "mirror"}}}}),
+        case("picture-one-texel", grey | {"textures": {"base": {"texels": COLORS[:1, :1]}}}), case("picture-two-ways", grey | {"textures": {"base": {"texels": COLORS, "sampler": {"wrapS": "mirror", "wrapT": "repeat"}}}}), case("picture-clamp-mirror", grey | {"textures": {"base": {"texels": COLORS, "sampler": {"wrapS": "clamp", "wrapT": "mirror"}}}}),
+        case("picture-odd", grey | {"textures": {"base": {"texels": COLORS[:3, :5], "sampler": {"wrapS": "mirror"}}}}),
         case("unlit", grey | glow | {"unlit": True}, ambient=1),
     ])
 
@@ -465,7 +470,7 @@ def real_jobs():
 
 
 def against_real(jobs, answers):
-    sums, colours, pictures, threads = [], [], [], []
+    sums, colours, pictures, threads, brightest = [], [], [], [], {}
     for i, job in enumerate(jobs):
         file, view = path_of(REAL[i // 2]), f"size=256x144 {words(job['camera'])}"
         name = f"{file.stem} {VIEWS[i % 2]}"
@@ -491,9 +496,11 @@ def against_real(jobs, answers):
                 continue
             total = plain["base"] if unlit else plain["diffuse"] + plain["specular"] + plain["emit"]
             more = 0 if unlit else 0.2 * plain["base"]
-            dark = total[here].max() == 0
-            sums.append((what, first("nothing shines on it" if dark else None, differs("light", plain["light"].astype(float), total.astype(float), here), differs("light", bright["light"].astype(float), (total + more).astype(float), here))))
+            brightest[file.stem, number] = max(brightest.get((file.stem, number), 0), total[here].max())
+            sums.append((what, first(differs("light", plain["light"].astype(float), total.astype(float), here), differs("light", bright["light"].astype(float), (total + more).astype(float), here))))
         pictures += [(f"{name}, {what}", why) for what, why in picture(file, words(job["camera"]), 128, 72)]
+    # One side of a surface may be in the dark, but not both.
+    sums += [(f"{model}, material {number} is lit", None if most > 0 else "nothing shines on it in any view") for (model, number), most in brightest.items()]
     yield "real models: the terms add up to the light", "spec", sums
     yield "real models: base is the texture at the uv of Blender's rays", "program", colours
     yield "real models: the picture is raw light through the sRGB curve", "spec", pictures
