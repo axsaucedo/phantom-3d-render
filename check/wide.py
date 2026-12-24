@@ -81,7 +81,7 @@ def together(parts):
 
 def pack(tree, blob, binary):
     if not binary:
-        if blob and tree.get("buffers") and isinstance(tree["buffers"][0], dict):
+        if blob and isinstance(tree.get("buffers"), list) and tree["buffers"] and isinstance(tree["buffers"][0], dict):
             tree = tree | {"buffers": [tree["buffers"][0] | {"uri": "data:application/octet-stream;base64," + base64.b64encode(blob).decode()}, *tree["buffers"][1:]]}
         return json.dumps(tree).encode()
     text = json.dumps(tree).encode()
@@ -184,7 +184,7 @@ def changed(seed, count, good):
 
 
 def compare(seed, count, good):
-    folder = TMP / "wide"
+    folder = TMP / f"wide-{seed}"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     names, files = [], []
