@@ -10,7 +10,7 @@ use crate::scene::file::{carried, new, pairs, quote, relative, set, words, writt
 use crate::scene::tree::{Place, Tree, degrees_of, turn_of};
 use crate::scripts::{self, Me, Script};
 use crate::show::files;
-use glam::{DMat3, DMat4, DQuat, DVec3};
+use glam::{DMat3, DMat4, DQuat, DVec3, DVec4};
 use serde_json::Value;
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -487,9 +487,12 @@ impl World {
     fn kept(&self, all: DMat4, turn: DQuat, to: usize) -> Result<Place, String> {
         let above = self.tree.global(to);
         let local = above.inverse() * all;
-        let far = |a: DMat4, b: DMat4| (a - b).to_cols_array().iter().fold(0.0, |most: f64, d| if d.is_nan() { f64::INFINITY } else { most.max(d.abs()) });
-        // So little is lost when a file rounds its numbers to 32 bits.
-        let near = |a, b| far(a, b) <= 1e-6 * far(b, DMat4::ZERO);
+        // So little is lost when a file rounds its numbers to 32 bits. Each column has its own size, since a node may be tiny and far away.
+        let near = |a: DMat4, b: DMat4| {
+            let most = b.x_axis.length().max(b.y_axis.length()).max(b.z_axis.length());
+            let close = |a: DVec4, b: DVec4, least: f64| (a - b).length() <= 1e-6 * b.length() + least;
+            close(a.w_axis, b.w_axis, 0.0) && [(a.x_axis, b.x_axis), (a.y_axis, b.y_axis), (a.z_axis, b.z_axis)].into_iter().all(|(a, b)| close(a, b, most * 1e-12))
+        };
         if !near(above * local, all) {
             return Err(format!("{} is so flat that no place in it is the same", self.tree.path(to)));
         }
@@ -776,6 +779,9 @@ impl World {
             for put in &life.scripts[scripts..] {
                 let mut line = format!("script {} {}", quote(&path), quote(&put.name));
                 for (key, value) in &put.keys {
+                    if key == "do" && put.origin.top.is_some() {
+                        return cannot(&format!("the paths of a script on {path} start at a model"));
+                    }
                     let value = if key == "do" { carried(value, &put.origin.folder, &folder)? } else { value.clone() };
                     line += &format!(" {}", quote(&format!("{key}={value}")));
                 }
