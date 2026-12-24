@@ -59,14 +59,14 @@ def real():
     with start(scene) as e3d:
         got = e3d.opened
         yield "opens", None if got == {"ok": True} else f"{got}"
-        before, seen = e3d("tree"), picture(e3d, folder / "one.png")
+        before, seen = e3d("tree"), picture(e3d, folder / "one.png", camera="world/eye")
         paths = [n["path"] for n in before["nodes"]]
         want = {"world/truck/Yup2Zup/Cesium_Milk_Truck/passenger/node0/node1", "world/walking man", "world/lamp", "world/eye"}
         lost = [w for w in want if not any(p.startswith(w) for p in paths)]
         yield "one model stands in the node of another", None if not lost else f"no {lost}"
         yield "it is saved", None if (got := e3d(f"save {quoted(str(first))}")) == {"ok": True} else f"{got}"
         yield "saving changes nothing", None if e3d("tree") == before else "the tree is another one"
-    by_hand = run("draw", scene, "-o", folder / "drawn.png", "--size", "96x64")
+    by_hand = run("draw", scene, "-o", folder / "drawn.png", "--size", "96x64", "--camera", "world/eye")
     yield "draw shows the same", None if by_hand.returncode == 0 and (folder / "drawn.png").read_bytes() == seen else f"{by_hand.stderr.strip() or 'another picture'}"
 
     # As an editor leaves it: a comment, blank lines, tabs, blanks at the end, line ends of Windows, and the lamp before the models.
@@ -83,7 +83,7 @@ def real():
         yield "the moved line moves the node", None if order[:2] == ["world/lamp", "world/truck"] else f"{order}"
         same = {n["path"]: n for n in after["nodes"]} == {n["path"]: n for n in before["nodes"]}
         yield "and nothing else", None if same else "other nodes or places"
-        yield "the same picture", None if picture(e3d, folder / "two.png") == seen else "another picture"
+        yield "the same picture", None if picture(e3d, folder / "two.png", camera="world/eye") == seen else "another picture"
         e3d("step 1")
         turned = next(n for n in e3d("tree")["nodes"] if n["path"] == "world/truck")["local"]
         off = np.abs(np.array(turned[:3]) - [np.sqrt(0.5), 0, -np.sqrt(0.5)]).max()
