@@ -1,5 +1,5 @@
 # /// script
-# dependencies = ["numpy", "pillow"]
+# dependencies = ["numpy", "pillow", "pyte", "flip-evaluator"]
 # ///
 """Holdout checks: written from the intents and COMMANDS.md by someone who does not build. Builders do not read this folder.
 
@@ -13,7 +13,7 @@ import argparse, collections, concurrent.futures, itertools, json, os, pty, rand
 from pathlib import Path
 import numpy as np
 from PIL import Image
-import broken, lab, live, motion, surfaces
+import broken, lab, live, motion, screen, surfaces
 from scenes import camera, local, look, node, quat, truth, walk, write
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -510,7 +510,7 @@ def ordinary():
             record(intent, "own", f"a real model in the short form: {name}", attempt(check))
 
 
-INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 5: surfaces.intent5, 6: surfaces.intent6, 7: motion.intent7, 8: live.intent8, 9: live.intent9, 12: intent12}
+INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 5: surfaces.intent5, 6: surfaces.intent6, 7: motion.intent7, 8: live.intent8, 9: live.intent9, 10: screen.intent10, 11: screen.intent11, 12: intent12, 13: screen.intent13, 14: screen.intent14}
 if __name__ == "__main__":
     a = argparse.ArgumentParser(); a.add_argument("e3d", nargs="?", default=ROOT / "target" / "release" / "e3d"); a.add_argument("--intent", type=int, choices=INTENTS); a.add_argument("--detail", action="store_true"); a = a.parse_args()
     E3D, WANTED, sessions = Path(a.e3d).resolve(), {a.intent} if a.intent else set(INTENTS), []
