@@ -113,8 +113,9 @@ def triangles():
             p, uv = p[:, [0, 2, 1]], uv[:, [0, 2, 1]]
         slots = list(mesh.materials) or [None]
         number = np.array([numbers.get(s.name, -1) if s else -1 for s in slots])
-        # No material means the default one, which is single sided in glTF.
-        single = np.array([s.use_backface_culling if s else True for s in slots])
+        # No material in the file means the default one, which is single sided in glTF. The importer makes a double
+        # sided one up when such a mesh has vertex colours.
+        single = np.array([s.use_backface_culling if s and s.name in numbers else True for s in slots])
         parts.append((p, uv, np.full(n, nodes[ob.original.name]), number[slot], single[slot]))
         ob.to_mesh_clear()
     return tuple(np.concatenate(x) for x in zip(*parts))
