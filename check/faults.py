@@ -1,0 +1,40 @@
+# /// script
+# requires-python = ">=3.11"
+# ///
+"""Plants one fault at a time in a test build and shows that a check notices: a case that passed does not pass any more.
+
+`make faults` builds the program first. The program reads E3D_FAULT only in that build. A fault that nothing notices is a missing check.
+"""
+import json, os, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# Name in the program, the topic that has to notice, what goes wrong.
+FAULTS = [
+    ("unaligned", "validator", "a GLB chunk of any length is taken"),
+    ("percent", "samples", "%20 in the name of a file stays as it is"),
+    ("sparse", "samples", "the sparse values of an accessor are left out"),
+    ("refuse", "samples", "a file that requires an unknown extension is not refused"),
+    ("bounds", "fuzz", "an accessor may reach past its buffer view"),
+    ("pipe", "look", "a pipe gets the colours too"),
+    ("neon", "look", "neon outside ph, and none inside"),
+]
+
+
+def passed(topic, fault):
+    out = ROOT / "tmp/check/passed.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.unlink(missing_ok=True)
+    env = os.environ | {"E3D_PROGRAM": str(ROOT / "target/faults/release/e3d"), "E3D_FAULT": fault}
+    subprocess.run([sys.executable, ROOT / "check/run.py", topic, "--json", out], env=env, capture_output=True)
+    return set(json.loads(out.read_text()))
+
+
+missed, healthy = 0, {}
+for fault, topic, what in FAULTS:
+    if topic not in healthy:
+        healthy[topic] = passed(topic, "")
+    lost = healthy[topic] - passed(topic, fault)
+    missed += not lost
+    print(f"  {'noticed' if lost else 'MISSED ':8} {fault:<10} {topic:<10} {len(lost):>5} cases   {what}", flush=True)
+sys.exit(1 if missed else 0)

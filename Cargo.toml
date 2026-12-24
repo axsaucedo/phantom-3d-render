@@ -1,0 +1,23 @@
+[package]
+name = "e3d"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+faults = [] # Planted faults, chosen by E3D_FAULT. Only `make faults` turns this on.
+
+[dependencies]
+glam = "0.27"
+png = "0.18"
+rayon = "1.12"
+serde_json = "1"
+zune-jpeg = "0.5"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"

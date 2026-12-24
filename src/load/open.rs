@@ -1,0 +1,461 @@
+//! Opens a glTF file: JSON, buffers, images, and the elements of accessors. Never panics, whatever the bytes are.
+//!
+//! `open(path)` gives an `Opened`: the `File`, unless there is no JSON object to read, and what went wrong on the way.
+//! `file.json` is the whole document. Indexing it is safe: `file.json["nodes"][3]["mesh"]` is `Null` where nothing is.
+//! `file.elements(n)` reads accessor n, sparse or not: `.floats()`, `.ints()`, `.width` numbers for each of `.count` elements.
+//! `file.image(n)` gives the bytes of a PNG or JPEG file, `file.view(n)` those of a buffer view.
+//! `whole(value)` reads an index or a count. All three give `None` for anything that does not fit, and so does a buffer from the web.
+//! `file.refused()` names the extensions that are required and not supported.
+
+use serde_json::Value;
+use std::path::Path;
+
+pub const EXTENSIONS: [&str; 3] = ["KHR_lights_punctual", "KHR_materials_unlit", "KHR_texture_transform"];
+
+/// One thing that is wrong. `code` and `at` are those of the Khronos validator.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Issue {
+    pub code: &'static str,
+    pub at: String,
+    pub message: String,
+}
+
+impl Issue {
+    pub fn new(code: &'static str, at: impl Into<String>, message: impl Into<String>) -> Issue {
+        Issue { code, at: at.into(), message: message.into() }
+    }
+}
+
+#[derive(Default)]
+pub struct Opened {
+    pub file: Option<File>,
+    pub errors: Vec<Issue>,
+    pub warnings: Vec<Issue>,
+}
+
+pub struct File {
+    pub json: Value,
+    /// Cut to `byteLength`. `None` if the buffer has no data or it could not be read.
+    pub buffers: Vec<Option<Vec<u8>>>,
+    /// Only images with a `uri`. `image` also finds those in a buffer view.
+    images: Vec<Option<Vec<u8>>>,
+}
+
+/// The numbers of an accessor, packed: `count` elements of `width` numbers, matrices column by column.
+pub struct Elements {
+    pub count: usize,
+    pub width: usize,
+    /// 5120 i8, 5121 u8, 5122 i16, 5123 u16, 5125 u32, 5126 f32.
+    pub component: usize,
+    pub normalized: bool,
+    bytes: Vec<u8>,
+}
+
+pub fn open(path: &Path) -> Opened {
+    let mut out = Opened::default();
+    let bytes = match read(path) {
+        Ok(bytes) => bytes,
+        Err(why) => {
+            out.errors.push(Issue::new("IO_ERROR", "", why));
+            return out;
+        }
+    };
+    let glb = bytes.starts_with(b"glTF") || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb"));
+    let (text, bin) = if glb { container(&bytes, &mut out) } else { (Some(&bytes[..]), None) };
+    let Some(text) = text else { return out };
+    let json: Value = match serde_json::from_slice(text) {
+        Ok(json) => json,
+        Err(why) => {
+            out.errors.push(Issue::new("INVALID_JSON", "", format!("Invalid JSON: {why}.")));
+            return out;
+        }
+    };
+    if !json.is_object() {
+        out.errors.push(Issue::new("TYPE_MISMATCH", "", "The file has to be a JSON object."));
+        return out;
+    }
+
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let mut file = File { json, buffers: vec![], images: vec![] };
+    for (i, buffer) in list(&file.json, "buffers").iter().enumerate() {
+        let at = format!("/buffers/{i}");
+        let mut data = resource(buffer, &at, folder, true, &mut out);
+        // Only the first buffer of a GLB file may leave out its uri and mean the BIN chunk.
+        if glb && i == 0 && buffer.is_object() && buffer.get("uri").is_none() {
+            data = bin.map(<[u8]>::to_vec);
+            if data.is_none() {
+                out.errors.push(Issue::new("BUFFER_MISSING_GLB_DATA", &at, "The buffer means the BIN chunk, and there is none."));
+            }
+        }
+        if let (Some(data), Some(length)) = (&mut data, whole(&buffer["byteLength"])) {
+            if data.len() < length {
+                let message = format!("The buffer has {} bytes and declares {length}.", data.len());
+                out.errors.push(Issue::new("BUFFER_BYTE_LENGTH_MISMATCH", &at, message));
+            }
+            data.truncate(length);
+        }
+        file.buffers.push(data);
+    }
+    for (i, image) in list(&file.json, "images").iter().enumerate() {
+        file.images.push(resource(image, &format!("/images/{i}"), folder, false, &mut out));
+    }
+    extensions(&file.json, &mut out.warnings);
+    out.file = Some(file);
+    out
+}
+
+impl File {
+    /// The bytes of a buffer view.
+    pub fn view(&self, view: usize) -> Option<&[u8]> {
+        let view = &self.json["bufferViews"][view];
+        let buffer = self.buffers.get(whole(&view["buffer"])?)?.as_ref()?;
+        let from = whole_or(&view["byteOffset"], 0)?;
+        buffer.get(from..from.checked_add(whole(&view["byteLength"])?)?)
+    }
+
+    /// The bytes of an image file, from its `uri` or its buffer view.
+    pub fn image(&self, image: usize) -> Option<&[u8]> {
+        match self.images.get(image)? {
+            Some(bytes) => Some(bytes),
+            None => self.view(whole(&self.json["images"][image]["bufferView"])?),
+        }
+    }
+
+    /// The numbers of an accessor, with its sparse values put in.
+    pub fn elements(&self, accessor: usize) -> Option<Elements> {
+        let accessor = &self.json["accessors"][accessor];
+        let count = whole(&accessor["count"])?;
+        let component = whole(&accessor["componentType"])?;
+        let (columns, rows) = shape(accessor["type"].as_str()?)?;
+        let mut bytes = if accessor.get("bufferView").is_some() {
+            self.pack(accessor, component, columns, rows, count)?
+        } else {
+            // Nothing but a count stands behind these zeros, so a damaged one could ask for all of memory.
+            let length = count.checked_mul(columns * rows * size(component)?)?;
+            vec![0; Some(length).filter(|n| *n <= 1 << 30)?]
+        };
+        let sparse = &accessor["sparse"];
+        if sparse.is_object() && !crate::fault("sparse") {
+            let many = whole(&sparse["count"])?;
+            let kind = whole(&sparse["indices"]["componentType"])?;
+            let rows_to = Elements { count: many, width: 1, component: kind, normalized: false, bytes: self.pack(&sparse["indices"], kind, 1, 1, many)? };
+            let values = self.pack(&sparse["values"], component, columns, rows, many)?;
+            let length = columns * rows * size(component)?;
+            for (to, value) in rows_to.ints().into_iter().zip(values.chunks_exact(length)) {
+                let from = (to as usize).checked_mul(length)?;
+                bytes.get_mut(from..from.checked_add(length)?)?.copy_from_slice(value);
+            }
+        }
+        Some(Elements { count, width: columns * rows, component, normalized: accessor["normalized"] == true, bytes })
+    }
+
+    /// Extensions that the file requires and version 1 does not have. Such a file passes `check` and nothing else.
+    pub fn refused(&self) -> Vec<&str> {
+        let names = list(&self.json, "extensionsRequired").iter().filter_map(Value::as_str);
+        names.filter(|name| !EXTENSIONS.contains(name)).collect()
+    }
+
+    /// Takes the elements out of the view that `from` names, without the gaps between them.
+    fn pack(&self, from: &Value, component: usize, columns: usize, rows: usize, count: usize) -> Option<Vec<u8>> {
+        let view = whole(&from["bufferView"])?;
+        let data = self.view(view)?;
+        let column = rows * size(component)?;
+        // Each column of a matrix starts at a multiple of 4 bytes.
+        let step = if columns > 1 { column.next_multiple_of(4) } else { column };
+        let span = step * (columns - 1) + column;
+        let stride = whole_or(&self.json["bufferViews"][view]["byteStride"], step * columns)?;
+        if count == 0 {
+            return Some(vec![]);
+        }
+        let start = whole_or(&from["byteOffset"], 0)?;
+        let end = stride.checked_mul(count - 1)?.checked_add(start)?.checked_add(span)?;
+        if (stride < span || end > data.len()) && !crate::fault("bounds") {
+            return None;
+        }
+        let mut out = Vec::with_capacity(count * columns * column);
+        for element in 0..count {
+            for c in 0..columns {
+                let at = start + element * stride + c * step;
+                out.extend_from_slice(&data[at..at + column]);
+            }
+        }
+        Some(out)
+    }
+}
+
+impl Elements {
+    /// The numbers as they are stored. An f64 holds each of them exactly.
+    pub fn raw(&self) -> impl Iterator<Item = f64> + '_ {
+        let (kind, size) = (self.component, size(self.component).unwrap_or(1));
+        self.bytes.chunks_exact(size).map(move |b| match (kind, b) {
+            (5120, &[a]) => a as i8 as f64,
+            (5122, &[a, b]) => i16::from_le_bytes([a, b]) as f64,
+            (5123, &[a, b]) => u16::from_le_bytes([a, b]) as f64,
+            (5125, &[a, b, c, d]) => u32::from_le_bytes([a, b, c, d]) as f64,
+            (5126, &[a, b, c, d]) => f32::from_le_bytes([a, b, c, d]) as f64,
+            _ => b[0] as f64,
+        })
+    }
+
+    /// The numbers to calculate with: normalized whole numbers become 0..1 or -1..1.
+    pub fn floats(&self) -> Vec<f32> {
+        let most = match (self.normalized, self.component) {
+            (true, 5120) => 127.0,
+            (true, 5121) => 255.0,
+            (true, 5122) => 32767.0,
+            (true, 5123) => 65535.0,
+            _ => return self.raw().map(|v| v as f32).collect(),
+        };
+        self.raw().map(|v| (v / most).max(-1.0) as f32).collect()
+    }
+
+    /// Indices and joints, which are never negative.
+    pub fn ints(&self) -> Vec<u32> {
+        self.raw().map(|v| v as u32).collect()
+    }
+}
+
+/// An index, a count or a length. JSON may write 3 as 3.0, and the validator takes that.
+pub fn whole(value: &Value) -> Option<usize> {
+    let number = value.as_u64().or_else(|| value.as_f64().filter(|f| (0.0..9e15).contains(f) && f.fract() == 0.0).map(|f| f as u64));
+    number?.try_into().ok()
+}
+
+fn whole_or(value: &Value, default: usize) -> Option<usize> {
+    if value.is_null() { Some(default) } else { whole(value) }
+}
+
+/// A list in the document, empty if it is missing or no list.
+pub fn list<'a>(json: &'a Value, name: &str) -> &'a [Value] {
+    json[name].as_array().map_or(&[], Vec::as_slice)
+}
+
+/// Bytes of one number of a `componentType`.
+pub fn size(component: usize) -> Option<usize> {
+    match component {
+        5120 | 5121 => Some(1),
+        5122 | 5123 => Some(2),
+        5125 | 5126 => Some(4),
+        _ => None,
+    }
+}
+
+/// Columns and rows of an accessor's `type`.
+pub fn shape(kind: &str) -> Option<(usize, usize)> {
+    match kind {
+        "SCALAR" => Some((1, 1)),
+        "VEC2" => Some((1, 2)),
+        "VEC3" => Some((1, 3)),
+        "VEC4" => Some((1, 4)),
+        "MAT2" => Some((2, 2)),
+        "MAT3" => Some((3, 3)),
+        "MAT4" => Some((4, 4)),
+        _ => None,
+    }
+}
+
+/// Reads ordinary files only: a device or a pipe that a file names could go on for ever.
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    let name = path.display();
+    match std::fs::metadata(path) {
+        Ok(m) if !m.is_file() => Err(format!("{name} is not a file.")),
+        Ok(_) => std::fs::read(path).map_err(|e| format!("Cannot read {name}: {e}.")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!("There is no file {name}.")),
+        Err(e) => Err(format!("Cannot read {name}: {e}.")),
+    }
+}
+
+/// The JSON and the BIN chunk of a GLB file. After the faults that the validator stops at, there is no JSON.
+fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option<&'a [u8]>) {
+    const JSON: u32 = 0x4E4F534A;
+    const BIN: u32 = 0x004E4942;
+    let number = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    let end = bytes.len();
+    let mut error = |code, at: usize, message: String| out.errors.push(Issue::new(code, format!("byte {at}"), message));
+
+    let (Some(magic), Some(version), Some(length)) = (number(0), number(4), number(8)) else {
+        error("GLB_UNEXPECTED_END_OF_HEADER", end, "The file ends inside its header.".into());
+        return (None, None);
+    };
+    if magic.to_le_bytes() != *b"glTF" {
+        error("GLB_INVALID_MAGIC", 0, format!("A GLB file starts with glTF, this one with {magic:#010x}."));
+        return (None, None);
+    }
+    if version != 2 {
+        error("GLB_INVALID_VERSION", 4, format!("The GLB version is {version}, not 2."));
+        return (None, None);
+    }
+    let length = length as usize;
+    if length <= 12 {
+        error("GLB_LENGTH_TOO_SMALL", 8, format!("The declared length, {length}, has no room for a chunk."));
+    }
+
+    let (mut json, mut bin, mut at, mut place) = (None, None, 12, 0);
+    let (mut seen_json, mut seen_bin) = (false, false);
+    while at < end && at != length {
+        let (Some(size), Some(kind)) = (number(at), number(at + 4)) else {
+            error("GLB_UNEXPECTED_END_OF_CHUNK_HEADER", end, "The file ends inside the header of a chunk.".into());
+            return (None, None);
+        };
+        let size = size as usize;
+        let (start, stop) = (at + 8, (at + 8).saturating_add(size));
+        if !size.is_multiple_of(4) && !crate::fault("unaligned") {
+            error("GLB_CHUNK_LENGTH_UNALIGNED", at, format!("The length of chunk {kind:#010x}, {size}, is not a multiple of 4."));
+        }
+        if stop > length {
+            error("GLB_CHUNK_TOO_BIG", at, format!("Chunk {kind:#010x} with {size} bytes goes past the declared length, {length}."));
+        }
+        if at == 12 && kind != JSON {
+            error("GLB_UNEXPECTED_FIRST_CHUNK", at, format!("The first chunk has to be JSON and is {kind:#010x}."));
+        }
+        let twice = match kind {
+            JSON => std::mem::replace(&mut seen_json, true),
+            BIN => std::mem::replace(&mut seen_bin, true),
+            _ => false,
+        };
+        if kind == JSON && size == 0 {
+            error("GLB_EMPTY_CHUNK", at, "The JSON chunk is empty.".into());
+        }
+        if twice {
+            error("GLB_DUPLICATE_CHUNK", at, format!("There already is a chunk {kind:#010x}."));
+        } else if kind == BIN && place > 1 {
+            error("GLB_UNEXPECTED_BIN_CHUNK", at, "The BIN chunk has to be the second one.".into());
+        }
+        let Some(data) = bytes.get(start..stop) else {
+            error("GLB_UNEXPECTED_END_OF_CHUNK_DATA", end, "The file ends inside a chunk.".into());
+            return (None, None);
+        };
+        match kind {
+            // The validator reads an empty JSON chunk, and finds bad JSON, only if another chunk follows.
+            JSON if !twice && (size > 0 || stop < end) => json = Some(data),
+            BIN if !twice => bin = Some(data),
+            _ => {}
+        }
+        (at, place) = (stop, place + 1);
+    }
+    if at < end {
+        out.warnings.push(Issue::new("GLB_EXTRA_DATA", format!("byte {at}"), "There is more after the declared length."));
+    } else if at != length {
+        error("GLB_LENGTH_MISMATCH", end, format!("The declared length is {length} and the file has {end} bytes."));
+    }
+    (json, bin)
+}
+
+/// The bytes behind the `uri` of a buffer or an image, if it has one.
+fn resource(thing: &Value, at: &str, folder: &Path, buffer: bool, out: &mut Opened) -> Option<Vec<u8>> {
+    let uri = thing["uri"].as_str()?;
+    let at = format!("{at}/uri");
+    if uri.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("data:")) {
+        return match data_uri(&uri[5..]) {
+            Ok((kind, data)) => {
+                if buffer && !["application/octet-stream", "application/gltf-buffer"].contains(&kind.to_ascii_lowercase().as_str()) {
+                    let message = format!("The media type has to be application/octet-stream or application/gltf-buffer and is '{kind}'.");
+                    out.errors.push(Issue::new("BUFFER_DATA_URI_MIME_TYPE_INVALID", at, message));
+                }
+                Some(data)
+            }
+            Err(why) => {
+                out.errors.push(Issue::new("INVALID_URI", at, format!("Invalid data URI: {why}.")));
+                None
+            }
+        };
+    }
+    let first = uri.split(['/', '?', '#']).next().unwrap_or("");
+    if let Some((scheme, _)) = first.split_once(':') {
+        let letters = scheme.starts_with(|c: char| c.is_ascii_alphabetic());
+        if !letters || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)) {
+            out.errors.push(Issue::new("INVALID_URI", at, format!("'{uri}' has no valid scheme before its colon.")));
+            return None;
+        }
+    }
+    if first.contains(':') || uri.starts_with('/') {
+        out.warnings.push(Issue::new("NON_RELATIVE_URI", at, format!("'{uri}' is not beside the file and is not read.")));
+        return None;
+    }
+    let name = uri.split(['?', '#']).next().unwrap_or("");
+    let name = if crate::fault("percent") { name.into() } else { unescape(name) };
+    let data = String::from_utf8(name).map_err(|_| format!("'{uri}' is not UTF-8.")).and_then(|name| read(&folder.join(name)));
+    data.map_err(|why| out.errors.push(Issue::new("IO_ERROR", at, why))).ok()
+}
+
+/// The media type and the bytes of what follows `data:`.
+fn data_uri(rest: &str) -> Result<(&str, Vec<u8>), &'static str> {
+    let (head, data) = rest.split_once(',').ok_or("it has no comma")?;
+    let mut parts = head.split(';');
+    let kind = parts.next().unwrap_or("");
+    if !kind.is_empty() && !kind.contains('/') {
+        return Err("the media type has no slash");
+    }
+    let mut base64 = false;
+    for part in parts {
+        if base64 || (part != "base64" && !part.contains('=')) {
+            return Err("a parameter has no value");
+        }
+        base64 = part == "base64";
+    }
+    let data = unescape(data);
+    let data = if base64 { decode(&data).ok_or("the base64 is damaged")? } else { data };
+    Ok((kind, data))
+}
+
+/// Base64 in either alphabet, with its padding or without.
+fn decode(text: &[u8]) -> Option<Vec<u8>> {
+    let padding = text.iter().rev().take_while(|c| **c == b'=').count();
+    let text = &text[..text.len() - padding];
+    if padding > 2 || text.len() % 4 == 1 || (padding > 0 && !(text.len() + padding).is_multiple_of(4)) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 2);
+    for four in text.chunks(4) {
+        let mut bits = 0u32;
+        for i in 0..4 {
+            let digit = match four.get(i).copied().unwrap_or(b'A') {
+                c @ b'A'..=b'Z' => c - b'A',
+                c @ b'a'..=b'z' => c - b'a' + 26,
+                c @ b'0'..=b'9' => c - b'0' + 52,
+                b'+' | b'-' => 62,
+                b'/' | b'_' => 63,
+                _ => return None,
+            };
+            bits = bits << 6 | digit as u32;
+        }
+        out.extend_from_slice(&bits.to_be_bytes()[1..four.len()]);
+    }
+    Some(out)
+}
+
+/// Turns %20 into a space. A percent sign without two digits after it stands for itself.
+fn unescape(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let digit = |at: usize| bytes.get(at).and_then(|b| (*b as char).to_digit(16));
+    let (mut out, mut at) = (Vec::with_capacity(bytes.len()), 0);
+    while at < bytes.len() {
+        match (bytes[at], digit(at + 1), digit(at + 2)) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                at += 3;
+            }
+            (byte, ..) => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Warns once for each extension that is not supported, where it is required if it is.
+fn extensions(json: &Value, warnings: &mut Vec<Issue>) {
+    let required = list(json, "extensionsRequired");
+    for (place, names) in [("extensionsRequired", required), ("extensionsUsed", list(json, "extensionsUsed"))] {
+        for (i, name) in names.iter().enumerate() {
+            let Some(text) = name.as_str().filter(|n| !EXTENSIONS.contains(n)) else { continue };
+            let what = match place {
+                "extensionsRequired" => "is required and not supported, so only check reads this file",
+                _ if required.contains(name) => continue,
+                _ => "is not supported and is left out",
+            };
+            warnings.push(Issue::new("UNSUPPORTED_EXTENSION", format!("/{place}/{i}"), format!("'{text}' {what}.")));
+        }
+    }
+}

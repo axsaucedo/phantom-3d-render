@@ -1,0 +1,40 @@
+{
+ "about": "From ADR-002. Builders do not change this file. A change needs a line in DECISIONS.md.",
+ "rays": {
+  "models": 100,
+  "share": 0.999,
+  "distance_relative": 0.00001,
+  "face_degrees": 1
+ },
+ "transforms": {
+  "absolute": 0.00001
+ },
+ "light": {
+  "share": 0.995,
+  "relative": 0.01,
+  "texture_absolute": 0.00392156862745098
+ },
+ "picture": {
+  "absolute": 0.00392156862745098
+ },
+ "compare": {
+  "absolute": 0.001
+ },
+ "film": {
+  "mean_difference": 0.011764705882352941
+ },
+ "speed": {
+  "triangles": 100000,
+  "size": [640, 400],
+  "processor_ms": 250,
+  "threads": 1,
+  "smooth": 1
+ },
+ "threads": [1, 2],
+ "fuzz": {
+  "seed": 20261224,
+  "files": 4000,
+  "files_per_start": 500,
+  "seconds_per_start": 120
+ }
+}
