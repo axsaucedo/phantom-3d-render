@@ -78,7 +78,7 @@ def main():
                 paint(DIM, f"{source:<9}"), paint(BRIGHT, f"{len(cases) - len(bad):>4} of {len(cases)}"), paint(DIM, f"{time.time() - start:6.1f} s"), flush=True,
             )
             for case, why in bad[:SHOWN]:
-                print("     ", paint(BRIGHT, str(case)), paint(DIM, why))
+                print("     ", paint(BRIGHT, str(case)), paint(DIM, why[:300]))
             if len(bad) > SHOWN:
                 print("     ", paint(DIM, f"and {len(bad) - SHOWN} more"))
             start = time.time()
