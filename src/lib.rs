@@ -32,6 +32,7 @@ pub mod show {
     pub mod look;
     pub mod report;
     pub mod stage;
+    pub mod view;
 }
 
 /// True when `make faults` planted this fault. A normal build has none and always says false.

@@ -109,16 +109,27 @@ impl Look {
         self.line(full) + &self.paint(DIM, &"─".repeat(cells - full))
     }
 
+    /// The mark of a state on its way there: it turns.
+    pub fn turning(self, state: State, step: usize) -> String {
+        self.paint(state.mark().0, &State::Working(step).mark().1.to_string())
+    }
+
     pub fn mark(self, state: State) -> String {
         let (colour, mark) = state.mark();
         self.paint(colour, &mark.to_string())
     }
 
+    /// A name that glows on a ground of its own.
+    pub fn segment(self, name: &str) -> String {
+        let [r, g, b] = if self == Look::Ph { NEON_DEEP } else { GROUND };
+        let ground = if self == Look::Plain { String::new() } else { format!("\x1b[48;2;{r};{g};{b}m") };
+        ground + &self.paint(self.glow(0), &format!(" {name} "))
+    }
+
     /// The first row of a report: its name in a lit segment, a line across, and `right` at the end.
     pub fn title(self, name: &str, right: &str) -> String {
-        let [r, g, b] = if self == Look::Ph { NEON_DEEP } else { GROUND };
         let cells = width().saturating_sub(name.chars().count() + right.chars().count() + 8);
-        format!("  \x1b[48;2;{r};{g};{b}m{} {} {}", self.paint(self.glow(0), &format!(" {name} ")), self.line(cells), self.paint(DIM, right))
+        format!("  {} {} {}", self.segment(name), self.line(cells), self.paint(DIM, right))
     }
 
     /// `text` in rows that fit the terminal, each `indent` blanks from the left.

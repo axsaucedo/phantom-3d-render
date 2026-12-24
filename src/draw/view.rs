@@ -2,7 +2,7 @@
 
 use crate::draw::shapes::Shapes;
 use crate::scene::tree::Tree;
-use glam::{DMat4, DVec3};
+use glam::{DMat4, DQuat, DVec3};
 
 /// A camera of a node. Its place and direction are those of the node.
 #[derive(Clone, Copy)]
@@ -62,12 +62,30 @@ impl View {
         Some(View::new(eye, forward, up, Camera { lens: Lens::Angle(fov.to_radians()), near: 0.001, far: f64::INFINITY }))
     }
 
-    /// The view that fits the whole scene, as COMMANDS.md gives it. `shape` is width by height.
-    pub fn fit(shapes: &Shapes, shape: f64) -> View {
+    /// The middle of the box round all that is drawn, and the radius of the ball round that box.
+    fn ball(shapes: &Shapes) -> (DVec3, f64) {
         let corners = shapes.triangles.iter().flat_map(|t| t.points).map(|p| shapes.points[p as usize]);
         let (low, high) = corners.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
         let (middle, ball) = if low.x <= high.x { ((low + high) / 2.0, low.distance(high) / 2.0) } else { (DVec3::ZERO, 0.0) };
-        let ball = if ball > 0.0 { ball } else { 1.0 };
+        (middle, if ball > 0.0 { ball } else { 1.0 })
+    }
+
+    /// Turned with the keys about the middle of the scene: steps of 10 degrees to the right and up, and steps nearer.
+    pub fn turned(self, shapes: &Shapes, [side, up, nearer]: [f64; 3]) -> View {
+        if [side, up, nearer] == [0.0; 3] {
+            return self;
+        }
+        let middle = View::ball(shapes).0;
+        let angle = |steps: f64| (steps * 10.0).rem_euclid(360.0).to_radians();
+        // Up and down is about its own right side, which the other turn then takes along. So the order of the keys does not matter.
+        let turn = DQuat::from_axis_angle(DVec3::Y, angle(side)) * DQuat::from_axis_angle(self.right, -angle(up));
+        let eye = middle + turn * (self.eye - middle) * 0.8f64.powf(nearer);
+        View { eye, right: turn * self.right, up: turn * self.up, forward: turn * self.forward, ..self }
+    }
+
+    /// The view that fits the whole scene, as COMMANDS.md gives it. `shape` is width by height.
+    pub fn fit(shapes: &Shapes, shape: f64) -> View {
+        let (middle, ball) = View::ball(shapes);
         let half = (22.5f64.to_radians().tan() * shape.min(1.0)).atan();
         let away = DVec3::new(0.5, 0.4, 1.0).normalize() * ball / half.sin();
         let camera = Camera { lens: Lens::Angle(45f64.to_radians()), near: ball * 1e-6, far: f64::INFINITY };

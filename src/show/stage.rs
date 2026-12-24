@@ -33,6 +33,19 @@ impl Stage {
         }
     }
 
+    /// How long the animation is, if one plays.
+    pub fn long(&self) -> Option<f64> {
+        self.plays.map(|p| p.1)
+    }
+
+    /// Takes the time back to a whole hundredth, so that somebody who reads it can draw the same picture. Gives how far that was.
+    pub fn round(&mut self) -> f64 {
+        let time = self.options.time.unwrap_or(0.0);
+        let round = (time * 100.0).floor() / 100.0;
+        self.options.time = self.options.time.map(|_| round);
+        time - round
+    }
+
     pub fn picture(&self) -> Result<Vec<u8>, String> {
         picture(&self.tree, &self.options)
     }

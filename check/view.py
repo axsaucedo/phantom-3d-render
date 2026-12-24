@@ -65,7 +65,6 @@ class Terminal:
         self.says = says
         self.fd, self.tty = os.openpty()
         self.resize(*size)
-        self.before = termios.tcgetattr(self.tty)
         self.pictures, self.got, self.held, self.code = [], b"", b"", None
         self.pid = os.fork()
         if self.pid == 0:
@@ -75,9 +74,6 @@ class Terminal:
 
     def resize(self, rows, columns):
         fcntl.ioctl(self.tty, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, columns * 10, rows * 20))
-        if hasattr(self, "pid"):
-            os.kill(self.pid, signal.SIGWINCH)  # as a terminal does; the side of the master would send it by itself
-
     def listen(self, seconds, until=lambda: False):
         """Reads for so long, or until something is so, or until the program has ended and all it said is read."""
         end = time.time() + seconds
@@ -148,7 +144,9 @@ def view(*args, says="ghostty", env={}, size=(30, 100)):
     files = FOLDER / "files"
     shutil.rmtree(files, ignore_errors=True)
     files.mkdir(parents=True)
-    return Terminal(E3D, "view", *args, "--threads", "2", says=says, env=CLEAN | {"TMPDIR": str(files)} | env, size=size)
+    # The shell stays when e3d has ended, as it does for everybody, and looks at the terminal: 99 says that it is not as it was.
+    script = 'was=$(stty -g); "$@"; code=$?; [ "$was" = "$(stty -g)" ] || exit 99; exit $code'
+    return Terminal("/bin/sh", "-c", script, "sh", E3D, "view", *args, "--threads", "2", says=says, env=CLEAN | {"TMPDIR": str(files)} | env, size=size)
 
 
 def middle(file):
@@ -319,7 +317,7 @@ def outside():
     yield "a smaller terminal gets a smaller picture", same(picture, drawn(TRUCK, size, "")[0]) if cells == (60, 19) and abs(size[0] / size[1] - 600 / 380) < 0.01 else f"{size} over {cells}"
     t.key("q")
     code, screen, left = t.ended(), t.screen(), list((FOLDER / "files").iterdir())
-    good = code == 0 and termios.tcgetattr(t.tty) == t.before and screen.modes.get(1049) is False and screen.modes.get(25) is True and not left
+    good = code == 0 and screen.modes.get(1049) is False and screen.modes.get(25) is True and not left
     yield "q leaves the terminal as it was, and no file", None if good else f"exit {code}, modes {screen.modes}, {left}"
     t.close()
 
@@ -338,7 +336,7 @@ def outside():
         yield f"{name} gets another picture for left, and the first again for right", same(halves(t.screen(), 23, 70), want) if len(t.got) > before and moved != want else "nothing moved"
         t.key("\x03" if says == "plain" else "q")
         code = t.ended()
-        yield f"{name} is left as it was", None if code == 0 and termios.tcgetattr(t.tty) == t.before else f"exit {code}"
+        yield f"{name} is left as it was", None if code == 0 else f"exit {code}"
         t.close()
 
 
@@ -380,7 +378,7 @@ def motion():
     yield "it is over in time", None if came and 0.15 < came[-1][0] < 0.45 else f"{came[-1:]}"
 
     t.key("left")
-    t.settle()
+    t.listen(1.2)
     begin = len(t.pictures)
     t.key("right")
     t.listen(0.08)
@@ -389,9 +387,11 @@ def motion():
     came = [turn(pixels) for _, _, pixels, _ in t.pictures[begin:]]
     yield "a second key goes on from where the picture is, and both count", None if came and all(a <= b + 0.05 for a, b in zip(came, came[1:])) and abs(came[-1] - 20) < 0.05 and max(b - a for a, b in zip([0] + came, came)) < 14 else f"{came}"
 
+    child = subprocess.run(["/usr/bin/pgrep", "-P", str(t.pid)], capture_output=True, text=True).stdout.strip()
+
     def processor():
         """Of the program and all it has started and that has ended."""
-        out = subprocess.run(["/bin/ps", "-S", "-o", "time=", "-p", str(t.pid)], capture_output=True, text=True).stdout.strip()
+        out = subprocess.run(["/bin/ps", "-S", "-o", "time=", "-p", child], capture_output=True, text=True).stdout.strip()
         return sum(float(x) * 60**i for i, x in enumerate(reversed(out.split(":"))))
 
     sent, before = len(t.got), processor()
@@ -459,7 +459,7 @@ def refused():
         t = view(*args, env=env)
         code = t.ended()
         text = COLOUR.sub("", t.got.decode()).replace("\r", "")
-        good = code == 1 and text.count("\n") == 1 and "\x1b" not in text and "not built" not in text and termios.tcgetattr(t.tty) == t.before
+        good = code == 1 and text.count("\n") == 1 and "\x1b" not in text and "not built" not in text
         yield name, None if good else f"exit {code}: {text[:100]!r}"
         t.close()
 

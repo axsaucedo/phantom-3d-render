@@ -5,7 +5,7 @@ use e3d::scene::commands::{self, Options};
 use e3d::scene::tree::Tree;
 use e3d::show::look::{BRIGHT, DIM, Look, State, clean, fail};
 use e3d::show::report::{self, count};
-use e3d::show::{compare, film, stage::Stage};
+use e3d::show::{compare, film, stage::Stage, view};
 use serde_json::Value;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
@@ -38,7 +38,7 @@ fn main() -> ExitCode {
             Ok(true)
         }
         "check" => check_files(look, &args[1..]),
-        "draw" | "raw" | "at" | "tree" | "run" | "film" => scene(look, command, &args[1..]),
+        "draw" | "raw" | "at" | "tree" | "run" | "film" | "view" => scene(look, command, &args[1..]),
         "compare" => compare(look, &args[1..]),
         name if COMMANDS.iter().any(|c| c.0 == name) => Err(format!("{name} is not built yet")),
         name => Err(format!("there is no command {name}; e3d help lists them")),
@@ -104,6 +104,10 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         _ => "",
     });
     let tree = commands::open(names[0])?;
+    if command == "view" {
+        let name = Path::new(names[0]).file_stem().unwrap_or_default().to_string_lossy();
+        return view::view(Stage::new(tree, options)?, &name, look).map(|()| true);
+    }
     if command == "film" {
         return film(look, Stage::new(tree, options)?, to);
     }

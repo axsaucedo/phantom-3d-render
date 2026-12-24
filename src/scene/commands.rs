@@ -36,6 +36,8 @@ pub struct Options {
     pub threads: usize,
     smooth: usize,
     show: Vec<String>,
+    /// How far the keys of `view` have turned the camera, see `View::turned`.
+    pub turned: [f64; 3],
     /// Of a film.
     pub fps: f64,
     pub seconds: f64,
@@ -58,6 +60,7 @@ impl Default for Options {
             threads: 0,
             smooth: 2,
             show: vec![],
+            turned: [0.0; 3],
             fps: 30.0,
             seconds: 5.0,
         }
@@ -89,7 +92,7 @@ impl Options {
             ("threads", _) => self.threads = count(1024).ok_or(bad("a number from 1 to 1024"))?,
             ("fps", "film") => self.fps = number().filter(|n| *n > 0.0 && *n <= 1000.0).ok_or(bad("pictures a second, up to 1000"))?,
             ("seconds", "film") => self.seconds = number().filter(|n| *n >= 0.0).ok_or(bad("a number from 0"))?,
-            ("smooth", "draw" | "film") => self.smooth = count(SMOOTHEST).ok_or(bad("a number from 1 to 16"))?,
+            ("smooth", "draw" | "film" | "view") => self.smooth = count(SMOOTHEST).ok_or(bad("a number from 1 to 16"))?,
             ("show", "raw") => {
                 self.show = value.split(',').map(String::from).collect();
                 if let Some(name) = self.show.iter().find(|n| !SHOWN.contains(&n.as_str())) {
@@ -183,7 +186,7 @@ pub fn picture(tree: &Tree, options: &Options) -> Result<Vec<u8>, String> {
     let (width, height, smooth) = (options.width, options.height, options.smooth);
     let pixels = options.on_threads(|| {
         let shapes = Shapes::of(tree, &globals);
-        let view = options.view(tree, &globals, &shapes)?;
+        let view = options.view(tree, &globals, &shapes)?.turned(&shapes, options.turned);
         let lights = Lights::of(tree, &globals, view.forward, options.ambient);
         let frame = Frame::new(&shapes, &view, width * smooth, height * smooth, 16 * smooth);
         let band = |band: usize| {
