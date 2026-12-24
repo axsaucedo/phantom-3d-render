@@ -150,6 +150,15 @@ def table():
                     yield f"{name} the node above, {asker} asks, the branch {how}", n("R", *rest), [[1, {"op": "add", "tree": node("mP", branch), "to": "R"}]]
 
 
+def skewed():
+    """Keys on a node that a move with keep left skewed, or mirrored, or neither."""
+    turned = {"turn": [10, 20, 30]}
+    for shape, scale in {"skewed": [1.3, 0.7, 1], "mirrored": [-1, 1, 1], "skewed and mirrored": [-1.3, 0.7, 1], "even": [1.2, 1.2, 1.2]}.items():
+        for name, sets in {"turn": [turned], "scale": [{"scale": [0.8, 1.1, 0.9]}], "pos": [{"pos": [1, 2, 3]}], "turn, then scale": [turned, {"scale": [1, 1, 1]}], "scale, then turn": [{"scale": [1, 1, 1]}, turned], "nothing": []}.items():
+            tree = node("R", node("A", node("X") | {"pos": [0.3, 0.2, 0.1], "turn": [20, 35, 50], "scale": [1, 1.2, 0.9]}) | {"scale": scale, "turn": [5, 15, 25]}, node("B"))
+            yield f"{shape}: {name}", tree, [[1, {"op": "move", "node": "X", "to": "B", "keep": True}], *([2 + i, {"op": "set", "node": "X"} | keys] for i, keys in enumerate(sets))]
+
+
 def grown():
     """Random trees of probes, some of which change the tree, and changes from outside."""
     rng = random.Random(20261225)
@@ -762,6 +771,7 @@ def checks():
     yield "a scene of three models, changed by hand", "own", real()
     yield "changes inside each callback", "program", like_godot(table())
     yield "random trees and changes", "program", like_godot(grown())
+    yield "keys on a skewed or mirrored node", "program", like_godot(skewed())
     yield "saved, opened, the same tree and picture", "own", saved()
     yield "a line that fails changes nothing", "own", refused()
     yield "the rules of COMMANDS.md, line by line", "own", rules()
