@@ -612,6 +612,17 @@ def rules():
     for what, change, name in (("set", "set w/m/node0 pos=1,0,0", "w/m/node0"), ("moved", "move w/m/node0/node1 w", "w/node1"), ("removed", "remove w/m/node0", "w/m/node0")):
         yield together(f"a part that was {what} cannot be saved", f"add w node\nadd w/m model file={box}", [
             (change, ok), (f"save {quoted(str(HERE / 'together/no.scene'))}", lambda got: name in got.get("error", "")), ("tree", lambda got: True)])
+    for size in ("1", "0.00001", "1000000"):
+        yield together(f"a skew is not lost at a size of {size}", f"add w node\nadd w/flat node scale=1,0.5,1\nadd w/flat/x node turn=0,0,30 scale={size}\nadd w/flat/y node turn=0,90,0 scale={size}\nadd other node pos=1000,0,0", [
+            ("move w/flat/y other keep", ok), (f"save {quoted(str(HERE / 'together/no.scene'))}", ok), ("move w/flat/x other keep", ok), (f"save {quoted(str(HERE / 'together/no.scene'))}", lambda got: "other/x" in got.get("error", "")),
+            ("set other/x turn=0,0,0", ok), (f"save {quoted(str(HERE / 'together/no.scene'))}", ok)])
+    (HERE / "together/asks.scene").write_text('add a node\nadd a/b node\nscript a probe on=ready do="script a/b probe on=frame do=\\"set a/b pos=1,1,1\\""\n')
+    yield together("a script in a model starts its paths there", "add w node", [
+        (f"add w/m model file={quoted(str(HERE / 'together/asks.scene'))}", lambda got: "error" not in json.dumps(got)), (f"save {quoted(str(HERE / 'together/no.scene'))}", lambda got: "w/m/a/b" in got.get("error", "")),
+        ("step 0", log(call("frame", "w/m/a"), call("frame", "w/m/a/b"), did("w/m/a/b", "set a/b pos=1,1,1"), time=0))])
+    man = quoted(str(MODELS / "CesiumMan/glTF/CesiumMan.gltf"))
+    yield together("a bone can go", f"add m model file={man}\nplay m 0", [
+        ("remove m/Z_UP/Armature/Skeleton_torso_joint_1", ok), ("step 0.1", {"ok": True, "time": 0.1}), (f"draw {quoted(str(HERE / 'together/man.png'))} size=32x32", ok), ("stop m", ok), ("remove m", ok), ("tree", paths())])
     yield together("a lamp inside a model can be saved", f"add w node\nadd w/m model file={box}", [
         ("add w/m/node0/lamp lamp power=5", ok), ("script w/m/node0 spin speed=0", ok), (f"save {quoted(str(HERE / 'together/lamp.scene'))}", ok)])
     with start(HERE / "together/lamp.scene") as e3d:
