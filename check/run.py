@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy==2.3.5", "pillow==12.0.0"]
+# dependencies = ["flip-evaluator==1.7", "numpy==2.3.5", "pillow==12.0.0"]
 # ///
 """Runs the checks: `uv run check/run.py [TOPIC...]`. A topic is a file in this folder, see tool.py. The blender_ files run inside Blender.
 

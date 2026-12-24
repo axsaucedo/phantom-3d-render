@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy==2.3.5", "pillow==12.0.0"]
+# dependencies = ["flip-evaluator==1.7", "numpy==2.3.5", "pillow==12.0.0"]
 # ///
 """Plants one fault at a time in a test build and shows that a check notices: a case that passed does not pass any more.
 
@@ -83,6 +83,10 @@ FAULTS = [
     ("tangent", "light", "the sign of a tangent is ignored"),
     ("emission", "light", "surfaces give off no light"),
     ("spot_way", "light", "a spot shines the other way"),
+    ("flip_filter", "compare", "FLIP does not look from a distance: its filter of the eye is left out"),
+    ("flip_degree", "compare", "FLIP counts 60 pixels a degree and not 67"),
+    ("flip_edges", "compare", "FLIP does not mind edges and points"),
+    ("flip_steps", "compare", "the colours of the difference are mixed in linear light"),
 ]
 
 
