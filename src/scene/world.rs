@@ -654,8 +654,12 @@ impl World {
         }
     }
 
-    /// A branch leaves: the last child first, and children before their parent. It is still in its place.
+    /// A branch leaves: the last child first, and children before their parent. It is still in its place, and the node above is locked, as in Godot.
     fn exit(&mut self, top: usize) {
+        let above = self.tree.nodes[top].parent.filter(|_| !crate::fault("free_above"));
+        if let Some(above) = above {
+            self.lives[above].locked += 1;
+        }
         self.leaving.push(top);
         let mut open = vec![Go::In(top)];
         while let Some(go) = open.pop() {
@@ -682,6 +686,9 @@ impl World {
             }
         }
         self.leaving.pop();
+        if let Some(above) = above {
+            self.lives[above].locked -= 1;
+        }
     }
 
     // ---- Scripts.
