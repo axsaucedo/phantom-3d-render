@@ -103,7 +103,7 @@ for case in cases:
     s = scene
     s.render.engine = "CYCLES"
     s.cycles.device = "CPU"
-    s.render.threads_mode, s.render.threads = "FIXED", 4
+    s.render.threads_mode, s.render.threads = "FIXED", 2
     s.cycles.samples = 1
     s.cycles.use_adaptive_sampling = s.cycles.use_denoising = False
     s.cycles.max_bounces = 0
