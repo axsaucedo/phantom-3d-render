@@ -2,7 +2,7 @@
 # Godot --headless --no-header --script tree.gd -- in.json
 #
 # In:  {"cases": [{"name", "frames", "tree": NODE, "ops": [[frame, OP], ...]}]}
-# NODE {"id", "pos", "quat" (x y z w), "scale"} or {"id", "matrix" (12 numbers, rows)}, and "children", "on": {"enter|ready|process|exit": [OP, ...]}
+# NODE {"id", "pos", "quat" (x y z w) or "turn" (degrees), "scale"} or {"id", "matrix" (12 numbers, rows)}, and "children", "on": {"enter|ready|process|exit": [OP, ...]}
 #      What is in "on" runs once, inside the first such callback of that node.
 # OP   {"op": "add", "to", "tree": NODE} or {"op": "add", "to", "node"} for one that is there already
 #      {"op": "remove" | "free" | "queue_free", "node"}, {"op": "move", "node", "to", "keep"}, {"op": "set", "node", and what NODE has}
@@ -67,6 +67,7 @@ func place(n: Node3D, d: Dictionary):
 		n.transform = Transform3D(Vector3(m[0], m[4], m[8]), Vector3(m[1], m[5], m[9]), Vector3(m[2], m[6], m[10]), Vector3(m[3], m[7], m[11]))
 	if d.has("pos"): n.position = Vector3(d.pos[0], d.pos[1], d.pos[2])
 	if d.has("quat"): n.quaternion = Quaternion(d.quat[0], d.quat[1], d.quat[2], d.quat[3])
+	if d.has("turn"): n.rotation_degrees = Vector3(d.turn[0], d.turn[1], d.turn[2])
 	if d.has("scale"): n.scale = Vector3(d.scale[0], d.scale[1], d.scale[2])
 
 func hit(what: String, n: Item):
