@@ -1,7 +1,8 @@
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["numpy==2.3.5", "pillow==12.0.0"]
 # ///
-"""Runs the checks: `uv run check/run.py [TOPIC...]`. A topic is a file in this folder, see tool.py.
+"""Runs the checks: `uv run check/run.py [TOPIC...]`. A topic is a file in this folder, see tool.py. The two blender_ files run inside Blender.
 
 Exits with 1 if anything fails. `--json FILE` also writes which cases passed, for faults.py.
 """
@@ -47,7 +48,7 @@ def main():
         i = args.index("--json")
         record = args[i + 1]
         del args[i : i + 2]
-    every = sorted(p.stem for p in HERE.glob("*.py") if p.stem not in ("run", "tool", "faults"))
+    every = sorted(p.stem for p in HERE.glob("*.py") if p.stem not in ("run", "tool", "faults", "blender_rays", "blender_scene"))
     if unknown := set(args) - set(every):
         sys.exit(f"no topic {', '.join(sorted(unknown))}; there are {', '.join(every)}")
 
