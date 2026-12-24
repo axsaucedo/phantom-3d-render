@@ -12,7 +12,7 @@ The camera and the axis change are derived. glTF (x, y, z) is Blender (x, -z, y)
 
 Limits: 256 by 144 rays. A ray is good when hit and node are the same, the distance is within 1e-5 of itself and the flat normals are within 1 degree. A view passes with at most 36 of 36,864 rays off. A model passes when both its views do, from the front and from behind, and something is hit. 28 models are named for a feature and the rest follow the alphabet.
 
-Run from the root of the repository: `ENGINE_ASSETS=... uv run .github/adrs/001-engine-3d/research/spikes/blender-reference/compare.py still`, then `scene`, `poses`, `faults` and `wide`.
+Run from the root of the repository: `ENGINE_ASSETS=... uv run .github/adrs/001-engine-3d/research/spikes/blender-reference/compare.py still`, then `scene`, `poses`, `faults` and `wide`. `proofs.py` beside it runs the same way and shows points 2 and 3 of the list of differences.
 
 ## Results
 
