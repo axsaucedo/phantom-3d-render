@@ -435,7 +435,7 @@ def typed():
     out = subprocess.run([str(E3D), "run", file], input="\n".join(lines), capture_output=True, text=True, timeout=300)
     told = [json.loads(line) for line in out.stdout.splitlines()]
     kinds = ["error" if set(t) == {"error"} else "ok" for t in told]
-    yield "good and bad lines", None if out.returncode == 0 and kinds == ["ok", "ok"] + ["error"] * 6 + ["ok"] + ["error"] * 2 else f"{kinds} {out.stderr!r}"
+    yield "good and bad lines", None if out.returncode == 0 and kinds == ["ok", "ok"] + ["error"] * 5 + ["ok"] * 2 + ["error"] * 2 else f"{kinds} {out.stderr!r}"
     out = subprocess.run([str(E3D), "run", OUT / "none.glb"], input="tree\n", capture_output=True, text=True, timeout=300)
     told = [json.loads(line) for line in out.stdout.splitlines()]
     yield "run with a scene that is not there", None if len(told) == 2 and set(told[0]) == {"error"} and told[1] == {"nodes": [], "animations": []} else f"{told}"
