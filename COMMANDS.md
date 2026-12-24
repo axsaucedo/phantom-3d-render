@@ -31,7 +31,7 @@ For `draw`, `raw`, `at`, `film` and `view`:
 | `--size WxH` | 640x400 | Pixels. The size decides the shape of the picture, not the camera's own `aspectRatio` |
 | `--camera PATH` | the first camera in the tree, else a view that fits the whole scene | A camera node, perspective or orthographic. `yfov` or `ymag` sets the height of the picture and the size its width; `xmag` does not count. Nothing is drawn nearer than its `znear` or beyond its `zfar` |
 | `--eye X,Y,Z --look X,Y,Z --fov D` | fov 45 | A camera of your own in place of `--camera`. fov is the whole vertical angle. If it looks straight up or down, the top of the picture is towards -Z. It draws from 1 mm to any distance |
-| `--play NAME --time S` | nothing plays | The pose of an animation, by name or number, S seconds after its start. Before the first key and after the last the pose holds |
+| `--play NAME --time S` | nothing plays | The pose of an animation at S seconds on the clock of its keys. Before the first key and after the last the pose holds. NAME is a name, the first that fits, or else a number from 0. `--play` alone means time 0 in `draw`, `raw` and `at`, and `--time` alone is an error. Cameras and lamps that the animation moves are moved too |
 | `--ambient N` | 0 if the scene has a light, else 0.3 | Light from all sides: adds N x base colour x occlusion |
 | `--exposure N` | 1 | Multiplies the light before it is clipped |
 | `--background R,G,B` | the ground in `LOOK.md`, dark purple that gets lighter downwards | One linear colour where nothing is |
@@ -45,7 +45,15 @@ The view that fits the scene has a fov of 45. It looks at the middle of the box 
 
 A scene with no light in it gets a sun of 3 lux that shines the way the camera looks.
 
-The colour in a picture, the ground included, is `light x exposure`, clipped to 0..1, through the sRGB curve of IEC 61966-2-1, rounded to 8 bits. There is no other tone curve.
+## Light
+
+The surface is that of appendix B of the glTF specification. `diffuse` is (1 - metal) x (1 - F) x base / pi and `specular` the rest, each times the light that arrives and the cosine. For this the roughness counts as at least 0.045. Ambient light takes the base colour of metal too, and it is the only light that occlusion dims, by 1 + strength x (red - 1). An unlit surface sends out its base colour and nothing else, whatever the lamps, the ambient light or its emission. What a see-through surface sends out, highlights and emission included, is multiplied by its alpha and laid over what is behind it. There are no shadows.
+
+Lamps follow `KHR_lights_punctual` with its recommended range and spot curves. A lamp shines along its -Z as the whole transform above it turns or mirrors that. Scale changes neither its power nor its range.
+
+Textures are decoded to linear before they are filtered. `magFilter` is always the one that counts, linear if there is none, since no smaller pictures of a texture are made. A normal map's directions do not turn with `KHR_texture_transform`. Where a mesh has no tangents they come from the uv of each triangle, straightened against the smooth direction. On the back of a double-sided surface the stored direction is turned round before the light uses it.
+
+With `--smooth` the points are averaged first, then exposure, clipping and the curve follow. The colour in a picture, the ground included, is `light x exposure`, clipped to 0..1, through the sRGB curve of IEC 61966-2-1, rounded to 8 bits. There is no other tone curve.
 
 ## check
 
@@ -94,7 +102,9 @@ All but `light` describe the nearest surface that is not cut out: a point below 
  "animations":[{"path":"world/duck","name":"walk","number":0,"seconds":1.5}]}
 ```
 
-It is one line. Parents come before their children, children in their order. Matrices are column by column, as in glTF. `kinds` has any of `mesh`, `camera`, `sun`, `lamp`, `spot`, `model`. An animation's `path` is the `model` node it came with.
+It is one line. Parents come before their children, children in their order. Matrices are column by column, as in glTF. `kinds` has any of `mesh`, `camera`, `sun`, `lamp`, `spot`, `model`. An animation's `path` is the `model` node it came with, `seconds` its latest key, and `name` null if it has none. `tree` shows the transforms at rest, or in `run` as they are now.
+
+A mesh with bones is where its bones are: the transform of its own node does not count, but `node` still names that node. All sets of joints and weights count, not only the first.
 
 Names from a file: `/` becomes `_`, an empty or missing name becomes `node3` with the node's number, and a later sibling with a name that is taken gets the first of `_2`, `_3` and so on that is free.
 
