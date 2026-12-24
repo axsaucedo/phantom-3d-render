@@ -34,6 +34,9 @@ pub fn check(path: &Path) -> Opened {
 pub const UNIT_VECTOR: f64 = 0.00674;
 pub const UNIT_TURN: f64 = 0.00769;
 
+/// Allows more formats of vertices.
+pub const QUANTIZED: &str = "KHR_mesh_quantization";
+
 pub struct Check<'a> {
     pub file: &'a File,
     pub json: &'a Value,
@@ -116,6 +119,10 @@ impl<'a> Check<'a> {
 
     fn extensions(&mut self) {
         let required = list(self.json, "extensionsRequired");
+        // Without it, the formats of a quantized file are wrong, so it cannot be left to the reader.
+        if let Some(i) = used(self.json).iter().position(|name| name == QUANTIZED).filter(|_| !required.iter().any(|name| name == QUANTIZED)) {
+            self.error("NON_REQUIRED_EXTENSION", format!("/extensionsUsed/{i}"), format!("{QUANTIZED} has to be required too."));
+        }
         if !required.is_empty() && self.json.get("extensionsUsed").is_none() {
             self.error("UNSATISFIED_DEPENDENCY", "/extensionsRequired", "What is required has to be in extensionsUsed too.");
         }
@@ -288,6 +295,7 @@ impl<'a> Check<'a> {
     }
 
     fn images(&mut self) {
+        let mut kinds = vec![None; list(self.json, "images").len()];
         for (i, image) in list(self.json, "images").iter().enumerate().filter(|(_, image)| image.is_object()) {
             let at = format!("/images/{i}");
             let (view, uri) = (whole(&image["bufferView"]).is_some(), image["uri"].is_string());
@@ -299,10 +307,12 @@ impl<'a> Check<'a> {
             }
             self.use_view(image, "an image", &format!("{at}/bufferView"));
             self.no_stride(image, "IMAGE_BUFFER_VIEW_WITH_BYTESTRIDE", &format!("{at}/bufferView"));
+            kinds[i] = image["mimeType"].as_str();
             let Some(bytes) = self.file.image(i).filter(|_| !crate::fault("image")) else { continue };
             match super::picture::kind(bytes) {
                 Err((code, why)) => self.error(code, &at, why),
                 Ok(Some(kind)) => {
+                    kinds[i] = Some(kind);
                     if kind == "image/webp" && !used(self.json).iter().any(|name| name == "EXT_texture_webp") {
                         self.error("IMAGE_NON_ENABLED_MIME_TYPE", &at, "WebP needs the extension EXT_texture_webp.");
                     }
@@ -312,6 +322,12 @@ impl<'a> Check<'a> {
                     }
                 }
                 Ok(None) => {}
+            }
+        }
+        for (i, texture) in list(self.json, "textures").iter().enumerate() {
+            let kind = self.get("images", &texture["source"]).and_then(|(n, _)| kinds[n]);
+            if let Some(kind) = kind.filter(|kind| !["image/png", "image/jpeg"].contains(kind)) {
+                self.error("TEXTURE_INVALID_IMAGE_MIME_TYPE", format!("/textures/{i}/source"), format!("A texture is image/png or image/jpeg, not {kind}."));
             }
         }
     }

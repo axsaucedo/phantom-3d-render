@@ -1,6 +1,6 @@
 //! What is wrong with meshes: names and formats of attributes, morph targets, indices, texture coordinates, and the numbers in them.
 
-use super::check::{Check, UNIT_VECTOR, below, holds, objects, stride};
+use super::check::{Check, QUANTIZED, UNIT_VECTOR, below, holds, objects, stride};
 use super::open::{EXTENSIONS, Issue, list, shape, size, whole};
 use super::schema::{int, used};
 use serde_json::{Map, Value};
@@ -168,7 +168,7 @@ impl Check<'_> {
             self.error("MESH_PRIMITIVE_POSITION_ACCESSOR_WITHOUT_BOUNDS", at, "Positions need min and max.");
         }
         // KHR_mesh_quantization allows more formats. It is not in version 1, so nothing is said about them.
-        let more = used(self.json).iter().any(|used| used == "KHR_mesh_quantization");
+        let more = used(self.json).iter().any(|used| used == QUANTIZED);
         if more {
         } else if let Some(allowed) = formats(name, target) {
             self.wrong_format(accessor, allowed, "MESH_PRIMITIVE_ATTRIBUTES_ACCESSOR_INVALID_FORMAT", at);
