@@ -1,7 +1,7 @@
 //! `tree` and `at` as a person reads them in a terminal. The facts are those of the JSON.
 
-use super::look::{BRIGHT, DIM, Look, State, clean, width};
 use super::compare::Compared;
+use super::look::{BRIGHT, DIM, Look, State, clean, width};
 use crate::scene::commands::{At, kinds};
 use crate::scene::tree::Tree;
 

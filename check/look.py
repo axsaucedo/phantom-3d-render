@@ -23,6 +23,7 @@ TRUCK = ASSETS / "samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf"
 SCREENS = {
     "check": ["check", *FILES], "help": ["--help"], "tree": ["tree", TRUCK], "at": ["at", TRUCK, "320", "200"], "at nothing": ["at", TRUCK, "0", "0"],
     "draw": ["draw", TRUCK, "-o", TMP / "look.png", "--size", "32x20"], "raw": ["raw", TRUCK, "-o", TMP / "look", "--show", "depth", "--size", "32x20"],
+    "compare": ["compare", TMP / "look.png", TMP / "look.png"],
     "an error": ["check"], "a refusal": ["tree", FILES[1]],
 }
 
