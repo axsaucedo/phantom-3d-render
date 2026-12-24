@@ -74,7 +74,17 @@ def ask_views(file, lines):
     return [arrays(d) for d in folders]
 
 
-def judge(ours, theirs, camera, number, width=SIZE[0], height=SIZE[1]):
+def cut_out(file, theirs):
+    """Where Blender's ray hits what is cut out. Its rays know nothing of alpha, so it says nothing about what is seen there."""
+    out = np.zeros(theirs["hit"].shape, bool)
+    for i, material in enumerate(json.loads(file.read_text()).get("materials", []) if file.suffix == ".gltf" else []):
+        here = theirs.get("material", np.full(out.shape, -1)) == i
+        if material.get("alphaMode") == "MASK" and here.any():
+            out[here] = colour_of(file, material, theirs["uv"][here])[..., 3] < material.get("alphaCutoff", 0.5)
+    return out
+
+
+def judge(ours, theirs, camera, number, cut, width=SIZE[0], height=SIZE[1]):
     """Pixels hit, and None if as many as the limits ask are good: same hit, node and distance, and the flat direction turned to the eye."""
     if "error" in theirs:
         return 0, f"the reference fails: {theirs['error']}"
@@ -93,7 +103,7 @@ def judge(ours, theirs, camera, number, width=SIZE[0], height=SIZE[1]):
     turned = both & ~(np.einsum("ij,ij->i", face, normal) >= np.cos(np.radians(RAYS["face_degrees"])))
     numbers = np.array(number)[node]
     other = (hit != hits) | (both & (numbers != theirs["node"]))
-    good = 1 - (other | far | turned).mean()
+    good = 1 - (other | far | turned)[~cut].mean()
     if good >= RAYS["share"]:
         return both.sum(), None
     return both.sum(), f"{good:.4%} of the pixels agree: {(hit != hits).sum()} differ in hit, {(both & (numbers != theirs['node'])).sum()} in node, {far.sum()} in distance, {turned.sum()} in direction"
@@ -112,7 +122,8 @@ def model(name, cameras, theirs):
             if ours["nodes"] != [p for _, p in paths(file)]:
                 why.append("the paths in nodes.json are not those of COMMANDS.md")
                 continue
-            count, bad = judge(ours, theirs[k], c, numbers_of(file))
+            cut = cut_out(file, theirs[k]) if "hit" in theirs[k] else None
+            count, bad = judge(ours, theirs[k], c, numbers_of(file), cut)
             hits += count
             why += [f"view {k}: {bad}"] if bad else []
         # A single-sided model may show nothing from behind, but not from everywhere.
@@ -144,7 +155,7 @@ def against_programs():
         i, _, what = key.partition(".")
         keys.setdefault(int(i), []).append(what)
     for name, group in groups:
-        work.append((name, group, [{k: answers[f"{at + i}.{k}"] for k in keys[at + i] if k in ("hit", "distance", "normal", "node", "error")} for i in range(len(group))]))
+        work.append((name, group, [{k: answers[f"{at + i}.{k}"] for k in keys[at + i] if k in ("hit", "distance", "normal", "node", "material", "uv", "error")} for i in range(len(group))]))
         at += len(group)
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(lambda w: model(*w), work))
@@ -333,7 +344,7 @@ def against_itself():
     spots = [(x, y) for x in (3, 90, 128, 131, 170) for y in (0, 71, 72, 90, 143)]
     agree, threads = [], []
     for file in models:
-        shown = ["depth", "position", "face", "node", "normal"]
+        shown = ["depth", "position", "face", "node", "normal", "base", "light"]
         full = f"{size(*SIZE)} eye=3,2,4 look=0,0.5,0" if file.stem != "Duck" else size(*SIZE)
         folder = OUT / f"own-{file.stem}"
         lines = [f'raw "{folder}-{n}" show={",".join(shown)} {full} threads={n}' for n in LIMITS["threads"]]
