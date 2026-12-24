@@ -144,6 +144,8 @@ OWN = {
     "INVALID_INDEX": {"scenes": [{"nodes": [-1]}], "nodes": [{}]},
     "INVALID_GL_VALUE": {"accessors": [{"componentType": 5123, "type": "SCALAR", "count": 1, "min": [-1]}]},
     "ACCESSOR_USAGE_OVERRIDE": TWICE,
+    "NON_REQUIRED_EXTENSION": {"extensionsUsed": ["KHR_lights_punctual", "KHR_mesh_quantization"]},
+    "TEXTURE_INVALID_IMAGE_MIME_TYPE": {"textures": [{"source": 0}, {"source": 1}], "images": [{"uri": "data:image/webp;base64," + base64.b64encode(WEBP).decode()}, {"bufferView": 0, "mimeType": "image/gif"}], "bufferViews": [{"buffer": 0, "byteLength": 4}], "buffers": [{"byteLength": 4}]},
     "IMAGE_NON_ENABLED_MIME_TYPE": {"images": [{"uri": "data:image/webp;base64," + base64.b64encode(WEBP).decode()}]},
 }
 
