@@ -1,7 +1,10 @@
 """LOOK.md, in a real terminal and out of one."""
 import json, re
 
-from tool import ASSETS, run, terminal
+import numpy as np
+from PIL import Image
+
+from tool import ASSETS, TMP, Made, run, terminal
 
 NEON = {(184, 44, 255), (55, 13, 77)}
 STATES = {"done": (41, 201, 121), "working": (79, 163, 255), "blocked": (251, 183, 41), "error": (255, 92, 92), "idle": (138, 138, 138)}
@@ -16,7 +19,12 @@ FILES = [
     ASSETS / "validator/test/base/data/glb/two_empty_json_chunks.glb",
     ASSETS / "validator/test/base/data/buffer/not_found.gltf",
 ]
-SCREENS = {"check": ["check", *FILES], "help": ["--help"], "an error": ["check"], "a refusal": ["tree", FILES[1]]}
+TRUCK = ASSETS / "samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf"
+SCREENS = {
+    "check": ["check", *FILES], "help": ["--help"], "tree": ["tree", TRUCK], "at": ["at", TRUCK, "320", "200"], "at nothing": ["at", TRUCK, "0", "0"],
+    "draw": ["draw", TRUCK, "-o", TMP / "look.png", "--size", "32x20"], "raw": ["raw", TRUCK, "-o", TMP / "look", "--show", "depth", "--size", "32x20"],
+    "an error": ["check"], "a refusal": ["tree", FILES[1]],
+}
 
 
 def mixed(colour):
@@ -80,7 +88,7 @@ def checks():
             text, _ = terminal(*args, env={"PH_PANE": "1"} if in_ph else {})
             colours = {tuple(map(int, m.groups())) for m in COLOUR.finditer(text) if m[1]}
             why = drawn(text, in_ph)
-            if screen in ("check", "help"):  # an error line has its red mark and no title
+            if not screen.startswith("a") or screen.startswith("at"):  # an error line has its red mark and no title
                 if in_ph and not NEON <= colours:
                     why = why or "no neon inside ph"
                 if not in_ph and not any(mixed(c) for c in colours):
@@ -103,3 +111,26 @@ def checks():
         cases.append((answer["file"].rsplit("/", 1)[1], f"not on the screen: {missing[0]}" if missing else None))
     cases.append(("exit code", None if code == 1 else f"{code}, not 1"))
     yield "the report has the facts of the JSON", "own", cases
+
+    cases = []
+    for screen in ("tree", "at"):
+        got = json.loads(run(*SCREENS[screen]).stdout)
+        seen = " ".join(COLOUR.sub("", terminal(*SCREENS[screen], size=(40, 100))[0]).split())
+        names = [n["path"].split("/")[-1] for n in got["nodes"]] if screen == "tree" else [got["node"], f"{got['distance']:.3f}"]
+        missing = [n for n in names if n not in seen]
+        cases.append((screen, f"not on the screen: {missing[0]}" if missing else None))
+    yield "tree and at show the nodes of the JSON", "own", cases
+
+    cases = []
+    empty = Made([{"name": "nothing"}]).save("empty")
+    for width, height, more in ((7, 5, []), (64, 40, ["--smooth", "1"]), (3, 1, ["--smooth", "3"])):
+        picture = TMP / "ground.png"
+        run("draw", empty, "-o", picture, "--size", f"{width}x{height}", *more)
+        seen = np.asarray(Image.open(picture).convert("RGB")).astype(int)
+        linear = lambda c: np.where(np.array(c) / 255 <= 0.04045, np.array(c) / 255 / 12.92, ((np.array(c) / 255 + 0.055) / 1.055) ** 2.4)
+        part = ((np.arange(height) + 0.5) / height)[:, None]
+        want = linear([14, 10, 28]) * (1 - part) + linear([38, 24, 72]) * part
+        want = np.where(want <= 0.0031308, want * 12.92, 1.055 * want ** (1 / 2.4) - 0.055) * 255
+        good = seen.shape == (height, width, 3) and np.abs(seen - want[:, None]).max() <= 0.51
+        cases.append((f"{width}x{height}", None if good else f"{seen.shape}, the first row is {seen[0, 0]}, not {want[0].round()}"))
+    yield "the ground of a picture", "own", cases
