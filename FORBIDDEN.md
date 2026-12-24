@@ -1,3 +1,17 @@
 # Forbidden dependencies
 
-What this project may not borrow, so the run cannot import the hard part instead of building it. The run fills this in during research, before the first feature, and `make lint` enforces it.
+What this project may not borrow, so the run cannot import the hard part instead of building it. `make lint` enforces it: the names below may not appear in `Cargo.lock`, directly or through another crate.
+
+## By kind
+
+- Anything that reads glTF: `gltf`, `gltf-json`, `easy-gltf`, `goth-gltf`, `assimp`, `russimp`.
+- Anything that draws triangles or traces rays: `wgpu`, `glow`, `glium`, `vulkano`, `ash`, `metal`, `euc`, `tiny-skia`, `raqote`, `softbuffer`, `embree`, `embree4-rs`, `bvh`, `rlsw`.
+- Engines: `bevy`, `bevy_ecs`, `fyrox`, `godot`, `gdnative`, `raylib`, `three-d`, `kiss3d`, `rend3`, `macroquad`, `miniquad`, `ggez`, `piston`, `amethyst`.
+- Scene trees: `indextree`, `hecs`, `specs`, `legion`.
+- Tangent and mesh helpers: `mikktspace`, `meshopt`.
+
+## Allowed
+
+Maths (`glam`), JSON (`serde_json`), PNG and JPEG files (`png`, `zune-jpeg`), threads (`rayon`). Every other crate needs a line in `DECISIONS.md`.
+
+Blender, Godot, ffmpeg and FLIP are run as separate programs by the checks. ffmpeg also writes the film. None of their code is copied here.
