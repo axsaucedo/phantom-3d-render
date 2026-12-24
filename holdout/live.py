@@ -1,6 +1,6 @@
 """Intents 2, 8 and 9 while the scene is live: long sessions in run, typed as a person would, with mistakes in between that must change
 nothing. What each line has to answer comes from the small model in world.py, and each picture from scenes.truth on the model's transforms."""
-import random
+import copy, random
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -88,6 +88,8 @@ class Typed:
         """Saves, and later opens the file from the shell: the same tree, and the same picture as the session itself draws."""
         k = t.k; rows = t.w.rows(); mine = t.s.dir / f"saved{next(t.s.n)}.png"; ask = "eye=5,4,9 look=0,0.5,0 size=60x40"
         t.type(f'save "{file}"'); lab.test(t.intent, "own", f"{t.s.base}: tree of {file.name}", lambda: tree_is(rows)(k.json.loads(k.cli("tree", file).stdout)))
+        later = copy.deepcopy(t.w); later.ask("step 0.25"); after = later.rows()  # its scripts are in the file too
+        lab.test(t.intent, "own", f"{t.s.base}: {file.name} goes on as the scene would", lambda: tree_is(after)(k.json.loads(k.cli("run", file, input="step 0.25\ntree\n").stdout.splitlines()[-1])))
         if look:
             t.s.ask(f"draw {mine} {ask}", t.intent, "own", f"draw beside {file.name}", lab.fine)
             lab.test(t.intent, "own", f"{t.s.base}: picture of {file.name}", lambda: same_picture(k, mine, file, *("--" + o for o in ask.split())))
@@ -133,6 +135,7 @@ add walls model file=../../parts/box.glb scale=1.5
 
 add door node pos=0.2,0.8,0.8
 add door/leaf model file="../../parts/left door.gltf" turn=0,-30,0
+script door probe
 ''')
     (d / "town" / "town.scene").write_text('''# A town of two houses and a robot
 add town node
@@ -154,7 +157,7 @@ def intent2():
     t = Typed("robot by hand", 2, d / "parts" / "robot.glb"); arm = "robot/base/arm"
     t.see()
     t.type(f"set {arm} turn=0,0,-20"); t.see(); t.type(f"set {arm}/hand pos=0,1.9,0.3 scale=1.4"); t.tree(); t.see()
-    t.type("set robot/base/leg pos=1,1,1", f"set {arm} turn=1,2", f"set {arm} trun=0,0,0", ok=False); t.tree()
+    t.type("set robot/base/leg pos=1,1,1", f"set {arm} turn=1,2", f"set {arm} pos=5,5,5 turn=left", f"set {arm} trun=0,0,0", ok=False); t.tree()
     t.type("set robot turn=0,60,0 pos=0.5,0,-1", "set robot/base scale=1,1.3,0.8"); t.tree(); t.see()
     t.type(f"set {arm} scale=-1,1,1"); t.tree(); t.see()
     # Things turn inside things that turn, and one is handed from the one to the other.
@@ -181,7 +184,7 @@ def intent8():
     t.type("move town/first/door/leaf town/square/robot/base/arm/hand", "remove town/second/walls"); t.tree(); t.see()
     t.type("move town/square/robot town/third"); t.tree(); t.see(); t.type("remove town/third", "step 0.25"); t.tree(); t.see(cam="eye")
     t.type("add town/third node pos=0,2,0", "add other node", 'add "other/two words" model file="parts/left door.gltf"', 'set "other/two words" pos=1,1,1'); t.tree(); t.see()
-    t.type("move town/first town/third", "remove other", "remove other/box"); t.tree(); t.see(); t.type("set eye look=0,1,0 pos=-3,2,7", "set eye fov=70"); t.tree(); t.see(cam="eye")
+    t.type("move town/first town/third", "remove other", "remove other/box"); t.tree(); t.see(); t.type("set eye look=0,1,0 pos=-3,2,7", "set eye fov=70"); t.tree(); t.see(cam="eye"); t.type("set town/third turn=0,40,0 scale=1.5", "add town/third/watch camera pos=3,1,6 look=0.5,0,0 fov=60"); t.tree(); t.see(cam="town/third/watch")
     # Built from nothing, saved somewhere else, opened again.
     t = Typed("from nothing", 8, folder=d); t.tree(); t.type("add world node", "add world/box model file=parts/box.glb pos=-1,0,0.5 turn=10,200,-35", 'add world/door model file="parts/left door.gltf" pos=1.5,0.5,0 scale=1,1.5,0.7', "add world/house model file=town/house/house.scene pos=0,0,-2",
            "add world/sun sun turn=-50,30,0 power=3 color=1,0.9,0.8", "add world/bulb lamp pos=0,3,2 power=20 range=9", "add world/torch spot pos=0,4,0 turn=-90,0,0 power=40 inner=10 outer=30", "add cam camera pos=2,2,8 look=0,0.7,0 fov=33.5", "add world/door/hat node pos=0,2,0", "add world/door/hat/box model file=parts/box.glb scale=0.4",
@@ -232,6 +235,11 @@ def intent8():
             return None if p.returncode == 1 and not p.stdout and len(p.stderr.strip().splitlines()) == 1 else f"exit {p.returncode}, {p.stdout[:80]!r} {p.stderr[:200]!r}"
         k.record(8, "own", f"a scene file with {name}", k.attempt(refused))
         k.record(8, "own", f"run refuses a scene file with {name}", k.attempt(lambda: None if list(k.json.loads(k.cli("run", d / "bad.scene", input="").stdout.splitlines()[0])) == ["error"] else "no error"))
+
+
+def about_y(degrees):
+    a = np.radians(degrees)
+    return np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
 
 
 def _turn(x, y, z):
