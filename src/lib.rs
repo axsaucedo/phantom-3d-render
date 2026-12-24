@@ -14,6 +14,7 @@ pub mod scene {
     pub mod animate;
     pub mod commands;
     pub mod tree;
+    pub mod world;
 }
 
 pub mod draw {
