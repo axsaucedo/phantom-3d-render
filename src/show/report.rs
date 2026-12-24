@@ -1,6 +1,7 @@
 //! `tree` and `at` as a person reads them in a terminal. The facts are those of the JSON.
 
 use super::look::{BRIGHT, DIM, Look, State, clean, width};
+use super::compare::Compared;
 use crate::scene::commands::{At, kinds};
 use crate::scene::tree::Tree;
 
@@ -59,6 +60,24 @@ pub fn at(look: Look, at: &At) -> Vec<String> {
     row("normal", three(seen.normal));
     if let Some(name) = &seen.material {
         row("material", format!("  {}", clean(name)));
+    }
+    out
+}
+
+/// Two pictures: the verdict, then the mean and the largest value, each with a bar from 0 to 1.
+pub fn compare(look: Look, found: &Compared, names: [&str; 2], to: Option<&str>) -> Vec<String> {
+    let mut out = vec![look.title("e3d compare", &format!("{}x{}", found.width, found.height)), String::new()];
+    let [a, b] = names.map(|n| look.paint(BRIGHT, &clean(n)));
+    let (state, verdict) = if found.same { (State::Done, "the same") } else { (State::Blocked, "different") };
+    out.push(format!("  {} {}", look.mark(state), look.paint(BRIGHT, verdict)));
+    out.push(format!("  {} {a}", look.paint(DIM, "first  ")));
+    out.push(format!("  {} {b}", look.paint(DIM, "second ")));
+    out.push(String::new());
+    for (name, value) in [("mean", found.flip), ("largest", found.max)] {
+        out.push(format!("  {} {} {}", look.paint(DIM, &format!("{name:<7}")), look.paint(BRIGHT, &format!("{value:.4}")), look.bar(value as f32, width().saturating_sub(20))));
+    }
+    if let Some(to) = to {
+        out.push(format!("\n  {} {}", look.mark(State::Done), look.paint(look.glow(0), &clean(to))));
     }
     out
 }

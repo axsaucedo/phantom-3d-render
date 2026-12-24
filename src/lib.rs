@@ -26,6 +26,7 @@ pub mod draw {
 }
 
 pub mod show {
+    pub mod compare;
     pub mod files;
     pub mod look;
     pub mod report;

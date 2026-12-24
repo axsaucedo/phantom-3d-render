@@ -3,6 +3,7 @@
 use e3d::load::{check::check, open};
 use e3d::scene::commands::{self, Options};
 use e3d::scene::tree::Tree;
+use e3d::show::compare;
 use e3d::show::look::{BRIGHT, DIM, Look, State, clean, fail};
 use e3d::show::report::{self, count};
 use serde_json::Value;
@@ -38,6 +39,7 @@ fn main() -> ExitCode {
         }
         "check" => check_files(look, &args[1..]),
         "draw" | "raw" | "at" | "tree" | "run" => scene(look, command, &args[1..]),
+        "compare" => compare(look, &args[1..]),
         name if COMMANDS.iter().any(|c| c.0 == name) => Err(format!("{name} is not built yet")),
         name => Err(format!("there is no command {name}; e3d help lists them")),
     };
@@ -124,6 +126,25 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         }
     };
     say(&rows.join("\n"));
+    Ok(true)
+}
+
+fn compare(look: Look, args: &[String]) -> Result<bool, String> {
+    let (mut names, mut to, mut args) = (vec![], None, args.iter());
+    while let Some(arg) = args.next() {
+        match arg.strip_prefix("--").or(arg.strip_prefix('-')) {
+            None => names.push(arg.as_str()),
+            Some("o") => to = Some(args.next().ok_or("-o needs a value")?.as_str()),
+            Some(option) => to = Some(option.strip_prefix("o=").ok_or(format!("compare has no option {arg}"))?),
+        }
+    }
+    let [a, b] = names[..] else { return Err("compare takes A.png B.png [-o DIFF.png]".into()) };
+    let found = compare::compare(a, b, to.map(Path::new))?;
+    if look == Look::Plain {
+        say(&found.json());
+    } else {
+        say(&report::compare(look, &found, [a, b], to).join("\n"));
+    }
     Ok(true)
 }
 
