@@ -408,10 +408,10 @@ def intent10():
         step("+ comes closer", lambda: nearer("++") or (None if sizes[-1] > sizes[0] * 1.05 else f"{sizes} dots of colour"))
         step("- goes further", lambda: nearer("----") or (None if sizes[-1] < sizes[0] * 0.95 else f"{sizes} dots of colour"))
         step("q ends it and leaves the terminal as it was", lambda: p.end("q"))
-    own = ((3, 2, 6), (0.5, 0.8, 0))
-    with pane(totem, "--eye", "3,2,6", "--look", "0.5,0.8,0", cols=64, rows=20) as p:
+    own = ((0, 1.5, 7), (2.2, 1, 0))  # it looks past the scene, so turning about what it looks at would show
+    with pane(totem, "--eye", "0,1.5,7", "--look", "2.2,1,0", cols=64, rows=20) as p:
         mine = Guess(totem, turns[:9], own); step("a camera of my own", lambda: at(p, mine, (0, 0)))
-        step("a camera of my own turns about the middle of the scene", lambda: (p.press("\x1b[C"), at(p, mine, (-signs.get("side", 10), 0)))[1]); step("ctrl-c leaves the terminal as it was", lambda: p.end("\x03"))
+        step("a camera of my own turns about the middle of the scene", lambda: (p.press("\x1b[C" * 3), at(p, mine, (-3 * signs.get("side", 10), 0)))[1]); step("ctrl-c leaves the terminal as it was", lambda: p.end("\x03"))
     # Time: a film of a sliding card, and a scene with a script.
     for name, args in (("--play", (d / "slide.glb", "--play", "slide")), ("a scene that spins", (d / "spin.scene",))):
         with pane(*args, cols=48, rows=16) as p:
