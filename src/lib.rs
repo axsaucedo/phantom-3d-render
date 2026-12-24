@@ -5,6 +5,10 @@ pub mod load {
     pub mod open;
 }
 
+pub mod show {
+    pub mod look;
+}
+
 /// True when `make faults` planted this fault. A normal build has none and always says false.
 pub fn fault(name: &str) -> bool {
     cfg!(feature = "faults") && std::env::var("E3D_FAULT").is_ok_and(|f| f == name)
