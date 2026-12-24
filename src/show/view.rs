@@ -194,6 +194,13 @@ impl Drop for Pane {
         let picture = if self.pictures { format!("\x1b_Ga=d,d=I,i={},q=2\x1b\\", self.number) } else { String::new() };
         let _ = write(&format!("{picture}\x1b[0m\x1b[?25h\x1b[?1049l"));
         stty(&[&self.before]);
+        // macOS marks a terminal that takes whole lines again until somebody reads from it. The thread that listens does so, and is given the time.
+        for _ in 0..20 {
+            if stty(&["-g"]).is_none_or(|now| now == self.before) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
         if !crate::fault("view_files") {
             let _ = std::fs::remove_dir_all(&self.folder);
         }
