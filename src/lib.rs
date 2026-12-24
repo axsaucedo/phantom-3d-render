@@ -3,6 +3,7 @@
 pub mod load {
     pub mod check;
     mod check_mesh;
+    mod check_node;
     pub mod open;
     mod picture;
     mod schema;

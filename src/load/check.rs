@@ -21,6 +21,9 @@ pub fn check(path: &Path) -> Opened {
         check.accessors();
         check.images();
         check.meshes();
+        check.nodes();
+        check.skins();
+        check.animations();
         check.cameras();
         check.lights();
     }
