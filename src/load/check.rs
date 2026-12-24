@@ -1,11 +1,13 @@
 //! What is wrong with a file, by the names and places of the Khronos validator.
 
 use super::open::{File, Issue, Opened, list, open};
+use super::schema::walk;
 use std::path::Path;
 
 pub fn check(path: &Path) -> Opened {
     let mut out = open(path);
     if let Some(file) = &out.file {
+        walk(&file.json, &mut out.errors);
         numbers(file, &mut out.errors);
     }
     out

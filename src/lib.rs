@@ -3,6 +3,7 @@
 pub mod load {
     pub mod check;
     pub mod open;
+    mod schema;
 }
 
 pub mod show {
