@@ -334,7 +334,8 @@ pub fn tree_json(tree: &Tree) -> String {
         let kinds = Value::from(kinds(tree, i));
         nodes.push(format!(r#"{{"path":{path},"kinds":{kinds},"local":{},"global":{}}}"#, matrix(tree.nodes[i].place.matrix()), matrix(globals[i])));
         for (k, a) in tree.nodes[i].animations.iter().flat_map(|a| a.iter()).enumerate() {
-            animations.push(format!(r#"{{"path":{path},"name":{},"number":{k},"seconds":{}}}"#, Value::from(a.name.clone()), number(a.seconds)));
+            // All digits of the last key, since `--time` is read in 64 bits and must not fall short of it.
+            animations.push(format!(r#"{{"path":{path},"name":{},"number":{k},"seconds":{}}}"#, Value::from(a.name.clone()), a.seconds as f64));
         }
     }
     format!(r#"{{"nodes":[{}],"animations":[{}]}}"#, nodes.join(","), animations.join(","))
