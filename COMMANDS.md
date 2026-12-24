@@ -18,6 +18,8 @@ SCENE is a glTF file (`.gltf`, `.glb`) or a scene file (any other name). A glTF 
 
 Answers are JSON when the output is not a terminal, or with `--json`. In a terminal they are drawn as [LOOK.md](LOOK.md) says. The examples here are the JSON.
 
+Options may stand before or after the names, as `--size 64x48` or `--size=64x48`. Numbers in answers are written so that reading them gives the same 32 bit number back.
+
 A command that fails prints one line on stderr and exits with 1. Units are metres, seconds and degrees. Y is up. All directions, positions and transforms in answers are in world space unless they are called local.
 
 ## Options
@@ -27,8 +29,8 @@ For `draw`, `raw`, `at`, `film` and `view`:
 | Option | Default | Meaning |
 |---|---|---|
 | `--size WxH` | 640x400 | Pixels. The size decides the shape of the picture, not the camera's own `aspectRatio` |
-| `--camera PATH` | the first camera in the tree, else a view that fits the whole scene | A camera node, perspective or orthographic |
-| `--eye X,Y,Z --look X,Y,Z --fov D` | fov 45 | A camera of your own in place of `--camera`. fov is the whole vertical angle. If it looks straight up or down, the top of the picture is towards -Z |
+| `--camera PATH` | the first camera in the tree, else a view that fits the whole scene | A camera node, perspective or orthographic. `yfov` or `ymag` sets the height of the picture and the size its width; `xmag` does not count. Nothing is drawn nearer than its `znear` or beyond its `zfar` |
+| `--eye X,Y,Z --look X,Y,Z --fov D` | fov 45 | A camera of your own in place of `--camera`. fov is the whole vertical angle. If it looks straight up or down, the top of the picture is towards -Z. It draws from 1 mm to any distance |
 | `--play NAME --time S` | nothing plays | The pose of an animation, by name or number, S seconds after its start. Before the first key and after the last the pose holds |
 | `--ambient N` | 0 if the scene has a light, else 0.3 | Light from all sides: adds N x base colour x occlusion |
 | `--exposure N` | 1 | Multiplies the light before it is clipped |
@@ -36,6 +38,10 @@ For `draw`, `raw`, `at`, `film` and `view`:
 | `--threads N` | all cores | The result is the same for every N |
 
 `draw`, `film` and `view` also have `--smooth N` (default 2): each pixel is the average, in linear light, of N x N points in a regular grid. With `--smooth 1` the one point is the pixel's centre, which is what `raw` and `at` always use. Pixel 0,0 is at the top left.
+
+A camera node gives its place and its direction. Scale above it moves it and changes nothing else.
+
+The view that fits the scene has a fov of 45. It looks at the middle of the box round all that is drawn, in the pose shown, from the direction 0.5,0.4,1, at the distance where the ball round that box just touches the nearer edges of the picture. If nothing is drawn, the box is the point 0,0,0 with a ball of 1 metre.
 
 A scene with no light in it gets a sun of 3 lux that shines the way the camera looks.
 
@@ -49,9 +55,9 @@ One line for each file, in the order given. Exits with 1 if any file has an erro
 {"file":"a.gltf","errors":[{"code":"ACCESSOR_TOO_LONG","at":"/accessors/2/byteOffset","message":"..."}],"warnings":[]}
 ```
 
-`code` is the name the Khronos glTF Validator uses. `at` is its JSON pointer, or `byte N` for a fault of the GLB container, where the validator gives an offset. An error that the validator lists twice is listed twice.
+`code` is the name the Khronos glTF Validator uses. `at` is its JSON pointer, or `byte N` for a fault of the GLB container, where the validator gives an offset. The pointer is written as the validator writes it, also at the top of the file, where it is empty or `/`. An error that the validator lists twice is listed twice. `file` is the name as it was given.
 
-A file that requires an extension other than `KHR_lights_punctual`, `KHR_materials_unlit` and `KHR_texture_transform` passes `check` with a warning that names it, and every other command refuses it, naming it. An extension that is only used and not required gives a warning. So do points and lines, which are not drawn.
+A file that requires an extension other than `KHR_lights_punctual`, `KHR_materials_unlit` and `KHR_texture_transform` passes `check` with a warning that names it, and every other command refuses it, naming it. An extension that is only used and not required gives the same warning, `UNSUPPORTED_EXTENSION`. Points and lines are not drawn, and give `NOT_DRAWN`.
 
 ## raw
 
@@ -79,7 +85,7 @@ All but `light` describe the nearest surface that is not cut out: a point below 
 {"x":0,"y":0,"node":null}
 ```
 
-`material` is null if the material has no name.
+`material` is null if the material has no name. A pixel outside the picture is an error.
 
 ## tree
 
@@ -90,7 +96,9 @@ All but `light` describe the nearest surface that is not cut out: a point below 
 
 It is one line. Parents come before their children, children in their order. Matrices are column by column, as in glTF. `kinds` has any of `mesh`, `camera`, `sun`, `lamp`, `spot`, `model`. An animation's `path` is the `model` node it came with.
 
-Names from a file: `/` becomes `_`, an empty name becomes `node3` with the node's number, and a later sibling with a name that is taken gets `_2`, `_3` and so on.
+Names from a file: `/` becomes `_`, an empty or missing name becomes `node3` with the node's number, and a later sibling with a name that is taken gets the first of `_2`, `_3` and so on that is free.
+
+The first node is the `model`, and the nodes of the file are below it. Those of the scene that the file names are there, else those of its first scene, else, if it has none, all that have no parent.
 
 ## run, and scene files
 
@@ -125,7 +133,7 @@ Answers:
 {"error":"no node world/y"}
 ```
 
-A line that fails changes nothing. `log` is there when scripts said something. `time` comes with `step`. `at` and `tree` answer as above. With a SCENE, the first line that `run` prints is the answer to opening it.
+A line that fails changes nothing and answers with `error` alone, one line of JSON whatever was wrong. Blank lines and comments get no answer. `log` is there when scripts said something. `time` comes with `step`. `at` and `tree` answer as above. With a SCENE, the first line that `run` prints is the answer to opening it.
 
 ## Scripts
 

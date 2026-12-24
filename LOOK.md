@@ -29,7 +29,7 @@ One blank cell between things in a line, two at the left of a report, one blank 
 
 ## Pictures and films
 
-A scene keeps its own colours: nothing tints what a file says. What is ours is the ground: where nothing is, the colour goes from 14,10,28 at the top row to 38,24,72 at the bottom one, in linear light by the row's middle. It leans to blue on purpose, so ph's shader does not take a picture for neon. `DIFF.png` from `compare` goes from 16,8,26 for 0 through 55,13,77 at 0.25, 168,112,255 at 0.5 and 255,94,135 at 0.75 to white at 1, in straight sRGB steps.
+A scene keeps its own colours: nothing tints what a file says. What is ours is the ground: where nothing is, the colour goes from 14,10,28 at the top row to 38,24,72 at the bottom one, in linear light, by the middle of the row: `(row + 0.5) / height` of the way. It leans to blue on purpose, so ph's shader does not take a picture for neon. `DIFF.png` from `compare` goes from 16,8,26 for 0 through 55,13,77 at 0.25, 168,112,255 at 0.5 and 255,94,135 at 0.75 to white at 1, in straight sRGB steps.
 
 ## What is checked
 
