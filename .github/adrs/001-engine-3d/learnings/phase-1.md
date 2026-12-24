@@ -20,3 +20,4 @@
 - 2026-12-24: The common root of joints is in Joint Hierarchy, 3.7.3.2 of the specification.
 - 2026-12-24: For skinned vertices the validator reads weights behind the end of their buffer view, until the buffer ends, and tells about what it finds there. e3d says ACCESSOR_TOO_LONG and stops. This is the only known difference that no rule of the specification settles, 1 in about 12,000 changed files.
 - 2026-12-24: The validator reads image headers loosely: a JPEG marker may miss its 0xff, and IHDR may come after other chunks.
+- 2026-12-24: The builder heard only that 11 unseen cases fail and in which direction to look. Its wider comparison found them and 7 more of its own. Saying the direction and not the case works.
