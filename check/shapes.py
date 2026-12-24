@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tool import ASSETS, LIMITS, ROOT, TMP, Made, arrays, ask, paths, run
+from tool import ASSETS, E3D, LIMITS, ROOT, TMP, Made, arrays, ask, paths, run
 
 # The second opinion of the spike, written from the specification with numpy alone.
 sys.path.append(str(ROOT / ".github/adrs/001-engine-3d/research/spikes/blender-reference"))
@@ -351,7 +351,47 @@ def against_itself():
     yield "1 and 2 threads give the same bytes", "own", threads
 
 
+def typed():
+    """The same question typed in several ways, and lines that cannot be answered."""
+    made = plane(1, node={"name": "a b", "camera": 0}, cameras=[{"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}}])
+    made.json["nodes"][0]["translation"] = [0, 0, 1]
+    file = made.save("typed here")
+    own = ["--size", "30x20", "--eye", "-1,0,4", "--look", "0,0,1"]
+    ways = {
+        "after the names": ["at", file, "15", "10", *own],
+        "before the names": ["at", *own, file, "15", "10"],
+        "with =": ["at", "--size=30x20", file, "--eye=-1,0,4", "15", "--look=0,0,1", "10"],
+        "with --json": ["at", "--json", file, "15", "10", *own],
+    }
+    answers = {way: run(*args) for way, args in ways.items()}
+    want = answers["after the names"].stdout
+    for way, out in answers.items():
+        yield f"options {way}", None if out.returncode == 0 and out.stdout == want and json.loads(want)["node"] == "typed here/a b" else f"{out.stdout}{out.stderr}"
+    asked = ask(file, ["at 15 10 size=30x20 eye=-1,0,4 look=0,0,1"])
+    yield "in run", None if asked == [json.loads(want)] else f"{asked}"
+
+    for what, args in {
+        "a pixel outside": ["at", file, "30", "0", *own], "a pixel before the first": ["at", file, "-1", "0", *own], "no pixel": ["at", file], "an unknown camera": ["at", file, "0", "0", "--camera", "x"],
+        "a node that is no camera": ["at", file, "0", "0", "--camera", "typed here"], "an unknown option": ["at", file, "0", "0", "--sise", "3x3"], "a size of 0": ["draw", file, "-o", OUT / "x.png", "--size", "0x3"],
+        "draw without -o": ["draw", file], "raw without --show": ["raw", file, "-o", OUT / "x"], "an unknown name to show": ["raw", file, "-o", OUT / "x", "--show", "deep"], "no such file": ["tree", OUT / "none.glb"],
+        "a folder that is not there": ["draw", file, "-o", OUT / "none/x.png"], "eye without look": ["at", file, "0", "0", "--eye", "0,0,1"],
+    }.items():
+        out = run(*args)
+        yield what, None if out.returncode == 1 and not out.stdout and len(out.stderr.splitlines()) == 1 else f"exits with {out.returncode}: {out.stdout!r} {out.stderr!r}"
+
+    # Every line gets one answer, a blank line and a comment none, and what fails does not end the run.
+    lines = ["", "# at 0 0", "   ", "tree", "at 0", "at x y", "fly", 'draw "open', "at 0 0 size", "add a node", "at 5 5 size=30x20 camera=\"typed here/a b\"", '"', "\xff\x00"]
+    out = subprocess.run([str(E3D), "run", file], input="\n".join(lines), capture_output=True, text=True, timeout=300)
+    told = [json.loads(line) for line in out.stdout.splitlines()]
+    kinds = ["error" if set(t) == {"error"} else "ok" for t in told]
+    yield "good and bad lines", None if out.returncode == 0 and kinds == ["ok", "ok"] + ["error"] * 6 + ["ok"] + ["error"] * 2 else f"{kinds} {out.stderr!r}"
+    out = subprocess.run([str(E3D), "run", OUT / "none.glb"], input="tree\n", capture_output=True, text=True, timeout=300)
+    told = [json.loads(line) for line in out.stdout.splitlines()]
+    yield "run with a scene that is not there", None if len(told) == 2 and set(told[0]) == {"error"} and told[1] == {"nodes": [], "animations": []} else f"{told}"
+
+
 def checks():
     yield from by_geometry()
+    yield "commands as they are typed", "own", typed()
     yield from against_itself()
     yield from against_programs()
