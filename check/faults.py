@@ -31,6 +31,7 @@ FAULTS = [
     ("strip", "shapes", "all triangles of a strip are wound one way"),
     ("farthest", "shapes", "the farthest surface wins"),
     ("near", "shapes", "nothing is cut off near the eye"),
+    ("seam", "shapes", "points that are nearly the same stay apart"),
     ("required", "validator", "a missing property is not told"),
     ("range", "validator", "a number may have any value"),
     ("reference", "validator", "an index may point at nothing"),
