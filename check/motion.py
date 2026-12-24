@@ -9,6 +9,11 @@ from shapes import SIZE, ask_views, blender, camera, judge, numbers_of, path_of,
 from tool import TMP
 
 OUT = TMP / "motion"
+# The spike found that these agree with Blender at their keys. Between them Blender blends turns in a straight line and drops tangents.
+MODELS = ["Animation_Node_00", "Animation_Node_01", "Animation_Node_02", "Animation_Node_03", "Animation_Node_04", "Animation_Node_05",
+          "Animation_NodeMisc_01", "Animation_NodeMisc_03", "Animation_SamplerType_01", "Animation_Skin_01", "Animation_Skin_04", "Animation_Skin_09",
+          "InterpolationTest", "AnimatedMorphCube", "SimpleMorph", "MorphStressTest", "AnimatedCube", "BoxAnimated", "CesiumMilkTruck", "VirtualCity",
+          "SimpleSkin", "RiggedSimple", "RiggedFigure", "RecursiveSkeletons", "CesiumMan", "Fox", "BrainStem"]
 
 
 def play(moment):
@@ -64,12 +69,49 @@ def walkers():
     return jobs
 
 
+def at_keys(gltf, animation):
+    """The first, the middle and the last time of the channel with the most keys, as in the spike."""
+    keys = max((gltf.accessor(animation["samplers"][c["sampler"]]["input"])[:, 0] for c in animation["channels"]), key=len)
+    return dict.fromkeys(keys[[0, len(keys) // 2, -1]])
+
+
+def between(gltf, animation):
+    last = max(gltf.accessor(animation["samplers"][c["sampler"]]["input"])[:, 0].max() for c in animation["channels"])
+    return [last * f for f in (0.137, 0.459, 0.811)]
+
+
+def over_models(times):
+    jobs = []
+    for name in MODELS:
+        gltf = reader.Gltf(path_of(name))
+        jobs += moments(name, [(a, t) for a, animation in enumerate(gltf.get("animations")) for t in times(gltf, animation)])
+    return jobs
+
+
+def formulas(jobs):
+    """What the reader of the spike sees, by the formulas of the specification. In order, since a file is read once for its neighbours."""
+    out, last, gltf = [], None, None
+    for job in jobs:
+        if job["model"] != last:
+            last, gltf = job["model"], reader.Gltf(job["model"])
+        out.append(reader.draw(reader.pose(gltf, job["animation"], job["time"]), job["camera"], *SIZE))
+    return out
+
+
 def against_blender():
-    walking = walkers()
-    answers = blender(walking, OUT)
-    theirs = [{k: answers[f"{i}.{k}"] for k in ("hit", "distance", "normal", "node", "error") if f"{i}.{k}" in answers} for i in range(len(walking))]
+    walking, keys = walkers(), over_models(at_keys)
+    jobs = walking + keys
+    answers = blender(jobs, OUT)
+    theirs = [{k: answers[f"{i}.{k}"] for k in ("hit", "distance", "normal", "node", "error") if f"{i}.{k}" in answers} for i in range(len(jobs))]
     yield "a man and a fox that walk, two views", "program", in_files(walking, theirs)
+    yield f"{len(keys)} poses at keys of {len(MODELS)} models", "program", in_files(keys, theirs[len(walking) :])
+
+
+def against_formulas():
+    jobs = over_models(between)
+    yield f"{len(jobs)} poses between keys of {len(MODELS)} models", "spec", in_files(jobs, formulas(jobs))
 
 
 def checks():
     yield from against_blender()
+    yield from against_formulas()
