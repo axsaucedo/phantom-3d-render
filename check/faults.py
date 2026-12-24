@@ -74,5 +74,5 @@ for fault, topic, what in FAULTS:
         healthy[topic] = passed(topic, "")
     lost = healthy[topic] - passed(topic, fault)
     missed += not lost
-    print(f"  {'noticed' if lost else 'MISSED ':8} {fault:<10} {topic:<10} {len(lost):>5} cases   {what}", flush=True)
+    print(f"  {'noticed' if lost else 'MISSED ':8} {fault:<12} {topic:<10} {len(lost):>5} cases   {what}", flush=True)
 sys.exit(1 if missed else 0)
