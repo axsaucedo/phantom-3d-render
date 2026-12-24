@@ -13,6 +13,9 @@ const NEON_DEEP: Rgb = [55, 13, 77];
 const THREE: [Rgb; 3] = [[168, 112, 255], [0, 176, 255], [255, 94, 135]];
 pub const SPAN: usize = 56;
 pub const GROUND: Rgb = [16, 8, 26];
+/// Where nothing is in a picture: from the first at the top to the second at the bottom, in linear light.
+pub const GROUND_TOP: Rgb = [14, 10, 28];
+pub const GROUND_BOTTOM: Rgb = [38, 24, 72];
 pub const BRIGHT: Rgb = [230, 230, 230];
 pub const DIM: Rgb = [150, 150, 150];
 

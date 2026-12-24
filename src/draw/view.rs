@@ -1,0 +1,93 @@
+//! Where a picture is seen from.
+
+use crate::draw::shapes::Shapes;
+use crate::scene::tree::Tree;
+use glam::{DMat4, DVec3};
+
+/// A camera of a node. Its place and direction are those of the node.
+#[derive(Clone, Copy)]
+pub struct Camera {
+    pub lens: Lens,
+    pub near: f64,
+    pub far: f64,
+}
+
+#[derive(Clone, Copy)]
+pub enum Lens {
+    /// Perspective, with the whole vertical angle in radians.
+    Angle(f64),
+    /// Orthographic, with half the height in metres.
+    Flat(f64),
+}
+
+/// An eye in the world. `right`, `up` and `forward` are at right angles and have length 1.
+#[derive(Clone, Copy)]
+pub struct View {
+    pub eye: DVec3,
+    pub right: DVec3,
+    pub up: DVec3,
+    pub forward: DVec3,
+    /// All rays go forward, and do not start at one point.
+    pub flat: bool,
+    /// Half the height of the picture, at 1 metre if it is not flat.
+    pub tall: f64,
+    pub near: f64,
+    pub far: f64,
+}
+
+impl View {
+    fn new(eye: DVec3, forward: DVec3, up: DVec3, camera: Camera) -> View {
+        let right = forward.cross(up).normalize();
+        let (flat, tall) = match camera.lens {
+            Lens::Angle(angle) => (false, (angle * if crate::fault("angle") { 1.01 } else { 1.0 } / 2.0).tan()),
+            Lens::Flat(tall) => (true, tall),
+        };
+        let near = if crate::fault("near") { 0.0 } else { camera.near };
+        // Seen from one point, what has no distance has no place in the picture.
+        let near = if flat { near } else { near.max(1e-9) };
+        View { eye, right, up: right.cross(forward), forward, flat, tall, near, far: camera.far }
+    }
+
+    /// From a camera node. No scale changes its direction, not even a negative one.
+    pub fn of_node(tree: &Tree, globals: &[DMat4], node: usize) -> Option<View> {
+        let turn = tree.turned(node);
+        let camera = tree.nodes[node].camera?;
+        Some(View::new(globals[node].w_axis.truncate(), turn * DVec3::NEG_Z, turn * DVec3::Y, camera))
+    }
+
+    /// `fov` in degrees.
+    pub fn looking(eye: DVec3, target: DVec3, fov: f64) -> Option<View> {
+        let forward = (target - eye).try_normalize()?;
+        let up = if forward.cross(DVec3::Y).length() < 1e-9 { DVec3::NEG_Z } else { DVec3::Y };
+        Some(View::new(eye, forward, up, Camera { lens: Lens::Angle(fov.to_radians()), near: 0.001, far: f64::INFINITY }))
+    }
+
+    /// The view that fits the whole scene, as COMMANDS.md gives it. `shape` is width by height.
+    pub fn fit(shapes: &Shapes, shape: f64) -> View {
+        let corners = shapes.triangles.iter().flat_map(|t| t.points).map(|p| shapes.points[p as usize]);
+        let (low, high) = corners.fold((DVec3::INFINITY, DVec3::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+        let (middle, ball) = if low.x <= high.x { ((low + high) / 2.0, low.distance(high) / 2.0) } else { (DVec3::ZERO, 0.0) };
+        let ball = if ball > 0.0 { ball } else { 1.0 };
+        let half = (22.5f64.to_radians().tan() * shape.min(1.0)).atan();
+        let away = DVec3::new(0.5, 0.4, 1.0).normalize() * ball / half.sin();
+        let camera = Camera { lens: Lens::Angle(45f64.to_radians()), near: ball * 1e-6, far: f64::INFINITY };
+        View::new(middle + away, -away.normalize(), DVec3::Y, camera)
+    }
+
+    /// A point of the world as x to the right, y up and z forward from the eye.
+    pub fn seen(&self, point: DVec3) -> DVec3 {
+        let p = point - self.eye;
+        DVec3::new(p.dot(self.right), p.dot(self.up), p.dot(self.forward))
+    }
+
+    /// The place in the world that is `depth` forward in the direction x, y of the picture.
+    pub fn place(&self, x: f64, y: f64, depth: f64) -> DVec3 {
+        let side = self.right * x + self.up * y;
+        self.eye + self.forward * depth + if self.flat { side } else { side * depth }
+    }
+
+    /// How far that place is: from the eye, or from the plane of a flat view.
+    pub fn distance(&self, x: f64, y: f64, depth: f64) -> f64 {
+        if self.flat { depth } else { depth * (1.0 + x * x + y * y).sqrt() }
+    }
+}

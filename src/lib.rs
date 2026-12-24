@@ -6,11 +6,25 @@ pub mod load {
     mod check_node;
     pub mod open;
     mod picture;
+    pub mod read;
     mod schema;
 }
 
+pub mod scene {
+    pub mod commands;
+    pub mod tree;
+}
+
+pub mod draw {
+    pub mod fill;
+    pub mod shapes;
+    pub mod view;
+}
+
 pub mod show {
+    pub mod files;
     pub mod look;
+    pub mod report;
 }
 
 /// True when `make faults` planted this fault. A normal build has none and always says false.

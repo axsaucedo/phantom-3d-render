@@ -34,6 +34,10 @@ count: ## commits since the first one: product, checks, records
 look: build ## show every screen of the program, for the owner to judge
 	@$(E3D); echo
 	@$(E3D) check $(ASSETS)/samples/Models/Duck/glTF/Duck.gltf $(ASSETS)/samples/Models/SheenTestGrid/glTF/SheenTestGrid.gltf $(ASSETS)/validator/test/base/data/glb/two_empty_json_chunks.glb $(ASSETS)/validator/test/base/data/buffer/not_found.gltf; echo
+	@$(E3D) tree $(ASSETS)/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf; echo
+	@$(E3D) at $(ASSETS)/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf 320 200; echo
+	@mkdir -p tmp/look
+	@$(E3D) draw $(ASSETS)/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf -o tmp/look/truck.png; echo
 	@$(E3D) check; true
 
 holdout: build ## run the checks that no builder reads

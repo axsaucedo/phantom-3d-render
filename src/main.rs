@@ -1,9 +1,12 @@
 //! The command line of COMMANDS.md.
 
 use e3d::load::{check::check, open};
+use e3d::scene::commands::{self, Options};
+use e3d::scene::tree::Tree;
 use e3d::show::look::{BRIGHT, DIM, Look, State, clean, fail};
+use e3d::show::report::{self, count};
 use serde_json::Value;
-use std::io::{IsTerminal, Write};
+use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -34,7 +37,8 @@ fn main() -> ExitCode {
             Ok(true)
         }
         "check" => check_files(look, &args[1..]),
-        name if COMMANDS.iter().any(|c| c.0 == name) => scene(name, &args[1..]),
+        "draw" | "raw" | "at" | "tree" | "run" => scene(look, command, &args[1..]),
+        name if COMMANDS.iter().any(|c| c.0 == name) => Err(format!("{name} is not built yet")),
         name => Err(format!("there is no command {name}; e3d help lists them")),
     };
     match done {
@@ -65,19 +69,83 @@ fn help(look: Look) {
     }
 }
 
-/// The commands that need a scene. None is built yet, but a file that they will never take is refused already.
-fn scene(command: &str, args: &[String]) -> Result<bool, String> {
-    if let Some(name) = args.first().filter(|a| a.ends_with(".gltf") || a.ends_with(".glb")) {
-        let opened = check(Path::new(name));
-        if let Some(error) = opened.errors.first() {
-            return Err(format!("{name} is broken: {} {}: {}", error.code, error.at, error.message));
-        }
-        let refused = opened.file.as_ref().map(|f| f.refused()).unwrap_or_default();
-        if !refused.is_empty() && !e3d::fault("refuse") {
-            return Err(format!("{name} requires {}, which e3d does not support", refused.join(", ")));
+/// The commands that need a scene.
+fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
+    let (mut names, mut options, mut to) = (vec![], Options::default(), None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        // A lone minus may start a number, as in `at SCENE -1 5`.
+        let Some(option) = arg.strip_prefix("--").or(arg.strip_prefix('-').filter(|o| o.split('=').next() == Some("o"))) else {
+            names.push(arg.as_str());
+            continue;
+        };
+        let (name, value) = match option.split_once('=') {
+            Some((name, value)) => (name, value),
+            None => (option, args.next().ok_or(format!("{arg} needs a value"))?.as_str()),
+        };
+        match (name, command) {
+            ("o", "draw" | "raw") => to = Some(value),
+            (_, "tree" | "run") => return Err(format!("{command} has no option {arg}")),
+            _ => options.set(command, name, value)?,
         }
     }
-    Err(format!("{command} is not built yet"))
+    let takes = COMMANDS.iter().find(|c| c.0 == command).map_or("", |c| c.1);
+    let usage = || format!("{command} takes {takes}");
+    if command == "run" {
+        return if names.len() > 1 { Err(usage()) } else { run(names.first().copied()) };
+    }
+    if names.len() != if command == "at" { 3 } else { 1 } {
+        return Err(usage());
+    }
+    let to = Path::new(match command {
+        "draw" | "raw" => to.ok_or_else(usage)?,
+        _ => "",
+    });
+    let tree = commands::open(names[0])?;
+    let rows = match command {
+        "tree" if look == Look::Plain => vec![commands::tree_json(&tree)],
+        "tree" => report::tree(look, &tree),
+        "at" => {
+            let at = commands::at(&tree, &options, names[1], names[2])?;
+            if look == Look::Plain { vec![at.json()] } else { report::at(look, &at) }
+        }
+        _ => {
+            if command == "draw" {
+                commands::draw(&tree, &options, to)?
+            } else {
+                commands::raw(&tree, &options, to)?
+            }
+            let (name, size) = (clean(&to.to_string_lossy()), format!("{}x{}", options.width, options.height));
+            if look == Look::Plain {
+                vec![commands::OK.into()]
+            } else {
+                vec![format!("  {} {} {}", look.mark(State::Done), look.paint(look.glow(0), &name), look.paint(DIM, &size))]
+            }
+        }
+    };
+    say(&rows.join("\n"));
+    Ok(true)
+}
+
+/// Answers each line of stdin with one line. A scene that does not open is told as the first answer, and the rest goes on without it.
+fn run(name: Option<&str>) -> Result<bool, String> {
+    let mut tree = Tree::default();
+    if let Some(name) = name {
+        match commands::open(name) {
+            Ok(opened) => {
+                tree = opened;
+                say(commands::OK);
+            }
+            Err(why) => say(&commands::error(&why)),
+        }
+    }
+    for line in std::io::stdin().lock().split(b'\n') {
+        let line = line.map_err(|e| format!("cannot read stdin: {e}"))?;
+        if let Some(answer) = commands::line(&tree, &String::from_utf8_lossy(&line)) {
+            say(&answer);
+        }
+    }
+    Ok(true)
 }
 
 fn check_files(look: Look, files: &[String]) -> Result<bool, String> {
@@ -87,7 +155,6 @@ fn check_files(look: Look, files: &[String]) -> Result<bool, String> {
     if files.is_empty() {
         return Err("check needs a file: e3d check FILE...".into());
     }
-    let count = |n: usize, what: &str| format!("{n} {what}{}", if n == 1 { "" } else { "s" });
     if look != Look::Plain {
         say(&format!("{}\n", look.title("e3d check", &count(files.len(), "file"))));
     }

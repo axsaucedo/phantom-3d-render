@@ -1,0 +1,118 @@
+//! The scene: nodes in one list, which point to each other by their number in it.
+
+use crate::draw::view::Camera;
+use crate::load::read::{Animation, Light, Mesh, Skin};
+use glam::{DMat4, DQuat, DVec3};
+use std::sync::Arc;
+
+#[derive(Default)]
+pub struct Tree {
+    pub nodes: Vec<Node>,
+    pub roots: Vec<usize>,
+}
+
+#[derive(Default)]
+pub struct Node {
+    pub name: String,
+    pub parent: Option<usize>,
+    pub children: Vec<usize>,
+    pub place: Place,
+    pub mesh: Option<Arc<Mesh>>,
+    /// How far each changing shape of the mesh is in.
+    pub weights: Vec<f64>,
+    pub skin: Option<Arc<Skin>>,
+    pub camera: Option<Camera>,
+    pub light: Option<Light>,
+    /// Of a `model` node, which has them even when there are none.
+    pub animations: Option<Vec<Animation>>,
+}
+
+/// Where a node is, seen from its parent.
+#[derive(Clone, Copy)]
+pub enum Place {
+    Parts { pos: DVec3, turn: DQuat, scale: DVec3 },
+    Matrix(DMat4),
+}
+
+impl Default for Place {
+    fn default() -> Place {
+        Place::Parts { pos: DVec3::ZERO, turn: DQuat::IDENTITY, scale: DVec3::ONE }
+    }
+}
+
+impl Place {
+    pub fn matrix(self) -> DMat4 {
+        match self {
+            Place::Parts { pos, turn, scale } => DMat4::from_scale_rotation_translation(scale, turn, pos),
+            Place::Matrix(m) => m,
+        }
+    }
+
+    fn turn(self) -> DQuat {
+        match self {
+            Place::Parts { turn, .. } => turn,
+            Place::Matrix(m) => m.to_scale_rotation_translation().1,
+        }
+    }
+}
+
+impl Tree {
+    /// Adds a node as the last child of `parent`, or as a root.
+    pub fn add(&mut self, parent: Option<usize>, node: Node) -> usize {
+        let number = self.nodes.len();
+        self.nodes.push(Node { parent, ..node });
+        match parent {
+            Some(p) => self.nodes[p].children.push(number),
+            None => self.roots.push(number),
+        }
+        number
+    }
+
+    /// Every node that is in the tree: a parent before its children, children in their order.
+    pub fn order(&self) -> Vec<usize> {
+        // A file may nest deeper than the stack of a thread allows, so nothing here calls itself.
+        let (mut out, mut open) = (vec![], self.roots.clone());
+        open.reverse();
+        while let Some(i) = open.pop() {
+            out.push(i);
+            open.extend(self.nodes[i].children.iter().rev());
+        }
+        out
+    }
+
+    /// `node` and all above it, up to its root.
+    pub fn line(&self, node: usize) -> impl Iterator<Item = usize> + '_ {
+        std::iter::successors(Some(node), |i| self.nodes[*i].parent)
+    }
+
+    pub fn path(&self, node: usize) -> String {
+        let mut names: Vec<&str> = self.line(node).map(|i| self.nodes[i].name.as_str()).collect();
+        names.reverse();
+        names.join("/")
+    }
+
+    pub fn find(&self, path: &str) -> Option<usize> {
+        let (mut among, mut found) = (&self.roots, None);
+        for name in path.split('/') {
+            let next = *among.iter().find(|i| self.nodes[**i].name == name)?;
+            (among, found) = (&self.nodes[next].children, Some(next));
+        }
+        found
+    }
+
+    /// The transform into the world of every node, by its number.
+    pub fn globals(&self) -> Vec<DMat4> {
+        let mut out = vec![DMat4::IDENTITY; self.nodes.len()];
+        let lost = crate::fault("parent");
+        for i in self.order() {
+            let above = self.nodes[i].parent.filter(|_| !lost).map_or(DMat4::IDENTITY, |p| out[p]);
+            out[i] = above * self.nodes[i].place.matrix();
+        }
+        out
+    }
+
+    /// How a node is turned in the world, with every scale left out.
+    pub fn turned(&self, node: usize) -> DQuat {
+        self.line(node).fold(DQuat::IDENTITY, |turn, i| self.nodes[i].place.turn() * turn)
+    }
+}

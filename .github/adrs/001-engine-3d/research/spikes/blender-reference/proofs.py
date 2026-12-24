@@ -77,7 +77,7 @@ for kind in ("none", "above", "joint", "skeleton"):
 (OUT / "jobs.json").write_text(json.dumps(jobs))
 with open(OUT / "log", "w") as log:
     subprocess.run(["/Applications/Blender.app/Contents/MacOS/Blender", "--background", "--factory-startup", "--threads", "2", "--python",
-                    Path(__file__).parent / "blender_rays.py", "--", OUT / "jobs.json", OUT / "answers.npz"], stdout=log, stderr=log, check=True)
+                    Path(__file__).resolve().parents[6] / "check/blender_rays.py", "--", OUT / "jobs.json", OUT / "answers.npz"], stdout=log, stderr=log, check=True)
 blender = np.load(OUT / "answers.npz")
 ours = [reader.draw(reader.pose(reader.Gltf(j["model"]), j.get("animation"), j.get("time", 0)), j["camera"], 256, 144) for j in jobs]
 print("tangents set to zero, same picture: formula", np.array_equal(ours[0]["distance"], ours[1]["distance"]),
