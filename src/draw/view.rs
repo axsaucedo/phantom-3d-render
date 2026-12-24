@@ -35,6 +35,11 @@ pub struct View {
     pub far: f64,
 }
 
+/// What is up for somebody who looks along `forward`. Straight up or down there is no Y to see, and -Z takes its place.
+pub fn upright(forward: DVec3) -> DVec3 {
+    if forward.cross(DVec3::Y).length() < 1e-9 { DVec3::NEG_Z } else { DVec3::Y }
+}
+
 impl View {
     fn new(eye: DVec3, forward: DVec3, up: DVec3, camera: Camera) -> View {
         let right = forward.cross(up).normalize();
@@ -58,8 +63,7 @@ impl View {
     /// `fov` in degrees.
     pub fn looking(eye: DVec3, target: DVec3, fov: f64) -> Option<View> {
         let forward = (target - eye).try_normalize()?;
-        let up = if forward.cross(DVec3::Y).length() < 1e-9 { DVec3::NEG_Z } else { DVec3::Y };
-        Some(View::new(eye, forward, up, Camera { lens: Lens::Angle(fov.to_radians()), near: 0.001, far: f64::INFINITY }))
+        Some(View::new(eye, forward, upright(forward), Camera { lens: Lens::Angle(fov.to_radians()), near: 0.001, far: f64::INFINITY }))
     }
 
     /// The view that fits the whole scene, as COMMANDS.md gives it. `shape` is width by height.

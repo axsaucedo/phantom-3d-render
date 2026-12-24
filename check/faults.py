@@ -83,6 +83,19 @@ FAULTS = [
     ("tangent", "light", "the sign of a tangent is ignored"),
     ("emission", "light", "surfaces give off no light"),
     ("spot_way", "light", "a spot shines the other way"),
+    ("children_first", "living", "enter runs children before their parent"),
+    ("parent_first", "living", "ready runs a parent before its children"),
+    ("ready_again", "living", "ready comes again after a move"),
+    ("exit_forward", "living", "exit runs the first child first"),
+    ("frame_new", "living", "frame also runs a node that was added in the same frame"),
+    ("no_lock", "living", "a parent is never locked"),
+    ("later_now", "living", "later runs its line at once"),
+    ("no_keep", "living", "keep is ignored"),
+    ("lost_node", "living", "a move that is refused loses the node"),
+    ("forgets_range", "living", "save leaves out the range of a lamp"),
+    ("turn_order", "living", "a turn is made in another order of axes"),
+    ("free_above", "living", "the node above a branch that leaves is not locked"),
+    ("folder", "living", "files are looked for in the current folder"),
 ]
 
 

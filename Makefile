@@ -40,6 +40,9 @@ look: build ## show every screen of the program, for the owner to judge
 	@$(E3D) draw $(ASSETS)/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf -o tmp/look/truck.png
 	@$(E3D) draw $(ASSETS)/samples/Models/CesiumMan/glTF/CesiumMan.gltf -o tmp/look/walk.png --play 0 --time 0.6
 	@$(E3D) draw $(ASSETS)/samples/Models/LightsPunctualLamp/glTF/LightsPunctualLamp.gltf -o tmp/look/lamp.png; echo
+	@sed 's|\.\./tmp/assets|$(abspath $(ASSETS))|' scenes/street.scene > tmp/look/street.scene
+	@$(E3D) tree tmp/look/street.scene; echo
+	@$(E3D) draw tmp/look/street.scene -o tmp/look/street.png; echo
 	@$(E3D) check; true
 
 holdout: build ## run the checks that no builder reads

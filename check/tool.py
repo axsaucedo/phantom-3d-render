@@ -59,6 +59,34 @@ def terminal(*args, env={}, size=(40, 100), timeout=60):
     return got.decode().replace("\r\n", "\n"), code
 
 
+class start:
+    """`e3d run` that stays open: call it with a line to get the answer. `opened` is the answer to opening the scene."""
+
+    def __init__(self, scene=None):
+        self.program = subprocess.Popen([E3D, "run", *([scene] if scene else [])], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=CLEAN, cwd=ROOT)
+        self.opened = self.read() if scene else None
+
+    def read(self):
+        if not select.select([self.program.stdout], [], [], 300)[0]:
+            raise RuntimeError("e3d run gives no answer in 300 s")
+        line = self.program.stdout.readline()
+        if not line:
+            raise RuntimeError(f"e3d run ended with {self.program.wait()}")
+        return json.loads(line)
+
+    def __call__(self, line):
+        self.program.stdin.write(line + "\n")
+        self.program.stdin.flush()
+        return self.read()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.program.stdin.close()
+        self.program.wait(60)
+
+
 def ask(scene, lines, timeout=300):
     """One start of `e3d run` for many lines. Gives their answers, without the one to opening the scene unless that failed."""
     out = subprocess.run([E3D, "run", scene], input="\n".join(lines) + "\n", capture_output=True, text=True, env=CLEAN, timeout=timeout, cwd=ROOT)

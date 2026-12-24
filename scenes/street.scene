@@ -1,0 +1,12 @@
+# Three models, a sun, a lamp and a camera. One model rides on a node of another.
+add street node
+# The first camera in the tree is the one that counts, and the duck brings one of its own.
+add street/eye camera pos=4.5,2.8,7.5 look=0.3,1.6,0 fov=42
+add street/truck model file=../tmp/assets/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf turn=0,-35,0
+add street/truck/Yup2Zup/Cesium_Milk_Truck/duck model file=../tmp/assets/samples/Models/Duck/glTF/Duck.gltf pos=0,0,-2.5 turn=-90,0,0 scale=0.7
+add "street/walking man" model file=../tmp/assets/samples/Models/CesiumMan/glTF/CesiumMan.gltf pos=2.6,0,1.2 turn=0,60,0
+add street/sun sun turn=-45,35,0 power=2.2 color=1,0.92,0.85
+add street/lamp lamp pos=-2.5,2.5,2.5 power=18 range=15 color=0.75,0.45,1
+
+play "street/walking man" 0
+script street/truck spin speed=20
