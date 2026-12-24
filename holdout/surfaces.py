@@ -137,8 +137,8 @@ def intent5():
 
     # Cut out by the alpha of the picture, of the factor and of the corners together. Equal to the limit is still there.
     holes = np.dstack([np.full((2, 4, 3), 255), [[0, 64, 128, 255], [255, 200, 100, 10]]]).astype(np.uint8)
-    w = Wall(3, 1, (40, 30)); f = w.f; t = f.picture(holes, sharp); spots = []
-    for name, factor, cut, corner, there in (("the limit of the file", 1, 0.5, 1, [[0, 0, 1, 1], [1, 1, 0, 0]]), ("factor", 0.5, 0.3, 1, [[0, 0, 0, 1], [1, 1, 0, 0]]), ("factor and corners", 0.8, 0.25, 0.5, [[0, 0, 0, 1], [1, 1, 0, 0]])):
+    w = Wall(4, 1, (40, 30)); f = w.f; t = f.picture(holes, sharp); spots = []
+    for name, factor, cut, corner, there in (("the limit of the file", 1, 0.5, 1, [[0, 0, 1, 1], [1, 1, 0, 0]]), ("factor", 0.5, 0.3, 1, [[0, 0, 0, 1], [1, 1, 0, 0]]), ("factor and corners", 0.8, 0.25, 0.5, [[0, 0, 0, 1], [1, 1, 0, 0]]), ("a value equal to the limit, which stays", 0.5, 0.5, 1, [[0, 0, 0, 1], [1, 0, 0, 0]])):
         spots.append((name, w.card(f.paint((1, 1, 1, factor), base={"index": t}, alphaMode="MASK", alphaCutoff=cut), COLOR_0=(np.tile([1, 1, 1, corner], (4, 1)), "VEC4")), np.array(there, bool)[..., None]))
     s = f.finish("holes"); p = raw(5, s, "node", size=w.size)
     for name, (part, u, v), there in spots:
@@ -217,6 +217,12 @@ def intent6():
     s = bench("sixty", sun((np.sqrt(0.75), 0, 0.5)), [dict(color=(0.7, 0.5, 0.3)), dict(color=(0.7, 0.5, 0.3), metal=1)]); slant = (1 - np.sqrt(0.75)) ** 5; F = 0.04 + 0.96 * slant; tan = np.array([0.7, 0.5, 0.3]); p60, q60 = seen(s, 0, front), seen(s, 1, front)
     T6("sun 60 degrees to the side", lambda: off(p60.mid("diffuse"), tan * (1 - F) / 2, 1e-4, 2e-3) or off(p60.mid("specular"), F / 6, 1e-4, 2e-3))
     T6("sun 60 degrees to the side, metal", lambda: off(q60.mid("diffuse"), 0, 1e-6) or off(q60.mid("specular"), (tan + (1 - tan) * slant) / 6, 1e-4, 2e-3))
+    # Eye and sun low on opposite sides: the half way direction is the normal, and Fresnel is large. With c the cosine of both,
+    # D is 1 / (pi x roughness^4) and the shadowing 1 / (4 c root), where the root is 1 for roughness 1.
+    low = [dict(color=(0.7, 0.5, 0.3)), dict(color=(0.7, 0.5, 0.3), rough=0.6), dict(color=(0.7, 0.5, 0.3), metal=1), dict(color=(0.7, 0.5, 0.3), rough=0.6, metal=1)]; s = bench("low", sun((-np.sqrt(0.96), 0, 0.2)), low)
+    for i, m in enumerate(low):
+        p = seen(s, i, (np.sqrt(0.96), 0, 0.2)); a2 = m.get("rough", 1) ** 4; f0 = tan if m.get("metal") else np.full(3, 0.04); fresnel = f0 + (1 - f0) * 0.8 ** 5; shine = fresnel / (4 * a2 * np.sqrt(a2 + (1 - a2) * 0.04)); rest = 0 if m.get("metal") else tan * 0.2 * (1 - fresnel)
+        T6(f"eye and sun low on opposite sides {m}", lambda p=p, shine=shine, rest=rest: off(p.mid("specular"), shine, 1e-4, 3e-3, what="specular") or off(p.mid("diffuse"), rest, 1e-4, 3e-3, what="diffuse"))
 
     # Light goes both ways: swapping the eye and the sun gives the same surface answer.
     ways = [(0.5, 0.1, 0.9), (-0.7, 0.4, 0.5), (0.1, -0.9, 0.35)]; mats = [dict(color=(0.8, 0.5, 0.2), rough=r, metal=k) for r, k in ((0.35, 0), (0.6, 1), (1, 0.4), (0.35, 1))]
