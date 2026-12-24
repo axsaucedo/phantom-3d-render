@@ -7,7 +7,8 @@
     uv run compare.py still     100 models at rest, from two sides
     uv run compare.py scene     the tool's culling and tree against scene.ray_cast, on the first 24 models
     uv run compare.py poses     animations at keys and between them
-    uv run compare.py faults    which models notice each planted fault (needs the answers of still)
+    uv run compare.py faults    which models notice each planted fault
+    uv run compare.py wide      all other fetched models at rest
 
 Blender's answers stay in tmp/blender-reference. Delete them to ask again.
 """
@@ -100,7 +101,7 @@ def ask(name, jobs):
         questions.write_text(text)
         began = time.time()
         with open(OUT / f"{name}.log", "w") as log:
-            subprocess.run([BLENDER, "--background", "--factory-startup", "--python", HERE / "blender_rays.py", "--", questions, answers],
+            subprocess.run([BLENDER, "--background", "--factory-startup", "--threads", "2", "--python", HERE / "blender_rays.py", "--", questions, answers],
                            stdout=log, stderr=subprocess.STDOUT, check=True)
         print(f"Blender answered {len(jobs)} jobs in {time.time() - began:.0f} s")
     return np.load(answers)
@@ -153,7 +154,7 @@ def still(names, label, extra=None):
         results.append(dict(name=name, view=view, **r))
         good[name] &= r["ok"]
         hits[name] += r["hits"]
-        if not r["ok"] or r.get("uv") or r.get("material"):
+        if not r["ok"] or (not extra and (r.get("uv") or r.get("material"))):
             show(f"{'ok ' if r['ok'] else 'BAD'} {name} {view}", r)
     agreed = [n for n in names if good[n] and hits[n]]
     (OUT / f"{label}-results.json").write_text(json.dumps(results, indent=1))
@@ -162,7 +163,7 @@ def still(names, label, extra=None):
     return agreed
 
 
-def poses():
+def pose_scenes():
     jobs, scenes = [], []
     for name in POSES:
         g = reader.Gltf(path_of(name))
@@ -176,6 +177,11 @@ def poses():
                 triangles = reader.pose(g, a, t)
                 jobs.append(dict(model=str(path_of(name)), camera=camera(triangles[0], "front"), width=WIDTH, height=HEIGHT, animation=a, time=t))
                 scenes.append((name, a, kinds, when, t, g, triangles))
+    return jobs, scenes
+
+
+def poses():
+    jobs, scenes = pose_scenes()
     answers = ask("poses", jobs)
     results = []
     for i, (name, a, kinds, when, t, g, triangles) in enumerate(scenes):
@@ -194,22 +200,37 @@ def poses():
 
 
 def faults(names):
-    jobs, scenes = stills(names)
-    answers = ask("still", jobs)
+    """At rest over the list, and at the keys of the animations, where bones and shapes really move."""
+    rest, scenes = stills(names)
+    moving, moments = pose_scenes()
+    sets = {"rest": (ask("still", rest), rest, [(s[0], s[2], None, 0.0) for s in scenes], range(len(rest))),
+            "keys": (ask("poses", moving), moving, [(s[0], s[5], s[1], s[4]) for s in moments], [i for i, s in enumerate(moments) if s[3] == "key"])}
     noticed = {}
-    for fault in [None, *reader.FAULTS]:
-        reader.FAULT = fault
-        failed = set()
-        for i, (name, _, g, _) in enumerate(scenes):
-            r = judge(reader.draw(reader.pose(g), jobs[i]["camera"], WIDTH, HEIGHT), answers, i)
-            if not r["ok"]:
-                failed.add(name)
-        if fault is None:
-            already = failed
-        else:
-            noticed[fault] = sorted(failed - already)
-            print(f"{fault}: {len(noticed[fault])} of {len(names) - len(already)}: {', '.join(noticed[fault][:12])}", flush=True)
+    for label, (answers, jobs, things, which) in sets.items():
+        for fault in [None, *reader.FAULTS]:
+            reader.FAULT = fault
+            failed = set()
+            for i in which:
+                name, g, animation, t = things[i]
+                if name not in failed and not judge(reader.draw(reader.pose(g, animation, t), jobs[i]["camera"], WIDTH, HEIGHT), answers, i)["ok"]:
+                    failed.add(name)
+            if fault is None:
+                already = failed
+                continue
+            caught = sorted(failed - already)
+            noticed[f"{label} {fault}"] = caught
+            print(f"{label} {fault}: {len(caught)} of {len({things[i][0] for i in which} - already)}: {', '.join(caught[:12])}", flush=True)
     (OUT / "faults-results.json").write_text(json.dumps(noticed, indent=1, ensure_ascii=False))
+
+
+def others(names):
+    """Every fetched model that is not on the list, however large, if the reader covers its extensions."""
+    out = []
+    for path in sorted((ASSETS / "samples/Models").glob("*/glTF/*.gltf")) + sorted((ASSETS / "generated/Output/Positive").glob("*/*.gltf")):
+        g = reader.Gltf(path)
+        if path_of(path.stem) == path and path.stem not in names and not OUTSIDE & set(g.get("extensionsUsed")) and len(reader.pose(g)[0]):
+            out.append(path.stem)
+    return out
 
 
 what = sys.argv[1]
@@ -225,3 +246,5 @@ else:
         poses()
     elif what == "faults":
         faults(names)
+    elif what == "wide":
+        still(others(names), "wide")
