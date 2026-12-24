@@ -1,0 +1,473 @@
+"""`e3d view` in a real ph pane and in a terminal of its own, with real keys. The pictures that arrive are held against `draw`.
+
+ph is a daemon of this check, with its own socket and HOME in ./tmp. The window it is seen in is played by this script, which answers as Ghostty would and reads what a terminal would show. The owner's ph is not involved.
+"""
+import base64, fcntl, json, math, os, re, select, shutil, signal, struct, subprocess, termios, time
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from look import COLOUR, NEON, PLAIN, mixed
+from tool import ASSETS, CLEAN, E3D, TMP, Made, ask, run
+
+MODELS = ASSETS / "samples/Models"
+MAN, TRUCK = (MODELS / f"{name}/glTF/{name}.gltf" for name in ("CesiumMan", "CesiumMilkTruck"))
+FOLDER = TMP / "view"
+PH = Path.home() / ".local/bin/ph"
+KEYS = {"left": b"\x1b[D", "right": b"\x1b[C", "up": b"\x1b[A", "down": b"\x1b[B"}
+PICTURE = re.compile(rb"\x1b_G([^;\x1b]*);?([^\x1b]*)\x1b\\")
+PLACE, HALF = chr(0x10EEEE), chr(0x2580)
+TOKEN = re.compile(r"\x1b\[([?>=]?)([0-9;]*)([@-~])|\x1b_.*?\x1b\\|\x1b.|(.)", re.S)
+
+
+class Screen:
+    """The cells of a terminal, as far as the output of e3d needs one."""
+
+    def __init__(self):
+        self.cells, self.at, self.colours, self.modes = {}, [0, 0], [None, None], {}
+
+    def feed(self, text):
+        for m in TOKEN.finditer(text):
+            private, numbers, end, char = m[1], m[2], m[3], m[4]
+            if char == "\n":
+                self.at[0] += 1
+            elif char == "\r":
+                self.at[1] = 0
+            elif char and ord(char) >= 32 and not 0x300 <= ord(char) < 0x370:
+                self.cells[tuple(self.at)] = (char, *self.colours)
+                self.at[1] += 1
+            elif end:
+                n = [int(x or 0) for x in numbers.split(";")]
+                if end == "H":
+                    self.at = [max(n[0], 1) - 1, max(n[1] if len(n) > 1 else 1, 1) - 1]
+                elif end == "J" or (end == "h" and private and 1049 in n):
+                    self.cells = {}
+                elif end == "K":
+                    self.cells = {k: v for k, v in self.cells.items() if k[0] != self.at[0] or k[1] < self.at[1]}
+                elif end == "m" and not private:
+                    if n[0] == 0:
+                        self.colours = [None, None]
+                    for i in range(0, len(n) - 4, 5):
+                        self.colours[n[i] == 48] = tuple(n[i + 2 : i + 5])
+                if private and end in "hl":
+                    self.modes |= {k: end == "h" for k in n}
+
+    def row(self, y):
+        cells = {x: c[0] for (r, x), c in self.cells.items() if r == y}
+        return "".join(cells.get(x, " ") for x in range(max(cells, default=-1) + 1)).rstrip()
+
+
+class Terminal:
+    """A program in a pseudo-terminal. `says` is what this terminal answers: ghostty, plain (it answers, but shows no pictures) or nothing."""
+
+    def __init__(self, *argv, says="ghostty", env=CLEAN, size=(30, 100)):
+        self.says = says
+        self.fd, self.tty = os.openpty()
+        self.resize(*size)
+        self.before = termios.tcgetattr(self.tty)
+        self.pictures, self.got, self.held, self.code = [], b"", b"", None
+        self.pid = os.fork()
+        if self.pid == 0:
+            os.close(self.fd)
+            os.login_tty(self.tty)
+            os.execve(argv[0], [str(a) for a in argv], env)
+
+    def resize(self, rows, columns):
+        fcntl.ioctl(self.tty, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, columns * 10, rows * 20))
+        if hasattr(self, "pid"):
+            os.kill(self.pid, signal.SIGWINCH)  # as a terminal does; the side of the master would send it by itself
+
+    def listen(self, seconds, until=lambda: False):
+        """Reads for so long, or until something is so, or until the program has ended and all it said is read."""
+        end = time.time() + seconds
+        while time.time() < end and not until():
+            # Once the program is gone there is always something to read, and it is nothing.
+            if part := os.read(self.fd, 1 << 20) if select.select([self.fd], [], [], 0.004)[0] else b"":
+                self.got += part
+                self.answer(part)
+            elif self.code is not None:
+                break
+            else:
+                pid, status = os.waitpid(self.pid, os.WNOHANG)
+                self.code = os.waitstatus_to_exitcode(status) if pid else None
+        return until()
+
+    def answer(self, part):
+        self.held += part
+        end = 0
+        for m in re.finditer(PICTURE.pattern + rb"|\x1b\[c|\x1b\[16t|\x1b\[>0?q|\x1b\[\?u", self.held):
+            end = m.end()
+            if m[1] is None:
+                name = b"\x1bP>|ghostty 1.4.0\x1b\\"
+                known = {b"\x1b[c": b"\x1b[?62c", b"\x1b[16t": b"\x1b[6;20;10t", b"\x1b[>q": name, b"\x1b[>0q": name, b"\x1b[?u": b"\x1b[?0u"}
+                if self.says == "ghostty" or (self.says == "plain" and m[0] == b"\x1b[c"):
+                    os.write(self.fd, known[m[0]])
+                continue
+            keys = dict(k.split(b"=", 1) for k in m[1].split(b",") if b"=" in k)
+            if keys.get(b"a") == b"q" and self.says == "ghostty":
+                os.write(self.fd, b"\x1b_Gi=%s;OK\x1b\\" % keys[b"i"])
+            elif keys.get(b"a") == b"T" and keys.get(b"t") == b"f" and keys.get(b"f") == b"24":
+                size = (int(keys[b"s"]), int(keys[b"v"]))
+                pixels = Path(base64.b64decode(m[2]).decode()).read_bytes()
+                if len(pixels) == size[0] * size[1] * 3:
+                    self.pictures.append((time.time(), size, pixels, (int(keys[b"c"]), int(keys[b"r"]))))
+        # A command may still be coming in.
+        self.held = self.held[max(end, len(self.held) - 8192) :]
+
+    def key(self, name):
+        os.write(self.fd, KEYS.get(name, name.encode()))
+        return time.time()
+
+    def settle(self, quiet=0.7, most=30):
+        """Reads until no picture has come for a while. Gives the last one."""
+        self.listen(most, lambda: self.pictures and time.time() - self.pictures[-1][0] > quiet)
+        return self.pictures[-1] if self.pictures else (0, (0, 0), b"", (0, 0))
+
+    def screen(self):
+        screen = Screen()
+        screen.feed(self.got.decode(errors="replace"))
+        return screen
+
+    def ended(self, seconds=20):
+        """The exit code, or None if it does not end."""
+        self.listen(seconds)
+        code = self.code
+        if code is None:
+            os.kill(self.pid, signal.SIGKILL)
+            self.listen(20)  # a program cannot end before somebody has read what it said
+        return code
+
+    def close(self):
+        os.close(self.fd)
+        os.close(self.tty)
+
+
+def view(*args, says="ghostty", env={}, size=(30, 100)):
+    """e3d view in a terminal of its own, with a folder for its files that nobody else uses."""
+    files = FOLDER / "files"
+    shutil.rmtree(files, ignore_errors=True)
+    files.mkdir(parents=True)
+    return Terminal(E3D, "view", *args, "--threads", "2", says=says, env=CLEAN | {"TMPDIR": str(files)} | env, size=size)
+
+
+def middle(file):
+    """The middle of the box round all that a still file draws, from the numbers in it."""
+    tree, low, high = json.loads(file.read_text()), np.full(3, np.inf), np.full(3, -np.inf)
+    data = [base64.b64decode(b["uri"].split(",", 1)[1]) if b["uri"].startswith("data:") else (file.parent / b["uri"]).read_bytes() for b in tree["buffers"]]
+
+    def walk(number, above):
+        nonlocal low, high
+        node = tree["nodes"][number]
+        here = np.array(node["matrix"], float).reshape(4, 4).T if "matrix" in node else np.eye(4)
+        if "rotation" in node:
+            x, y, z, w = np.array(node["rotation"], float) / np.linalg.norm(node["rotation"])
+            here[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+        here[:3, :3] *= node.get("scale", (1, 1, 1))
+        here[:3, 3] += node.get("translation", (0, 0, 0))
+        here = above @ here
+        for part in tree["meshes"][node["mesh"]]["primitives"] if "mesh" in node else ():
+            points = tree["accessors"][part["attributes"]["POSITION"]]
+            where = tree["bufferViews"][points["bufferView"]]
+            start, step = where.get("byteOffset", 0) + points.get("byteOffset", 0), where.get("byteStride", 12)
+            found = np.array([struct.unpack_from("<3f", data[where["buffer"]], start + i * step) for i in range(points["count"])], float)
+            seen = found @ here[:3, :3].T + here[:3, 3]
+            low, high = np.minimum(low, seen.min(0)), np.maximum(high, seen.max(0))
+        for child in node.get("children", ()):
+            walk(child, here)
+
+    for root in tree["scenes"][tree.get("scene", 0)]["nodes"]:
+        walk(root, np.eye(4))
+    return (low + high) / 2
+
+
+def turned(eye, look, about, keys):
+    """Where the eye is and what it looks at after some keys, by the words of COMMANDS.md."""
+    eye, look = np.array(eye, float) - about, np.array(look, float) - about
+    for key in keys:
+        if key in "+-":
+            near = eye * (0.8 if key == "+" else 1.25)
+            eye, look = near, look + near - eye
+            continue
+        forward = (look - eye) / np.linalg.norm(look - eye)
+        side = np.cross(forward, (0, 1, 0))
+        axis, angle = (np.array([0, 1.0, 0]), 10 if key == "right" else -10) if key in ("left", "right") else (side / np.linalg.norm(side), 10 if key == "down" else -10)
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        eye, look = (v * c + np.cross(axis, v) * s + axis * axis.dot(v) * (1 - c) for v in (eye, look))
+    return eye + about, look + about
+
+
+def own_camera(eye, look):
+    return f"eye={','.join(map(repr, map(float, eye)))} look={','.join(map(repr, map(float, look)))} fov=45"
+
+
+def drawn(scene, size, *wants):
+    """The pixels that draw gives for each of the wants, which are options."""
+    files = [FOLDER / f"want{i}.png" for i in range(len(wants))]
+    answers = ask(scene, [f'draw "{f}" size={size[0]}x{size[1]} threads=2 {w}' for f, w in zip(files, wants)])
+    assert all(a == {"ok": True} for a in answers), answers
+    return [Image.open(f).convert("RGB").tobytes() for f in files]
+
+
+def same(picture, want):
+    """None if both have the same bytes."""
+    if picture == want:
+        return None
+    if len(picture) != len(want):
+        return f"{len(picture)} bytes and not {len(want)}"
+    a, b = (np.frombuffer(p, np.uint8).astype(int) for p in (picture, want))
+    return f"{(a != b).sum()} of {len(b)} bytes differ, by up to {abs(a - b).max()}"
+
+
+def in_ph():
+    """The real event: somebody starts e3d view in a ph pane, looks, types, stops time and quits."""
+    home = FOLDER / "ph"
+    shutil.rmtree(home, ignore_errors=True)
+    for folder in ("home/stores", "files"):
+        (home / folder).mkdir(parents=True)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home / "home"), "LANG": "en_US.UTF-8", "SHELL": "/bin/sh", "PH_DEFAULT_CMD": "/bin/sh", "PH_SOCK": str(home / "s"), "PH_DIR": str(home / "home"), "PH_STORES": str(home / "home/stores"), "TERM": "xterm-ghostty", "TMPDIR": str(home / "files")}
+    env |= {k: os.environ[k] for k in ("E3D_FAULT",) if k in os.environ}
+    ph = lambda *a: subprocess.run([PH, *map(str, a)], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
+    daemon = subprocess.Popen([PH, "daemon", home / "s", home / "layout.json", home / "log.jsonl"], env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    window = None
+    try:
+        for _ in range(200):
+            if (home / "s").exists():
+                break
+            time.sleep(0.1)
+        pane = ph("new")
+        window = Terminal(PH, "attach", env=env, size=(50, 160))
+        window.listen(2.5)
+        eye, look = (4, 2.5, 6), (0, 1, 0)
+        start = lambda scene, *more: ph("send", pane, " ".join(map(str, [E3D, "view", scene, "--threads", "2", *more])) + '; echo "ended"_$?', "--enter")
+
+        start(TRUCK, "--eye", "4,2.5,6", "--look", "0,1,0")
+        _, size, first, _ = window.settle(1.5)
+        about = middle(TRUCK)
+        want = drawn(TRUCK, size, own_camera(eye, look), *(own_camera(*turned(eye, look, about, keys)) for keys in (["right"], ["right", "up"], ["right", "up", "+"]))) if first else [b""] * 4
+        yield "the first picture is that of draw", same(first, want[0]) if first else "no picture came"
+        for name, wanted in zip(("right", "up", "+"), want[1:]):
+            before = len(window.pictures)
+            window.key(name)
+            came = window.listen(10, lambda: len(window.pictures) > before)
+            yield f"after the key {name} the picture is that of draw", same(window.settle(1)[2], wanted) if came else "no picture came"
+        before = len(window.pictures)
+        window.listen(2)
+        yield "at rest no picture is sent", None if len(window.pictures) == before else f"{len(window.pictures) - before} in 2 s"
+        window.key("q")
+        window.listen(1)
+        ph("wait", pane, "--text", "ended_0", "--timeout", "20")
+        text = ph("read", pane)
+        yield "q ends it with 0, and the pane is as it was", None if re.search(r"^ended_0", text, re.M) and "e3d view" in text and PLACE not in text else f"{text[-200:]!r}"
+        left = list((home / "files").rglob("*"))
+        yield "no file is left", None if not left else f"{left[:3]}"
+
+        ph("send", pane, "clear", "--enter")
+        before = len(window.pictures)
+        start(MAN, "--play", "0")
+        window.listen(20, lambda: len(window.pictures) > before + 5)
+        begin, now = len(window.pictures), time.time()
+        window.listen(3)
+        rate = (len(window.pictures) - begin) / (time.time() - now)
+        yield "a walking man moves at 30 pictures a second", None if 26 <= rate <= 32 else f"{rate:.1f} a second at load {os.getloadavg()[0]:.0f}"
+        window.key(" ")
+        _, size, picture, _ = window.settle(1)
+        text = ph("read", pane)
+        at = re.search(r"(\d+\.\d\d) / \d+\.\d\d s", text)
+        yield "space stops time, at the moment that the line says", same(picture, drawn(MAN, size, f"play=0 time={at[1]}")[0]) if at else f"no time in {text[-200:]!r}"
+        before = len(window.pictures)
+        window.key(" ")
+        window.listen(1.5)
+        yield "space again and time goes on", None if len(window.pictures) > before + 10 else f"{len(window.pictures) - before} pictures in 1.5 s"
+        window.key("\x03")
+        window.listen(1)
+        ph("wait", pane, "--text", "ended_0", "--timeout", "20")
+        text, left = ph("read", pane), list((home / "files").rglob("*"))
+        yield "ctrl-c ends it too", None if re.search(r"^ended_0", text, re.M) and not left else f"{text[-200:]!r} {left[:3]}"
+    finally:
+        if window:
+            os.kill(window.pid, signal.SIGTERM)
+            window.ended()
+            window.close()
+        daemon.terminate()
+        daemon.wait(20)
+
+
+def halves(screen, rows, columns):
+    """The picture that half blocks make: the upper half of a cell has the first colour, the lower one the second."""
+    out = np.zeros((rows * 2, columns, 3), np.uint8)
+    for (y, x), (char, upper, lower) in screen.cells.items():
+        if y < rows and x < columns:
+            if char != HALF or None in (upper, lower):
+                return b""
+            out[y * 2, x], out[y * 2 + 1, x] = upper, lower
+    return out.tobytes()
+
+
+def outside():
+    """The same in other terminals."""
+    t = view(TRUCK)
+    _, size, picture, cells = t.settle()
+    yield "a terminal that shows pictures gets one", same(picture, drawn(TRUCK, size, "")[0]) if picture else "no picture came"
+    yield "it fills all but the last row, and is no larger than 640x400", None if cells == (100, 29) and max(size[0] / 640, size[1] / 400) == 1 and abs(size[0] / size[1] - 1000 / 580) < 0.01 else f"{size} over {cells}"
+    marks = [c for c in t.screen().cells.values() if c[0] == PLACE]
+    yield "its cells stand on the screen", None if len(marks) == 2900 else f"{len(marks)} of 2900"
+    before = len(t.pictures)
+    t.resize(20, 60)
+    t.listen(5, lambda: len(t.pictures) > before)
+    _, size, picture, cells = t.settle()
+    yield "a smaller terminal gets a smaller picture", same(picture, drawn(TRUCK, size, "")[0]) if cells == (60, 19) and abs(size[0] / size[1] - 600 / 380) < 0.01 else f"{size} over {cells}"
+    t.key("q")
+    code, screen, left = t.ended(), t.screen(), list((FOLDER / "files").iterdir())
+    good = code == 0 and termios.tcgetattr(t.tty) == t.before and screen.modes.get(1049) is False and screen.modes.get(25) is True and not left
+    yield "q leaves the terminal as it was, and no file", None if good else f"exit {code}, modes {screen.modes}, {left}"
+    t.close()
+
+    for says, name in (("plain", "a terminal that shows no pictures"), ("nothing", "a terminal that says nothing")):
+        t = view(TRUCK, says=says, size=(24, 70))
+        t.listen(20, lambda: b"\x1b[?2026l" in t.got)
+        t.listen(0.5)
+        want = drawn(TRUCK, (70, 46), "")[0]
+        yield f"{name} gets half blocks", same(halves(t.screen(), 23, 70), want) if not t.pictures else "it got pictures"
+        before = len(t.got)
+        t.key("left")
+        t.listen(1.5)
+        moved = halves(t.screen(), 23, 70)
+        t.key("right")
+        t.listen(1.5)
+        yield f"{name} gets another picture for left, and the first again for right", same(halves(t.screen(), 23, 70), want) if len(t.got) > before and moved != want else "nothing moved"
+        t.key("\x03" if says == "plain" else "q")
+        code = t.ended()
+        yield f"{name} is left as it was", None if code == 0 and termios.tcgetattr(t.tty) == t.before else f"exit {code}"
+        t.close()
+
+
+def motion():
+    """What arrives during the 200 ms of a key: a bright post on the near side tells how far the camera has turned."""
+    made = Made([{"mesh": 0}, {"mesh": 1}])
+    white = {"name": "One", "extensions": {"KHR_materials_unlit": {}}, "doubleSided": True}
+    made.json |= {"extensionsUsed": ["KHR_materials_unlit"], "materials": [white, white | {"pbrMetallicRoughness": {"baseColorFactor": [0, 0, 0, 1]}}]}
+    for z, material in ((2, 0), (-2, 1)):  # the black one keeps the middle at 0
+        made.mesh([[-0.1, -1, z], [0.1, -1, z], [0.1, 1, z], [-0.1, 1, z]], [0, 1, 2, 0, 2, 3], material)
+    scene = made.save("post")
+    t = view(scene, "--eye", "0,0,9", "--look", "0,0,0", "--background", "0,0,0")
+    _, size, _, _ = t.settle()
+    if not t.pictures:
+        yield "a picture", "none came"
+        t.ended(1)
+        t.close()
+        return
+
+    def place(pixels):
+        bright = np.frombuffer(pixels, np.uint8).reshape(size[1], size[0], 3)[size[1] // 2, :, 0].astype(float)
+        return (bright * np.arange(size[0])).sum() / bright.sum()
+
+    angles = np.arange(-1, 21.5, 0.5)
+    spin = lambda a: own_camera((9 * math.sin(math.radians(a)), 0, 9 * math.cos(math.radians(a))), (0, 0, 0))
+    table = np.array([place(p) for p in drawn(scene, size, *(f"{spin(a)} background=0,0,0" for a in angles))])
+    assert (np.diff(table) < 0).all()
+    turn = lambda pixels: float(np.interp(-place(pixels), -table, angles))
+
+    begin, pressed = len(t.pictures), t.key("right")
+    t.listen(1.2)
+    came = [(when - pressed, turn(pixels)) for when, _, pixels, _ in t.pictures[begin:]]
+    yield "a key makes several pictures", None if len(came) >= 4 else f"{len(came)}"
+    yield "they go one way, and end 10 degrees on", None if came and all(a[1] <= b[1] + 0.05 for a, b in zip(came, came[1:])) and abs(came[-1][1] - 10) < 0.05 else f"{came}"
+    # Each picture says at which moment of the 200 ms it was worked out. These moments have to be as far apart as the pictures.
+    moments = [(when, 0.2 * (1 - max(1 - share / 10, 0) ** 0.25)) for when, share in came if 0.5 < share < 9.95]
+    late = [when - moment for when, moment in moments]
+    yield "fast, then settling: 1 - (1 - u)^4 over 200 ms", None if len(late) >= 3 and max(late) - min(late) < 0.03 else f"{[(round(a, 3), round(b, 3)) for a, b in moments]}"
+    yield "it is over in time", None if came and 0.15 < came[-1][0] < 0.45 else f"{came[-1:]}"
+
+    t.key("left")
+    t.settle()
+    begin = len(t.pictures)
+    t.key("right")
+    t.listen(0.08)
+    t.key("right")
+    t.listen(1.2)
+    came = [turn(pixels) for _, _, pixels, _ in t.pictures[begin:]]
+    yield "a second key goes on from where the picture is, and both count", None if came and all(a <= b + 0.05 for a, b in zip(came, came[1:])) and abs(came[-1] - 20) < 0.05 and max(b - a for a, b in zip([0] + came, came)) < 14 else f"{came}"
+
+    def processor():
+        """Of the program and all it has started and that has ended."""
+        out = subprocess.run(["/bin/ps", "-S", "-o", "time=", "-p", str(t.pid)], capture_output=True, text=True).stdout.strip()
+        return sum(float(x) * 60**i for i, x in enumerate(reversed(out.split(":"))))
+
+    sent, before = len(t.got), processor()
+    t.listen(4)
+    used = processor() - before
+    yield "at rest it sends nothing", None if len(t.got) == sent else f"{t.got[sent:][:80]!r}"
+    yield "at rest it costs under 2% of a processor", None if used <= 0.08 else f"{used:.2f} s in 4 s"
+    t.key("q")
+    t.ended()
+    t.close()
+
+
+def line():
+    """The line under the picture."""
+    for in_ph in (False, True):
+        t = view(MAN, "--play", "0", env={"PH_PANE": "p1"} if in_ph else {})
+        t.listen(20, lambda: len(t.pictures) > 20)
+        t.key(" ")
+        t.listen(1)
+        t.key(" ")
+        t.listen(0.6)
+        where = "in ph" if in_ph else "in a terminal"
+        # The cells that stand for the picture have its number as their colour.
+        text = re.sub(r"\x1b\[38;2;[0-9;]*m" + PLACE + r"[^\x1b]*", "", re.sub(r"\x1b_.*?\x1b\\", "", t.got.decode(), flags=re.S))
+        colours = {tuple(map(int, m)) for m in re.findall(r"[34]8;2;(\d+);(\d+);(\d+)", text)}
+        ours = colours - PLAIN - NEON - {(16, 8, 26)}
+        odd = [c for c in ours if not mixed(c)]
+        wrong = f"{odd[0]} is not in LOOK.md" if odd else None
+        if in_ph and (ours or not NEON <= colours):
+            wrong = wrong or f"{sorted(colours)[:4]}"
+        if not in_ph and (colours & NEON or not ours):
+            wrong = wrong or "neon, or no purple"
+        yield f"its colours {where}", wrong
+        states = {(79, 163, 255): "working", (138, 138, 138): "idle"}
+        yield f"it marks both states {where}", None if set(states) <= colours else f"only {[v for k, v in states.items() if k in colours]}"
+        last = t.screen().row(29)
+        yield f"it has the name, the time and the keys {where}", None if all(w in last for w in ("CesiumMan", " / 2.00 s", "space", "q", "━")) and last.startswith("  ") and len(last) < 100 else f"{last!r}"
+        t.key("q")
+        t.ended()
+        t.close()
+
+    t = view(MAN, "--play", "0", env={"NO_COLOR": "1"})
+    t.listen(20, lambda: len(t.pictures) > 3)
+    last = {k: c for k, c in t.screen().cells.items() if k[0] == 29}
+    yield "with NO_COLOR it is plain", None if last and all(c[1:] == (None, None) for c in last.values()) else f"{list(last.items())[:3]}"
+    t.key("q")
+    t.ended()
+    t.close()
+
+    for columns in (100, 60, 30, 8):
+        t = view(MAN, "--play", "0", size=(12, columns))
+        t.listen(20, lambda: len(t.pictures) > 3)
+        out = [y for y, x in t.screen().cells if x >= columns or y >= 12]
+        yield f"it fits {columns} columns", None if not out and t.pictures else "it is too long"
+        t.key("q")
+        t.ended()
+        t.close()
+
+
+def refused():
+    out = run("view", TRUCK)
+    good = out.returncode == 1 and not out.stdout and out.stderr.count("\n") == 1 and "terminal" in out.stderr
+    yield "in a pipe", None if good else f"exit {out.returncode}: {out.stdout[:100]!r}{out.stderr}"
+    for name, args, env in (("in a dumb terminal", [TRUCK], {"TERM": "dumb"}), ("a scene that is not there", [FOLDER / "none.gltf"], {}), ("an animation it lacks", [TRUCK, "--play", "dance"], {})):
+        t = view(*args, env=env)
+        code = t.ended()
+        text = COLOUR.sub("", t.got.decode()).replace("\r", "")
+        good = code == 1 and text.count("\n") == 1 and "\x1b" not in text and "not built" not in text and termios.tcgetattr(t.tty) == t.before
+        yield name, None if good else f"exit {code}: {text[:100]!r}"
+        t.close()
+
+
+def checks():
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    yield "in the real ph, with real keys", "program", in_ph()
+    yield "in other terminals", "own", outside()
+    yield "the motion of LOOK.md", "own", motion()
+    yield "the line under the picture", "own", line()
+    yield "where it cannot run", "own", refused()
