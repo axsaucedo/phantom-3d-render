@@ -12,8 +12,8 @@ enum Kind {
     Flag,
     /// A whole number of at least this.
     Whole(i64),
-    /// The step of a buffer view: 4 to 252, and a multiple of 4.
-    Stride,
+    /// A whole number in a range, and a multiple of the last one.
+    Steps(i64, i64, i64),
     /// A number from the first to the second, both included.
     Number(f64, f64),
     /// A number greater than the first and at most the second.
@@ -92,7 +92,10 @@ const BLOCKS: &[(&str, &[Field])] = &[
     ("Animation Sampler", &[must("input", Index("accessors")), may("interpolation", Text), must("output", Index("accessors"))]),
     ("Asset", &[may("copyright", Text), may("generator", Text), may("minVersion", Text), must("version", Text)]),
     ("Buffer", &[must("byteLength", Whole(1)), may("uri", Text)]),
-    ("Buffer View", &[must("buffer", Index("buffers")), must("byteLength", Whole(1)), may("byteOffset", Whole(0)), may("byteStride", Stride), may("target", Whole(i64::MIN))]),
+    (
+        "Buffer View",
+        &[must("buffer", Index("buffers")), must("byteLength", Whole(1)), may("byteOffset", Whole(0)), may("byteStride", Steps(4, 252, 4)), may("target", Whole(i64::MIN))],
+    ),
     ("Camera", &[may("orthographic", ByType("Camera Orthographic")), may("perspective", ByType("Camera Perspective")), must("type", Text)]),
     ("Camera Orthographic", &[must("xmag", ANY), must("ymag", ANY), must("zfar", Above(0.0, MAX)), must("znear", Number(0.0, MAX))]),
     ("Camera Perspective", &[may("aspectRatio", Above(0.0, MAX)), must("yfov", Above(0.0, MAX)), may("zfar", Above(0.0, MAX)), must("znear", Above(0.0, MAX))]),
@@ -126,7 +129,7 @@ const BLOCKS: &[(&str, &[Field])] = &[
     ("Mesh", &[must("primitives", List("Mesh Primitive")), may("weights", Numbers(0, -MAX, MAX))]),
     (
         "Mesh Primitive",
-        &[must("attributes", Accessors), may("indices", Index("accessors")), may("material", Index("materials")), may("mode", Whole(i64::MIN)), may("targets", Targets)],
+        &[must("attributes", Accessors), may("indices", Index("accessors")), may("material", Index("materials")), may("mode", Steps(0, 6, 1)), may("targets", Targets)],
     ),
     (
         "Node",
@@ -212,6 +215,9 @@ impl Walk<'_> {
     }
 
     fn extension(&mut self, block: &str, name: &str, inside: &Value, at: &str) {
+        if !inside.is_object() {
+            self.wrong(at, "an object");
+        }
         if !used(self.json).iter().any(|used| used == name) {
             return self.error("UNDECLARED_EXTENSION", at, format!("{name} is not in extensionsUsed."));
         }
@@ -221,9 +227,6 @@ impl Walk<'_> {
                 self.error("UNEXPECTED_EXTENSION_OBJECT", at, format!("{name} has no place in {block}."));
             }
         } else {
-            if !inside.is_object() {
-                self.wrong(at, "an object");
-            }
             if place == "Node KHR_lights_punctual" && self.json["extensions"].get(name).is_none() {
                 self.error("UNSATISFIED_DEPENDENCY", at, "The document has no lights.".into());
             }
@@ -244,10 +247,10 @@ impl Walk<'_> {
                 None => self.wrong(at, "a whole number"),
                 Some(n) => self.range(n >= *least, at, n as f64),
             },
-            Stride => match int(value) {
+            Steps(least, most, step) => match int(value) {
                 None => self.wrong(at, "a whole number"),
-                Some(n) if (4..=252).contains(&n) && n % 4 != 0 => self.error("VALUE_MULTIPLE_OF", at, format!("{n} is not a multiple of 4.")),
-                Some(n) => self.range((4..=252).contains(&n), at, n as f64),
+                Some(n) if (*least..=*most).contains(&n) && n % step != 0 => self.error("VALUE_MULTIPLE_OF", at, format!("{n} is not a multiple of {step}.")),
+                Some(n) => self.range((*least..=*most).contains(&n), at, n as f64),
             },
             Number(least, most) => match number(value) {
                 None => self.wrong(at, "a number"),

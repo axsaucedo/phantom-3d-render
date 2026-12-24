@@ -1,6 +1,6 @@
 //! What is wrong with meshes: names and formats of attributes, morph targets, indices, texture coordinates, and the numbers in them.
 
-use super::check::{Check, UNIT_VECTOR, below, objects};
+use super::check::{Check, UNIT_VECTOR, below, holds, objects, stride};
 use super::open::{EXTENSIONS, Issue, list, shape, size, whole};
 use super::schema::{int, used};
 use serde_json::{Map, Value};
@@ -135,6 +135,7 @@ impl Check<'_> {
             }
             self.vectors(n, name, &at);
         }
+        self.indices(part, vertices.unwrap_or(0), &format!("{at}/indices"));
         for (t, target) in objects(part, "targets").iter().enumerate() {
             for (name, index) in target.as_object().unwrap_or(&none) {
                 let at = below(&format!("{at}/targets/{t}"), name);
@@ -153,7 +154,6 @@ impl Check<'_> {
                 }
             }
         }
-        self.indices(part, vertices.unwrap_or(0), &format!("{at}/indices"));
         self.coordinates(part, sets(attributes, "TEXCOORD").unwrap_or(0), &format!("{at}/material"));
         if let (Some(joints), Ok(count)) = (joints, sets(attributes, "JOINTS")) {
             self.bones(attributes, count, joints, &all);
@@ -176,10 +176,10 @@ impl Check<'_> {
             self.error("MESH_PRIMITIVE_ATTRIBUTES_ACCESSOR_UNSIGNED_INT", at, "No attribute has UNSIGNED_INT.");
         }
         let Some((view, holder)) = self.get("bufferViews", &accessor["bufferView"]) else { return };
-        let stride = whole(&holder["byteStride"]);
+        let stride = stride(holder);
         let element = accessor["type"].as_str().and_then(shape).zip(whole(&accessor["componentType"]).and_then(size));
         let length = element.map_or(0, |((columns, rows), size)| columns * rows * size);
-        if whole(&accessor["byteOffset"]).is_some_and(|n| n % 4 != 0) || (stride.is_none() && length % 4 != 0) {
+        if whole(&accessor["byteOffset"]).is_some_and(|n| n % 4 != 0) || (stride.is_none() && !length.is_multiple_of(4)) {
             self.error("MESH_PRIMITIVE_ACCESSOR_UNALIGNED", at, "Each attribute of a vertex starts at a multiple of 4 bytes.");
         }
         if *first.entry(view).or_insert(n) != n && stride.is_none() {
@@ -301,8 +301,9 @@ impl Check<'_> {
 pub fn bound(accessor: &Value, name: &str) -> bool {
     let numbers = list(accessor, name);
     let width = accessor["type"].as_str().and_then(shape).map(|(columns, rows)| columns * rows);
-    let known = whole(&accessor["componentType"]).and_then(size).is_some();
-    known && Some(numbers.len()) == width && numbers.iter().all(Value::is_number)
+    let component = whole(&accessor["componentType"]).unwrap_or(0);
+    let good = |n: &Value| if component == 5126 { n.is_number() } else { int(n).is_some_and(|n| holds(component, n)) };
+    size(component).is_some() && Some(numbers.len()) == width && numbers.iter().all(good)
 }
 
 pub fn length(vector: &[f32]) -> f64 {

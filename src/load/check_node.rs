@@ -72,7 +72,7 @@ impl<'a> Check<'a> {
 
     fn node_mesh(&mut self, node: &Value, at: &str) {
         for name in ["skin", "weights"] {
-            if node.get(name).is_some() && node.get("mesh").is_none() {
+            if node.get(name).is_some() && whole(&node["mesh"]).is_none() {
                 self.error("UNSATISFIED_DEPENDENCY", format!("{at}/{name}"), "This needs a mesh.");
             }
         }
@@ -109,11 +109,8 @@ impl<'a> Check<'a> {
     }
 
     fn joints(&mut self, skin: &Value, parents: &[Option<usize>], at: &str) {
-        if list(skin, "joints").is_empty() {
-            return;
-        }
         let shared = self.shared(skin, parents);
-        if shared.is_empty() {
+        if shared.is_empty() && !list(skin, "joints").is_empty() {
             self.error("SKIN_NO_COMMON_ROOT", format!("{at}/joints"), "No node is above all joints.");
         }
         if self.get("nodes", &skin["skeleton"]).is_some_and(|(n, _)| !shared.contains(&n)) {
@@ -229,10 +226,10 @@ impl<'a> Check<'a> {
         };
         self.wrong_format(values, allowed, "ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_FORMAT", &at);
         let cubic = sampler["interpolation"] == "CUBICSPLINE";
-        let times = self.get("accessors", &sampler["input"]).and_then(|(_, times)| whole(&times["count"]));
+        let times = self.get("accessors", &sampler["input"]).and_then(|(_, times)| whole(&times["count"]).filter(|n| *n > 0));
         // How many weights a key has is only known from the mesh.
         let each = if path == "weights" { targets } else { 1 };
-        if let (Some(times), Some(count)) = (times, whole(&values["count"])) {
+        if let (Some(times), Some(count)) = (times, whole(&values["count"]).filter(|n| *n > 0)) {
             let wanted = times.saturating_mul(each).saturating_mul(if cubic { 3 } else { 1 });
             if each > 0 && count != wanted {
                 self.error("ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_COUNT", &at, format!("There are {count} values where {wanted} are needed."));

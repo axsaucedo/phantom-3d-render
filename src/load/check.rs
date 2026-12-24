@@ -130,7 +130,7 @@ impl<'a> Check<'a> {
         for (i, view) in list(self.json, "bufferViews").iter().enumerate() {
             let at = format!("/bufferViews/{i}");
             let (from, length) = (whole(&view["byteOffset"]).unwrap_or(0), whole(&view["byteLength"]));
-            if let (Some(stride), Some(length)) = (whole(&view["byteStride"]), length) {
+            if let (Some(stride), Some(length)) = (stride(view), length) {
                 if stride > length {
                     self.error("BUFFER_VIEW_TOO_BIG_BYTE_STRIDE", format!("{at}/byteStride"), format!("The stride, {stride}, is longer than the whole view, {length}."));
                 }
@@ -138,7 +138,7 @@ impl<'a> Check<'a> {
                     self.error("BUFFER_VIEW_INVALID_BYTE_STRIDE", format!("{at}/byteStride"), "Only vertices may have a stride.");
                 }
             }
-            let there = self.get("buffers", &view["buffer"]).and_then(|(_, buffer)| whole(&buffer["byteLength"]));
+            let there = self.get("buffers", &view["buffer"]).and_then(|(_, buffer)| whole(&buffer["byteLength"])).filter(|n| *n > 0);
             if let (Some(there), Some(length)) = (there, length) {
                 if from >= there {
                     self.error("BUFFER_VIEW_TOO_LONG", format!("{at}/byteOffset"), format!("It starts at {from} of {there} bytes."));
@@ -200,12 +200,12 @@ impl<'a> Check<'a> {
         let (Some((columns, rows)), Some(count)) = (form, count) else { return };
         let column = if columns > 1 && !crate::fault("padding") { (rows * size).next_multiple_of(4) } else { rows * size };
         let span = column * (columns - 1) + rows * size;
-        let stride = whole(&view["byteStride"]);
+        let stride = stride(view);
         if let Some(stride) = stride.filter(|s| *s < span) {
             self.error("ACCESSOR_SMALL_BYTESTRIDE", at, format!("One element has {span} bytes and the stride only {stride}."));
         }
         let end = stride.unwrap_or(column * columns).saturating_mul(count.saturating_sub(1)).saturating_add(span).saturating_add(offset);
-        match whole(&view["byteLength"]) {
+        match whole(&view["byteLength"]).filter(|n| *n > 0) {
             Some(length) if end > length && offset <= length => self.error("ACCESSOR_TOO_LONG", at, format!("It ends at {end} of {length} bytes.")),
             Some(length) if end <= length => {}
             _ => self.error("ACCESSOR_TOO_LONG", format!("{at}/byteOffset"), format!("Its buffer view ends before byte {offset}.")),
@@ -217,7 +217,7 @@ impl<'a> Check<'a> {
         for name in ["min", "max"] {
             let at = format!("{at}/{name}");
             let Some(value) = accessor.get(name) else { continue };
-            let (Some((columns, rows)), Some(size)) = (form, size(component)) else { continue };
+            let (Some((columns, rows)), Some(_)) = (form, size(component)) else { continue };
             let Some(numbers) = value.as_array() else {
                 self.error("TYPE_MISMATCH", at, "This has to be a list.");
                 continue;
@@ -230,14 +230,12 @@ impl<'a> Check<'a> {
                 self.error("ARRAY_LENGTH_NOT_IN_LIST", at, format!("There have to be {} numbers, not {}.", columns * rows, numbers.len()));
                 continue;
             }
-            let bits = 8 * size as u32;
-            let range = if matches!(component, 5120 | 5122) { -(1i64 << (bits - 1))..1i64 << (bits - 1) } else { 0..1i64 << bits };
             for one in numbers {
                 match (component, number(one), int(one)) {
                     (5126, Some(n), _) if n.is_finite() => {}
                     (5126, Some(n), _) => self.error("VALUE_NOT_IN_RANGE", &at, format!("{n} is out of range.")),
                     (5126, None, _) | (_, _, None) => self.error("ARRAY_TYPE_MISMATCH", &at, format!("{one} is not a number of this type.")),
-                    (_, _, Some(n)) if !range.contains(&n) => self.error("INVALID_GL_VALUE", &at, format!("{n} does not fit the component type.")),
+                    (_, _, Some(n)) if !holds(component, n) => self.error("INVALID_GL_VALUE", &at, format!("{n} does not fit the component type.")),
                     _ => {}
                 }
             }
@@ -351,6 +349,17 @@ impl<'a> Check<'a> {
             }
         }
     }
+}
+
+/// Whether a type of whole numbers has this one.
+pub fn holds(component: usize, n: i64) -> bool {
+    let Some(bits) = size(component).map(|size| 8 * size) else { return false };
+    if matches!(component, 5120 | 5122) { (-(1 << (bits - 1))..1 << (bits - 1)).contains(&n) } else { (0..1 << bits).contains(&n) }
+}
+
+/// The bytes from one element of a buffer view to the next, if it says so and may.
+pub fn stride(view: &Value) -> Option<usize> {
+    whole(&view["byteStride"]).filter(|n| (4..=252).contains(n))
 }
 
 /// A list of objects. With anything else in it, it counts as not there.
