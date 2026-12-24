@@ -4,7 +4,7 @@
 # ///
 """Plants one fault at a time in a test build and shows that a check notices: a case that passed does not pass any more.
 
-`make faults` builds the program first. The program reads E3D_FAULT only in that build. A fault that nothing notices is a missing check.
+`make faults` builds the program first, and `make faults TOPIC=light` plants only those of one topic. The program reads E3D_FAULT only in that build. A fault that nothing notices is a missing check.
 """
 import json, os, subprocess, sys
 from pathlib import Path
@@ -85,6 +85,8 @@ def passed(topic, fault):
 
 missed, healthy = 0, {}
 for fault, topic, what in FAULTS:
+    if sys.argv[1:] and topic not in sys.argv[1:]:
+        continue
     if topic not in healthy:
         healthy[topic] = passed(topic, "")
     lost = healthy[topic] - passed(topic, fault)

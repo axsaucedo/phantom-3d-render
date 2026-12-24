@@ -43,6 +43,6 @@ look: build ## show every screen of the program, for the owner to judge
 holdout: build ## run the checks that no builder reads
 	@uv run -q holdout/run.py
 
-faults: ## plant one fault at a time and show that a check notices
+faults: ## plant one fault at a time and show that a check notices, or those of one TOPIC
 	@cargo build -q --release -j 2 --features faults --target-dir target/faults
-	@uv run -q check/faults.py
+	@uv run -q check/faults.py $(TOPIC)
