@@ -34,7 +34,7 @@ UV = 1e-4
 
 VIEWS = {"front": (0.6, 0.45, 1.0), "behind": (-0.7, -0.35, -1.0)}
 YFOV = 0.8
-HERE = Path(__file__).parent
+CHECK = Path(__file__).resolve().parents[6] / "check"  # blender_rays.py and models.json live on there
 ASSETS = Path(os.environ["ENGINE_ASSETS"])
 OUT = Path("tmp/blender-reference")
 BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
@@ -81,7 +81,7 @@ def write_list():
             continue
         if 0 < len(reader.pose(g)[0]) <= BIGGEST:
             names.append(folder.name)
-    (HERE / "models.json").write_text(json.dumps(names, indent=0, ensure_ascii=False) + "\n")
+    (CHECK / "models.json").write_text(json.dumps(names, indent=0, ensure_ascii=False) + "\n")
     print(len(names), "models")
 
 
@@ -101,7 +101,7 @@ def ask(name, jobs):
         questions.write_text(text)
         began = time.time()
         with open(OUT / f"{name}.log", "w") as log:
-            subprocess.run([BLENDER, "--background", "--factory-startup", "--threads", "2", "--python", HERE / "blender_rays.py", "--", questions, answers],
+            subprocess.run([BLENDER, "--background", "--factory-startup", "--threads", "2", "--python", CHECK / "blender_rays.py", "--", questions, answers],
                            stdout=log, stderr=subprocess.STDOUT, check=True)
         print(f"Blender answered {len(jobs)} jobs in {time.time() - began:.0f} s")
     return np.load(answers)
@@ -237,7 +237,7 @@ what = sys.argv[1]
 if what == "list":
     write_list()
 else:
-    names = json.loads((HERE / "models.json").read_text())
+    names = json.loads((CHECK / "models.json").read_text())
     if what == "still":
         still(names, "still")
     elif what == "scene":

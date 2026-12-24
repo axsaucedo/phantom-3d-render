@@ -1,0 +1,286 @@
+//! Turns a file without errors into nodes of the tree. What a node needs it holds by itself, so nothing later asks the file again.
+
+use super::open::{Elements, File, list, whole};
+use crate::draw::view::{Camera, Lens};
+use crate::scene::tree::{Node, Place, Tree};
+use glam::{DMat4, DQuat, Vec3};
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+pub struct Mesh {
+    pub parts: Vec<Part>,
+}
+
+/// One primitive that is made of triangles.
+pub struct Part {
+    pub points: Vec<Vec3>,
+    /// Empty if the file has none.
+    pub normals: Vec<Vec3>,
+    /// The changing shapes: what each adds to the points and the normals. Either may be empty.
+    pub shapes: Vec<(Vec<Vec3>, Vec<Vec3>)>,
+    /// Sets of four bones for each point: numbers in the skin, and weights.
+    pub bones: Vec<(Vec<u32>, Vec<f32>)>,
+    /// Counter-clockwise from the front.
+    pub triangles: Vec<[u32; 3]>,
+    pub material: Arc<Material>,
+}
+
+pub struct Material {
+    pub name: Option<String>,
+    /// Linear, with alpha.
+    pub base: [f64; 4],
+    pub double_sided: bool,
+    pub alpha: Alpha,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Alpha {
+    Opaque,
+    /// Cut out below this alpha.
+    Mask(f64),
+    Blend,
+}
+
+pub struct Skin {
+    /// Nodes of the tree, and what takes a point from the mesh to each.
+    pub joints: Vec<usize>,
+    pub inverse: Vec<DMat4>,
+    /// The node whose mirror turns the front round: the skeleton, or else the lowest one above all joints.
+    pub root: usize,
+}
+
+#[derive(Clone, Copy)]
+pub enum Light {
+    Sun,
+    Lamp,
+    Spot,
+}
+
+pub struct Animation {
+    pub name: Option<String>,
+    /// The time of its last key.
+    pub seconds: f32,
+}
+
+/// Adds the scene of a file below a new `model` node. Changes nothing if it fails.
+pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> Result<usize, String> {
+    let json = &file.json;
+    let materials: Vec<Arc<Material>> = list(json, "materials").iter().map(|m| Arc::new(material(m))).collect();
+    let plain = Arc::new(material(&Value::Null));
+    let mut meshes = vec![];
+    for mesh in list(json, "meshes") {
+        let mut parts = vec![];
+        for primitive in list(mesh, "primitives") {
+            let material = whole(&primitive["material"]).and_then(|m| materials.get(m)).unwrap_or(&plain);
+            parts.extend(part(file, primitive, material)?);
+        }
+        meshes.push(Arc::new(Mesh { parts }));
+    }
+    let mut inverses = vec![];
+    for skin in list(json, "skins") {
+        let count = list(skin, "joints").len();
+        let given = match whole(&skin["inverseBindMatrices"]) {
+            Some(n) => read(file, n, 16)?.floats(),
+            None => vec![],
+        };
+        let mut matrices: Vec<DMat4> = given.chunks_exact(16).take(count).map(|m| DMat4::from_cols_array(&std::array::from_fn(|i| m[i] as f64))).collect();
+        matrices.resize(count, DMat4::IDENTITY);
+        inverses.push(matrices);
+    }
+    let mut animations = vec![];
+    for animation in list(json, "animations") {
+        let mut seconds = 0f32;
+        for channel in list(animation, "channels") {
+            let sampler = whole(&channel["sampler"]).ok_or("an animation has a channel without a sampler")?;
+            let input = whole(&animation["samplers"][sampler]["input"]).ok_or("an animation has a sampler without times")?;
+            seconds = read(file, input, 1)?.floats().into_iter().fold(seconds, f32::max);
+        }
+        animations.push(Animation { name: text(&animation["name"]), seconds });
+    }
+
+    let model = tree.add(parent, Node { name: name.into(), animations: Some(animations), ..Node::default() });
+    let nodes = list(json, "nodes");
+    let numbers = |value: &Value| -> Vec<usize> { value.as_array().into_iter().flatten().filter_map(whole).filter(|n| *n < nodes.len()).collect() };
+    let scenes = list(json, "scenes");
+    let top = if scenes.is_empty() {
+        let below: HashSet<usize> = nodes.iter().flat_map(|n| numbers(&n["children"])).collect();
+        (0..nodes.len()).filter(|i| !below.contains(i)).collect()
+    } else {
+        numbers(&json["scenes"][whole(&json["scene"]).unwrap_or(0)]["nodes"])
+    };
+
+    // Where each node of the file is in the tree. One that is there already is not added again, so a loop ends.
+    let mut placed = vec![None; nodes.len()];
+    let mut open = vec![(model, top)];
+    while let Some((above, children)) = open.pop() {
+        let mut taken = HashSet::new();
+        let mut last = HashMap::new();
+        for i in children {
+            if placed[i].is_some() {
+                continue;
+            }
+            let from = &nodes[i];
+            let mesh = whole(&from["mesh"]).and_then(|m| meshes.get(m));
+            // The weights of the node come before those of the mesh.
+            let weights = [&from["weights"], &json["meshes"][whole(&from["mesh"]).unwrap_or(usize::MAX)]["weights"]];
+            let node = Node {
+                name: free(from["name"].as_str().unwrap_or(""), i, &mut taken, &mut last),
+                place: place(from),
+                mesh: mesh.cloned(),
+                weights: weights.iter().find_map(|w| w.as_array()).into_iter().flatten().filter_map(Value::as_f64).collect(),
+                camera: whole(&from["camera"]).and_then(|c| camera(&json["cameras"][c])),
+                light: whole(&from["extensions"]["KHR_lights_punctual"]["light"]).and_then(|l| light(&json["extensions"]["KHR_lights_punctual"]["lights"][l])),
+                ..Node::default()
+            };
+            let number = tree.add(Some(above), node);
+            placed[i] = Some(number);
+            open.push((number, numbers(&from["children"])));
+        }
+    }
+
+    // A joint outside of the scene has no place in the world. It counts as standing where the model does.
+    let there = |i: usize| placed.get(i).copied().flatten().unwrap_or(model);
+    let mut skins = vec![];
+    for (skin, inverse) in list(json, "skins").iter().zip(inverses) {
+        let mut joints: Vec<usize> = list(skin, "joints").iter().map(|j| there(whole(j).unwrap_or(usize::MAX))).collect();
+        joints.resize(inverse.len(), model);
+        let root = whole(&skin["skeleton"]).map_or_else(|| shared(tree, &joints).unwrap_or(model), there);
+        skins.push(Arc::new(Skin { joints, inverse, root }));
+    }
+    for (from, number) in nodes.iter().zip(&placed) {
+        if let (Some(number), Some(skin)) = (number, whole(&from["skin"]).and_then(|s| skins.get(s))) {
+            tree.nodes[*number].skin = Some(skin.clone());
+        }
+    }
+    Ok(model)
+}
+
+/// The lowest node that is above all of these, or one of them.
+fn shared(tree: &Tree, joints: &[usize]) -> Option<usize> {
+    let line: Vec<usize> = tree.line(*joints.first()?).collect();
+    let at: HashMap<usize, usize> = line.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+    let highest = joints.iter().filter_map(|j| tree.line(*j).find_map(|n| at.get(&n))).max()?;
+    line.get(*highest).copied()
+}
+
+/// The name of a node by the rules of COMMANDS.md. `last` keeps where the search for a free one stopped.
+fn free(name: &str, number: usize, taken: &mut HashSet<String>, last: &mut HashMap<String, usize>) -> String {
+    let name = if name.is_empty() { format!("node{number}") } else { name.replace('/', "_") };
+    let mut out = name.clone();
+    while !taken.insert(out.clone()) {
+        let k = last.entry(name.clone()).or_insert(1);
+        *k += 1;
+        out = format!("{name}_{k}");
+    }
+    out
+}
+
+fn text(value: &Value) -> Option<String> {
+    value.as_str().map(String::from)
+}
+
+/// `N` numbers of a list, or the default if it is missing.
+fn vector<const N: usize>(value: &Value, default: [f64; N]) -> [f64; N] {
+    let Some(given) = value.as_array().filter(|v| v.len() == N) else { return default };
+    std::array::from_fn(|i| given[i].as_f64().unwrap_or(default[i]))
+}
+
+fn place(node: &Value) -> Place {
+    if node["matrix"].is_array() {
+        return Place::Matrix(DMat4::from_cols_array(&vector(&node["matrix"], DMat4::IDENTITY.to_cols_array())));
+    }
+    let mut turn = DQuat::from_array(vector(&node["rotation"], [0.0, 0.0, 0.0, 1.0]));
+    if crate::fault("turn") {
+        turn = turn.conjugate();
+    }
+    // Files round their rotations, and some hold ones that are 0.2% too long.
+    let turn = if turn.length_squared() > 0.0 { turn.normalize() } else { DQuat::IDENTITY };
+    Place::Parts { pos: vector(&node["translation"], [0.0; 3]).into(), turn, scale: vector(&node["scale"], [1.0; 3]).into() }
+}
+
+fn camera(from: &Value) -> Option<Camera> {
+    let (lens, of) = match from["type"].as_str()? {
+        "perspective" => (Lens::Angle(from["perspective"]["yfov"].as_f64()?), &from["perspective"]),
+        _ => (Lens::Flat(from["orthographic"]["ymag"].as_f64()?), &from["orthographic"]),
+    };
+    Some(Camera { lens, near: of["znear"].as_f64().unwrap_or(0.0), far: of["zfar"].as_f64().unwrap_or(f64::INFINITY) })
+}
+
+fn light(from: &Value) -> Option<Light> {
+    match from["type"].as_str()? {
+        "directional" => Some(Light::Sun),
+        "point" => Some(Light::Lamp),
+        "spot" => Some(Light::Spot),
+        _ => None,
+    }
+}
+
+fn material(from: &Value) -> Material {
+    let alpha = match from["alphaMode"].as_str() {
+        Some("MASK") => Alpha::Mask(from["alphaCutoff"].as_f64().unwrap_or(0.5)),
+        Some("BLEND") => Alpha::Blend,
+        _ => Alpha::Opaque,
+    };
+    let base = vector(&from["pbrMetallicRoughness"]["baseColorFactor"], [1.0; 4]);
+    Material { name: text(&from["name"]), base, double_sided: from["doubleSided"] == true, alpha }
+}
+
+/// The elements of an accessor that has to have `width` numbers in each.
+fn read(file: &File, accessor: usize, width: usize) -> Result<Elements, String> {
+    file.elements(accessor).filter(|e| e.width == width).ok_or_else(|| format!("accessor {accessor} cannot be read"))
+}
+
+/// `None` for points and lines, which are not drawn, and for a primitive without positions.
+fn part(file: &File, primitive: &Value, material: &Arc<Material>) -> Result<Option<Part>, String> {
+    let mode = whole(&primitive["mode"]).unwrap_or(4);
+    let Some(position) = whole(&primitive["attributes"]["POSITION"]) else { return Ok(None) };
+    if !(4..=6).contains(&mode) {
+        return Ok(None);
+    }
+    let points = vectors(&read(file, position, 3)?);
+    let same = |list: Vec<Vec3>, what| if list.len() == points.len() { Ok(list) } else { Err(format!("{what} and POSITION differ in length")) };
+    let optional = |of: &Value, name| match whole(&of[name]) {
+        Some(n) => same(vectors(&read(file, n, 3)?), name),
+        None => Ok(vec![]),
+    };
+    let normals = optional(&primitive["attributes"], "NORMAL")?;
+    let mut shapes = vec![];
+    for target in list(primitive, "targets") {
+        shapes.push((optional(target, "POSITION")?, optional(target, "NORMAL")?));
+    }
+    let mut bones = vec![];
+    while let (Some(j), Some(w)) = (whole(&primitive["attributes"][format!("JOINTS_{}", bones.len())]), whole(&primitive["attributes"][format!("WEIGHTS_{}", bones.len())])) {
+        let (joints, weights) = (read(file, j, 4)?.ints(), read(file, w, 4)?.floats());
+        if joints.len() != points.len() * 4 || weights.len() != joints.len() {
+            return Err("JOINTS, WEIGHTS and POSITION differ in length".into());
+        }
+        bones.push((joints, weights));
+    }
+    let index = match whole(&primitive["indices"]) {
+        Some(n) => read(file, n, 1)?.ints(),
+        None => (0..points.len() as u32).collect(),
+    };
+    if let Some(wrong) = index.iter().find(|i| **i as usize >= points.len()) {
+        return Err(format!("an index is {wrong} and there are {} points", points.len()));
+    }
+    Ok(Some(Part { triangles: triangles(mode, &index), points, normals, shapes, bones, material: material.clone() }))
+}
+
+fn vectors(elements: &Elements) -> Vec<Vec3> {
+    elements.floats().chunks_exact(3).map(Vec3::from_slice).collect()
+}
+
+/// Section 3.7.2.1: in a strip every second triangle is wound the other way, and here turned back.
+fn triangles(mode: usize, index: &[u32]) -> Vec<[u32; 3]> {
+    if mode == 4 {
+        return index.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+    }
+    let one_way = crate::fault("strip");
+    let three = |(i, t): (usize, &[u32])| match mode {
+        6 => [t[1], t[2], index[0]],
+        _ if i % 2 == 1 && !one_way => [t[0], t[2], t[1]],
+        _ => [t[0], t[1], t[2]],
+    };
+    index.windows(3).enumerate().map(three).collect()
+}

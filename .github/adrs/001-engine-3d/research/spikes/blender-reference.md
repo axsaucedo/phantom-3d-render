@@ -5,8 +5,8 @@ Run 2026-12-24 with Blender 5.2.2 and its glTF importer 5.2.40. **Gate: passed.*
 ## How
 
 - `blender-reference/reader.py` reads glTF with numpy alone, written from the specification, and draws position, normal and node for each pixel.
-- `blender-reference/blender_rays.py` imports the same file in Blender and casts the same rays. It is made to be kept: one start serves many models, and the top of the file explains its input and output.
-- `blender-reference/compare.py` holds the limits and runs both. `models.json` is the list. Both were committed before the first comparison, in `04065ea`, and have not moved since.
+- `check/blender_rays.py` imports the same file in Blender and casts the same rays. It is made to be kept: one start serves many models, and the top of the file explains its input and output.
+- `blender-reference/compare.py` holds the limits and runs both. `check/models.json` is the list. Both were committed before the first comparison, in `04065ea`, and have not moved since.
 
 The camera and the axis change are derived. glTF (x, y, z) is Blender (x, -z, y). Both sides build their rays from eye, target, up and angle, each with its own code.
 
@@ -67,7 +67,7 @@ The comparison found three mistakes on our side, and none of them moved a limit.
 
 ## For the checks of the project
 
-- Take `blender_rays.py` as it is. 200 jobs over 100 models take 34 s at best with a load of about 110 to 160 on this machine, start included. Leave out `NodePerformanceTest`: its 10,000 nodes take over 5 minutes to import.
+- Take `check/blender_rays.py` as it is. 200 jobs over 100 models take 34 s at best with a load of about 110 to 160 on this machine, start included. Leave out `NodePerformanceTest`: its 10,000 nodes take over 5 minutes to import.
 - Compare animations with Blender at keys. Between keys use the formulas in `reader.py` as the published specification, or Godot if it proves right there.
 - The normal is that of the flat triangle on its front side. An engine that turns it towards the viewer on double-sided surfaces has to turn it back first.
 - `KHR_node_visibility`, `EXT_mesh_gpu_instancing` and compressed meshes were left out, since the reader does not know them.
