@@ -28,8 +28,10 @@ pub mod draw {
 pub mod show {
     pub mod compare;
     pub mod files;
+    pub mod film;
     pub mod look;
     pub mod report;
+    pub mod stage;
 }
 
 /// True when `make faults` planted this fault. A normal build has none and always says false.

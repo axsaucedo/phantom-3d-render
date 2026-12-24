@@ -3,9 +3,9 @@
 use e3d::load::{check::check, open};
 use e3d::scene::commands::{self, Options};
 use e3d::scene::tree::Tree;
-use e3d::show::compare;
 use e3d::show::look::{BRIGHT, DIM, Look, State, clean, fail};
 use e3d::show::report::{self, count};
+use e3d::show::{compare, film, stage::Stage};
 use serde_json::Value;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
@@ -38,7 +38,7 @@ fn main() -> ExitCode {
             Ok(true)
         }
         "check" => check_files(look, &args[1..]),
-        "draw" | "raw" | "at" | "tree" | "run" => scene(look, command, &args[1..]),
+        "draw" | "raw" | "at" | "tree" | "run" | "film" => scene(look, command, &args[1..]),
         "compare" => compare(look, &args[1..]),
         name if COMMANDS.iter().any(|c| c.0 == name) => Err(format!("{name} is not built yet")),
         name => Err(format!("there is no command {name}; e3d help lists them")),
@@ -86,7 +86,7 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
             None => (option, args.next().ok_or(format!("{arg} needs a value"))?.as_str()),
         };
         match (name, command) {
-            ("o", "draw" | "raw") => to = Some(value),
+            ("o", "draw" | "raw" | "film") => to = Some(value),
             (_, "tree" | "run") => return Err(format!("{command} has no option {arg}")),
             _ => options.set(command, name, value)?,
         }
@@ -100,10 +100,13 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         return Err(usage());
     }
     let to = Path::new(match command {
-        "draw" | "raw" => to.ok_or_else(usage)?,
+        "draw" | "raw" | "film" => to.ok_or_else(usage)?,
         _ => "",
     });
     let tree = commands::open(names[0])?;
+    if command == "film" {
+        return film(look, Stage::new(tree, options)?, to);
+    }
     let rows = match command {
         "tree" if look == Look::Plain => vec![commands::tree_json(&tree)],
         "tree" => report::tree(look, &tree),
@@ -126,6 +129,27 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         }
     };
     say(&rows.join("\n"));
+    Ok(true)
+}
+
+/// In a terminal a bar shows how far it is, and at the end the name of the film stands in its place.
+fn film(look: Look, stage: Stage, to: &Path) -> Result<bool, String> {
+    let (width, height, fps, cells) = (stage.options.width, stage.options.height, stage.options.fps, 40);
+    let count = film::film(stage, to, |done, all| {
+        if look != Look::Plain {
+            let bar = look.bar(done as f32 / all as f32, cells);
+            print!("  {} {bar} {}\r", look.mark(State::Working(done / 3)), look.paint(DIM, &format!("{done} of {all}")));
+            let _ = std::io::stdout().flush();
+        }
+    })?;
+    if look == Look::Plain {
+        say(commands::OK);
+    } else {
+        let facts = format!("{width}x{height} {} {:.2} s", report::count(count, "picture"), count as f64 / fps);
+        let name = clean(&to.to_string_lossy());
+        let rest = (cells + 24).saturating_sub(name.chars().count() + facts.len());
+        say(&format!("  {} {} {}{:rest$}", look.mark(State::Done), look.paint(look.glow(0), &name), look.paint(DIM, &facts), ""));
+    }
     Ok(true)
 }
 
