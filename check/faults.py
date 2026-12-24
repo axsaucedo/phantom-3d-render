@@ -45,6 +45,17 @@ FAULTS = [
     ("image", "validator", "nobody looks into the images"),
     ("place", "validator", "an extension may stand anywhere"),
     ("lines", "samples", "nothing says that points and lines are not drawn"),
+    ("weights", "motion", "the weights of the bones are ignored"),
+    ("inverse", "motion", "the inverse bind matrices are ignored"),
+    ("own_node", "motion", "the node of a mesh with bones moves it too"),
+    ("morph", "motion", "changed shapes are ignored"),
+    ("still_shapes", "motion", "an animation does not move the weights of shapes"),
+    ("straight", "motion", "turns are blended in a straight line"),
+    ("longer", "motion", "turns go the longer way round"),
+    ("tangents", "motion", "the tangents of cubic curves are dropped"),
+    ("unscaled", "motion", "tangents are not scaled by the time between keys"),
+    ("no_step", "motion", "a step is blended like a line"),
+    ("again", "motion", "an animation starts again after its last key"),
 ]
 
 
