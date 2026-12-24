@@ -59,3 +59,33 @@ def checks():
         if want or got:
             cases.append((f"{file.parts[-3]}/{file.name}", None if want == got else f"{len(want)} primitives are points or lines, {len(got)} warnings"))
     yield "points and lines are warned about", "own", cases
+
+    # COMMANDS.md: one warning for each extension of a file that version 1 does not have, and nothing else in an ordinary file.
+    cases = []
+    for file, answer in zip(files, answers):
+        data = file.read_bytes()
+        tree = json.loads(data[20 : 20 + struct.unpack("<I", data[12:16])[0]] if file.suffix == ".glb" else data)
+        want = sorted({*tree.get("extensionsUsed", []), *tree.get("extensionsRequired", [])} - {"KHR_lights_punctual", "KHR_materials_unlit", "KHR_texture_transform"})
+        got = sorted(w["message"].split("'")[1] if w["code"] == "UNSUPPORTED_EXTENSION" else w["code"] for w in answer["warnings"] if w["code"] != "NOT_DRAWN")
+        cases.append((f"{file.parts[-3]}/{file.name}", None if want == got and answer["file"] == str(file) else f"{answer['file']}: warnings should be {want}, are {got}"))
+    yield "ordinary files: the warnings of COMMANDS.md and no others", "own", cases
+
+    good, warned = models / "Box/glTF/Box.gltf", models / "ClearCoatCarPaint/glTF/ClearCoatCarPaint.gltf"
+    broken = ASSETS / "validator/test/base/data/buffer_view/invalid_length.gltf"
+    cases = []
+    for name, args, code, lines in (
+        ("a good file", [good], 0, 1),
+        ("a file with warnings", [warned], 0, 1),
+        ("a broken file", [broken], 1, 1),
+        ("good and broken, in order", [good, broken, good], 1, 3),
+        ("no such file", [good, models / "none.gltf"], 1, 2),
+        ("no file", [], 1, 0),
+        ("--json first", ["--json", good], 0, 1),
+        ("--json last", [good, "--json"], 0, 1),
+        ("an unknown option", [good, "--jsn"], 1, 0),
+    ):
+        out = run("check", *args)
+        told = len(out.stderr.splitlines())
+        why = None if (out.returncode, len(out.stdout.splitlines()), told) == (code, lines, 0 if lines else 1) else f"exits with {out.returncode}, {len(out.stdout.splitlines())} answers, {told} lines on stderr"
+        cases.append((name, why))
+    yield "exit codes of check", "own", cases
