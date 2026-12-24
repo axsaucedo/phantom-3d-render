@@ -327,6 +327,12 @@ def itself():
             (f"{name}: another time is another picture", None if why(other) and why(rest) else "nothing moves"),
             (f"{name}: tree stays at rest", None if answers[0] == answers[-1] else "tree has changed"),
         ]
+    # tree writes the end of an animation in 32 bits. Typed back, it has to be the last key and not just before it.
+    file = path_of("Fox")
+    end = ask(file, ["tree"])[0]["animations"][0]["seconds"]
+    folders = [OUT / f"own-end-{i}" for i in range(2)]
+    ask(file, [f'raw "{d}" show=depth,normal size=128x72 play=0 time={t}' for d, t in zip(folders, (end, end + 1))])
+    cases.append(("the end that tree names is the last pose", same(*map(arrays, folders), "depth", "normal")))
     yield "a pose depends on its time alone", "own", cases
 
     cases = []
