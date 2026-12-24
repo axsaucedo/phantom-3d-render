@@ -86,6 +86,11 @@ impl View {
         self.eye + self.forward * depth + if self.flat { side } else { side * depth }
     }
 
+    /// The direction from a place to the eye.
+    pub fn towards_eye(&self, place: DVec3) -> DVec3 {
+        if self.flat { -self.forward } else { (self.eye - place).normalize_or_zero() }
+    }
+
     /// How far that place is: from the eye, or from the plane of a flat view.
     pub fn distance(&self, x: f64, y: f64, depth: f64) -> f64 {
         if self.flat { depth } else { depth * (1.0 + x * x + y * y).sqrt() }

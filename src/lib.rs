@@ -11,13 +11,17 @@ pub mod load {
 }
 
 pub mod scene {
+    pub mod animate;
     pub mod commands;
     pub mod tree;
 }
 
 pub mod draw {
     pub mod fill;
+    pub mod light;
     pub mod shapes;
+    pub mod surface;
+    pub mod texture;
     pub mod view;
 }
 
