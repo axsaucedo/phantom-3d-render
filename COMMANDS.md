@@ -1,0 +1,153 @@
+# Commands of e3d
+
+This is the contract: the engine is built to it and the checks are written from it. A change here needs a line in `DECISIONS.md`.
+
+```text
+e3d check FILE...                         what is wrong with glTF files
+e3d draw SCENE -o OUT.png                 one picture
+e3d raw SCENE -o DIR --show A,B           numbers for each pixel
+e3d at SCENE X Y                          what is at a pixel
+e3d tree SCENE                            every node and every animation
+e3d run [SCENE]                           one-line commands on stdin, one JSON line back for each
+e3d film SCENE -o OUT.mp4 --fps N --seconds S
+e3d view SCENE                            the scene in a terminal pane, turned with the keys
+e3d compare A.png B.png [-o DIFF.png]     how different two pictures are
+```
+
+SCENE is a glTF file (`.gltf`, `.glb`) or a scene file (any other name). A glTF file opened directly is the same as a scene file with the one line `add NAME model file=...`, where NAME is the file's name without its ending.
+
+A command that fails prints one line on stderr and exits with 1. Units are metres, seconds and degrees. Y is up. All directions, positions and transforms in answers are in world space unless they are called local.
+
+## Options
+
+For `draw`, `raw`, `at`, `film` and `view`:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--size WxH` | 640x400 | Pixels. The size decides the shape of the picture, not the camera's own `aspectRatio` |
+| `--camera PATH` | the first camera in the tree, else a view that fits the whole scene | A camera node, perspective or orthographic |
+| `--eye X,Y,Z --look X,Y,Z --fov D` | fov 45 | A camera of your own in place of `--camera`. fov is the whole vertical angle. If it looks straight up or down, the top of the picture is towards -Z |
+| `--play NAME --time S` | nothing plays | The pose of an animation, by name or number, S seconds after its start. Before the first key and after the last the pose holds |
+| `--ambient N` | 0 if the scene has a light, else 0.3 | Light from all sides: adds N x base colour x occlusion |
+| `--exposure N` | 1 | Multiplies the light before it is clipped |
+| `--background R,G,B` | 0.05,0.05,0.05 | Linear colour where nothing is |
+| `--threads N` | all cores | The result is the same for every N |
+
+`draw`, `film` and `view` also have `--smooth N` (default 2): each pixel is the average, in linear light, of N x N points in a regular grid. With `--smooth 1` the one point is the pixel's centre, which is what `raw` and `at` always use. Pixel 0,0 is at the top left.
+
+A scene with no light in it gets a sun of 3 lux that shines the way the camera looks.
+
+The colour in a picture is `light x exposure`, clipped to 0..1, through the sRGB curve of IEC 61966-2-1, rounded to 8 bits. There is no other tone curve.
+
+## check
+
+One line for each file, in the order given. Exits with 1 if any file has an error.
+
+```json
+{"file":"a.gltf","errors":[{"code":"ACCESSOR_TOO_LONG","at":"/accessors/2/byteOffset","message":"..."}],"warnings":[]}
+```
+
+`code` is the name the Khronos glTF Validator uses. `at` is its JSON pointer, or `byte N` for a fault of the GLB container, where the validator gives an offset. An error that the validator lists twice is listed twice.
+
+A file that requires an extension other than `KHR_lights_punctual`, `KHR_materials_unlit` and `KHR_texture_transform` passes `check` with a warning that names it, and every other command refuses it, naming it. An extension that is only used and not required gives a warning. So do points and lines, which are not drawn.
+
+## raw
+
+Writes `DIR/A.npy` for each name in `--show`, and `DIR/nodes.json`, a list of paths. The arrays are little-endian float32, height x width, or height x width x 3.
+
+| Name | What | Where nothing is |
+|---|---|---|
+| `depth` | Straight distance from the eye. For an orthographic camera, distance from the camera's plane | infinity |
+| `position` | Point on the surface, x3 | 0 |
+| `face` | Direction of the flat triangle, unit length, x3, turned towards the eye | 0 |
+| `normal` | Direction after smoothing and normal map, unit length, x3, turned with the face | 0 |
+| `node` | int32, the row in `nodes.json` | -1 |
+| `base` | Linear base colour after texture and vertex colour, x3 | 0 |
+| `metal`, `rough` | After texture | 0 |
+| `diffuse`, `specular` | Linear light that leaves the surface towards the eye, by the two terms of appendix B, summed over the lights, x3 | 0 |
+| `emit` | Light the surface gives off, x3 | 0 |
+| `light` | diffuse + specular + emit + ambient, or base for an unlit material, with see-through surfaces mixed in, x3 | the background |
+
+All but `light` describe the nearest surface that is not cut out: a point below `alphaCutoff` of a `MASK` material is not there at all, a `BLEND` surface is there however thin it is. A surface that faces away is not there unless its material is double-sided. A node whose global transform has a negative determinant has its front on the other side, as glTF says.
+
+## at
+
+```json
+{"x":320,"y":200,"node":"world/duck/body","distance":4.21,"position":[0,1,2],"face":[0,0,1],"normal":[0,0,1],"material":"Paint"}
+{"x":0,"y":0,"node":null}
+```
+
+`material` is null if the material has no name.
+
+## tree
+
+```json
+{"nodes":[{"path":"world/duck","kinds":["mesh"],"local":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"global":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}],
+ "animations":[{"path":"world/duck","name":"walk","number":0,"seconds":1.5}]}
+```
+
+It is one line. Parents come before their children, children in their order. Matrices are column by column, as in glTF. `kinds` has any of `mesh`, `camera`, `sun`, `lamp`, `spot`, `model`. An animation's `path` is the `model` node it came with.
+
+Names from a file: `/` becomes `_`, an empty name becomes `node3` with the node's number, and a later sibling with a name that is taken gets `_2`, `_3` and so on.
+
+## run, and scene files
+
+Both use the same lines. A scene file may hold `add`, `script` and `play`, blank lines, and comments from `#` at the start of a line. Values with spaces stand in double quotes. Paths of files are seen from the scene file, or from the current folder in `run`.
+
+```text
+add PATH node|model|sun|lamp|spot|camera [KEY=VALUE...]
+script PATH NAME [KEY=VALUE...]
+play PATH NAME [once]          loops, or holds the last pose with once
+stop PATH                      back to the pose without animation
+set PATH KEY=VALUE...
+move PATH NEW_PARENT [keep]    becomes the last child; keep: its global transform stays, in place of its local one
+remove PATH                    with everything below it
+later LINE                     runs LINE when the current pass of callbacks is over; outside a callback, at once
+step SECONDS                   one frame: animations move, then every script's frame runs
+draw OUT.png [KEY=VALUE...]    the options above without the dashes: size=640x400 camera=world/cam
+raw DIR show=depth,node [KEY=VALUE...]
+at X Y [KEY=VALUE...]
+tree
+save FILE                      a scene file that gives the same tree when opened
+```
+
+Keys for every kind: `pos=X,Y,Z`, `turn=X,Y,Z` (degrees; the matrix is Ry Rx Rz, as in Godot), `scale=N` or `scale=X,Y,Z`. A `model` has `file=`, a glTF file or another scene file. A `sun` has `color=R,G,B` and `power=` in lux and shines along its -Z. A `lamp` has `color`, `power` in candela and `range`. A `spot` also has `inner` and `outer`, half angles in degrees. A `camera` has `fov`, and `look=X,Y,Z` in place of `turn`, a point in its parent's space. Defaults: position 0, turn 0, scale 1, colour 1,1,1, power 1, no range, inner 0, outer 45, fov 45.
+
+The first word of a path is a root, and there may be several roots. The parent has to exist, and the name has to be free.
+
+Answers:
+
+```json
+{"ok":true}
+{"ok":true,"time":0.04,"log":[{"call":"frame","path":"world/x"},{"path":"world/x","do":"remove world/y","ok":true}]}
+{"error":"no node world/y"}
+```
+
+A line that fails changes nothing. `log` is there when scripts said something. `time` comes with `step`. `at` and `tree` answer as above. With a SCENE, the first line that `run` prints is the answer to opening it.
+
+## Scripts
+
+A script is a Rust type in `src/scripts.rs` with `enter`, `ready`, `frame` and `exit`. Two come with the program:
+
+- `spin speed=90` turns its node about its Y axis, in degrees a second.
+- `probe [on=enter|ready|frame|exit do="LINE"]` logs each callback, and runs LINE in the one named, the first time it comes.
+
+Order, as in Godot: enter runs a parent before its children; ready runs children before their parent, once in a node's life; frame runs in the order of the tree; exit runs the last child first, and children before their parent. A scene file enters as a whole when all its lines are read. A script put on a node that is in the tree gets enter and ready at once. The list for a frame is made when the frame starts: a node added during it waits for the next, and one removed or moved before its turn is skipped.
+
+While its children enter, become ready or exit, a parent is locked: adding a child to it, removing one or moving one away or in is refused with an error. So is adding to a node that is leaving. In frame nothing is locked.
+
+## film
+
+An mp4 of exactly `fps x seconds` frames, written with ffmpeg. Frame i shows the time i / fps. An animation given with `--play` loops.
+
+## view
+
+Pictures by the kitty protocol where the terminal shows them, else half-block characters. Below the picture is one line of text. Arrow keys turn the camera about the middle of the scene by 10 degrees, `+` and `-` move it closer and further, space stops and starts time, `q` ends it. With `--play` the animation loops.
+
+## compare
+
+```json
+{"flip":0.0312,"max":0.4,"same":false,"size":[640,400]}
+```
+
+`flip` is the mean of NVIDIA's LDR-FLIP at 67 pixels a degree, and `max` its largest value. `DIFF.png` is grey, 0 for no difference and 255 for a FLIP value of 1. Pictures of different sizes are an error.
