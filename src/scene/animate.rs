@@ -20,6 +20,8 @@ pub fn find<'a>(tree: &'a Tree, name: &str) -> Result<&'a Animation, String> {
 
 /// Moves what the animation moves. Everything else stays as it is in `tree`.
 pub fn pose(tree: &mut Tree, animation: &Animation, time: f64) {
+    // Keys are 32 bit numbers. The end that `tree` names has to be the last key when it is typed back.
+    let time = time as f32 as f64;
     let time = if crate::fault("again") && animation.seconds > 0.0 { time % animation.seconds as f64 } else { time };
     for channel in &animation.channels {
         let node = &mut tree.nodes[channel.node];
