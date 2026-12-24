@@ -1,5 +1,6 @@
 """The Khronos sample models. The live validator finds no error in them (loader-suite.md), so neither may e3d."""
 import json, struct
+from collections import Counter
 
 from tool import ASSETS, check, run
 
@@ -48,3 +49,13 @@ def checks():
         if out.returncode != 1 or out.stdout or len(out.stderr.splitlines()) != 1 or not all(n in out.stderr for n in names):
             refused[model] = refused[model] or f"tree exits with {out.returncode} and says {out.stderr!r}"
     yield "models refused, the extension named", "recorded", refused.items()
+
+    cases = []
+    for file, answer in zip(files, answers):
+        data = file.read_bytes()
+        tree = json.loads(data[20 : 20 + struct.unpack("<I", data[12:16])[0]] if file.suffix == ".glb" else data)
+        want = Counter(f"/meshes/{m}/primitives/{p}/mode" for m, mesh in enumerate(tree.get("meshes", [])) for p, part in enumerate(mesh["primitives"]) if part.get("mode", 4) < 4)
+        got = Counter(w["at"] for w in answer["warnings"] if w["code"] == "NOT_DRAWN")
+        if want or got:
+            cases.append((f"{file.parts[-3]}/{file.name}", None if want == got else f"{len(want)} primitives are points or lines, {len(got)} warnings"))
+    yield "points and lines are warned about", "own", cases

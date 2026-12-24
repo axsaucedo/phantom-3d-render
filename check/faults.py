@@ -18,6 +18,20 @@ FAULTS = [
     ("bounds", "fuzz", "an accessor may reach past its buffer view"),
     ("pipe", "look", "a pipe gets the colours too"),
     ("neon", "look", "neon outside ph, and none inside"),
+    ("required", "validator", "a missing property is not told"),
+    ("range", "validator", "a number may have any value"),
+    ("reference", "validator", "an index may point at nothing"),
+    ("padding", "validator", "the columns of small matrices are not padded"),
+    ("target", "validator", "one buffer view may hold vertices and indices"),
+    ("vertex", "validator", "an index may be past the last vertex"),
+    ("order", "live", "sparse indices may come in any order"),
+    ("times", "validator", "the times of an animation may go backwards"),
+    ("unit", "validator", "a normal may have any length"),
+    ("loop", "validator", "nodes may be their own ancestors"),
+    ("joint", "validator", "a vertex may name a joint that the skin does not have"),
+    ("image", "validator", "nobody looks into the images"),
+    ("place", "validator", "an extension may stand anywhere"),
+    ("lines", "samples", "nothing says that points and lines are not drawn"),
 ]
 
 

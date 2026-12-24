@@ -11,7 +11,7 @@ faults = [] # Planted faults, chosen by E3D_FAULT. Only `make faults` turns this
 glam = "0.27"
 png = "0.18"
 rayon = "1.12"
-serde_json = "1"
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] } # 1e999 is out of range and not bad JSON, and the first attribute is the first in the file
 zune-jpeg = "0.5"
 
 [lints.rust]
