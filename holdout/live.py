@@ -162,7 +162,7 @@ def intent2():
     t.type(f"set {arm} scale=-1,1,1"); t.tree(); t.see()
     # Things turn inside things that turn, and one is handed from the one to the other.
     t = Typed("round and round", 2, folder=d); t.type("add mill node", "add mill/arm node pos=0,0.6,0 turn=0,0,15", "add mill/arm/near node pos=1.5,0,0", "add mill/arm/far node pos=-1.8,0.3,0 scale=0.7", "add mill/arm/near/box model file=parts/box.glb",
-           "add mill/arm/far/door model file=\"parts/left door.gltf\"", "script mill spin speed=40", "script mill/arm/near spin", "script mill/arm/far/door spin speed=-120"); t.tree()
+           "add mill/arm/far/door model file=\"parts/left door.gltf\" turn=30,0,20", "script mill spin speed=40", "script mill/arm/near spin", "script mill/arm/far/door spin speed=-120"); t.tree()
     for i in range(6):
         t.type(f"step {(0.1, 0.25, 0.04)[i % 3]}"); t.see(); t.tree()
         if i == 1:
@@ -268,18 +268,22 @@ script r/a probe
     t.type("move r/a d", says="exit r/a/c, exit r/a, enter d/a, enter d/a/c"); t.type("step 0.1", says="frame r, frame r/b, frame d, frame d/a, frame d/a/c")
     t.type("add r/e node", says=""); t.type("script r/e probe", says="enter r/e, ready r/e"); t.type("move r/b r/e", says="exit r/b, enter r/e/b"); t.type("move r/b d", "remove r/b", "move r r/e/b", ok=False, says="")
     t.type("remove r", says="exit r/e/b, exit r/e, exit r"); t.type("step 0.3", says="frame d, frame d/a, frame d/a/c"); t.type("add r node", says=""); t.type("step 0", says="frame d, frame d/a, frame d/a/c"); t.tree()
+    (d / "young.scene").write_text("add y node\nadd y/k node\nscript y probe\nscript y/k probe\n"); young = d / "young.scene"
+    t.type("add r/n model file=live/young.scene", says="enter r/n/y, enter r/n/y/k, ready r/n/y/k, ready r/n/y"); t.type("step 0.1", says="frame d, frame d/a, frame d/a/c, frame r/n/y, frame r/n/y/k"); t.type("remove r", says="exit r/n/y/k, exit r/n/y"); t.tree()
     # The same family, made to change itself. The third column is worked out by hand.
     p = "add r node\nadd r/a node\nadd r/x node\nadd r/x/c node\nadd r/b node\nadd q node\nadd q/z node\n"; opened = "enter r, enter r/a, enter r/x, enter r/x/c, enter r/b, enter q, enter q/z, ready r/a, ready r/x/c, ready r/x, ready r/b, ready r, ready q/z, ready q"; frame = "frame r, frame r/a, frame r/x, frame r/x/c, frame r/b, frame q, frame q/z"
     cases = [("frame", "remove r/b", "step 1", "frame r, frame r/a, frame r/x, exit r/b, frame r/x/c, frame q, frame q/z", True), ("frame", "remove r/a", "step 1", "frame r, frame r/a, frame r/x, exit r/a, frame r/x/c, frame r/b, frame q, frame q/z", True),
              ("frame", "remove r/x", "step 1", "frame r, frame r/a, frame r/x, exit r/x/c, exit r/x, frame r/b, frame q, frame q/z", True), ("frame", "move r/b q", "step 1", "frame r, frame r/a, frame r/x, exit r/b, enter q/b, frame r/x/c, frame q, frame q/z", True),
              ("frame", "later remove r/b", "step 1", "frame r, frame r/a, frame r/x, frame r/x/c, frame r/b, frame q, frame q/z, exit r/b", True), ("frame", "add r/x node", "step 1", frame, False), ("frame", "move r/x/c r", "step 1", "frame r, frame r/a, frame r/x, exit r/x/c, enter r/c, frame r/b, frame q, frame q/z", True),
+             ("frame", f"add r/m model file={young}", "step 1", "frame r, frame r/a, frame r/x, enter r/m/y, enter r/m/y/k, ready r/m/y/k, ready r/m/y, frame r/x/c, frame r/b, frame q, frame q/z", True),
+             ("ready", f"add r/x/m model file={young}", None, opened.replace("ready r/x, ", "ready r/x, enter r/x/m/y, enter r/x/m/y/k, ready r/x/m/y/k, ready r/x/m/y, "), True), ("enter", f"add r/x/m model file={young}", None, opened.replace("enter r/x, ", "enter r/x, enter r/x/m/y, enter r/x/m/y/k, ").replace("ready r/x, ", "ready r/x/m/y/k, ready r/x/m/y, ready r/x, "), True),
              ("exit", "remove r/b", "remove r", "exit r/b, exit r/x/c, exit r/x, exit r/a, exit r", False), ("exit", "add r/x/new node", "remove r", "exit r/b, exit r/x/c, exit r/x, exit r/a, exit r", False), ("exit", "move q/z r/x", "remove r", "exit r/b, exit r/x/c, exit r/x, exit r/a, exit r", False),
              ("exit", "add q/new node", "remove r", "exit r/b, exit r/x/c, exit r/x, exit r/a, exit r", True), ("exit", "remove q/z", "remove r", "exit r/b, exit r/x/c, exit r/x, exit q/z, exit r/a, exit r", True),
              ("enter", "remove r/b", None, opened, False), ("enter", "move r/a q", None, opened, False), ("enter", "add r/new node", None, opened, False), ("enter", "remove r/x/c", None, opened.replace("enter r/x/c, ", "").replace("ready r/x/c, ", ""), True), ("enter", "remove q/z", None, opened.replace(", enter q/z", "").replace("ready q/z, ", ""), True),
              ("ready", "remove r/b", None, opened, False), ("ready", "move r/x/c q", None, opened.replace("ready r/x, ", "ready r/x, exit r/x/c, enter q/c, "), True), ("ready", "later remove r/a", None, opened + ", exit r/a", True), ("ready", "add r/x/new node", None, opened, True)]
     for i, (on, do, line, says, fine) in enumerate(cases):
         g = d / f"self{i}.scene"; g.write_text(p + "".join(f"script {n} probe" + (f' on={on} do="{do}"' if n == "r/x" else "") + "\n" for n in ("r", "r/a", "r/x", "r/x/c", "r/b", "q", "q/z")))
-        t = Typed(f"in {on}: {do}", 9, g, says=opened if line else says)
+        t = Typed(f"in {on}: {do.replace(str(d), '')}", 9, g, says=opened if line else says)
         if line:
             t.type(line, says=says)
         assert t.w.dos[-1][2] == fine, (on, do, t.w.dos)
