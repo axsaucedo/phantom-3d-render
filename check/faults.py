@@ -1,5 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["numpy==2.3.5", "pillow==12.0.0"]
 # ///
 """Plants one fault at a time in a test build and shows that a check notices: a case that passed does not pass any more.
 
@@ -18,6 +19,18 @@ FAULTS = [
     ("bounds", "fuzz", "an accessor may reach past its buffer view"),
     ("pipe", "look", "a pipe gets the colours too"),
     ("neon", "look", "neon outside ph, and none inside"),
+    ("half_pixel", "shapes", "rays go through the corner of a pixel and not its middle"),
+    ("angle", "shapes", "the angle of the camera is 1% wrong"),
+    ("turn", "shapes", "a rotation turns the other way"),
+    ("parent", "shapes", "a node forgets its parent"),
+    ("weights", "shapes", "the weights of the bones are ignored"),
+    ("hidden", "shapes", "faces that look away are drawn"),
+    ("mirror", "shapes", "a mirror does not turn the front round"),
+    ("morph", "shapes", "changed shapes are ignored"),
+    ("sparse", "shapes", "the sparse values of an accessor are left out"),
+    ("strip", "shapes", "all triangles of a strip are wound one way"),
+    ("farthest", "shapes", "the farthest surface wins"),
+    ("near", "shapes", "nothing is cut off near the eye"),
 ]
 
 
