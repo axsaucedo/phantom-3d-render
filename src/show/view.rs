@@ -307,11 +307,10 @@ impl Line {
         let clock = Some(clock).filter(|c| !c.is_empty() && take(c.chars().count() + 1));
         // The bar is worth more than the last keys.
         let bar = clock.is_some() && take(11);
-        let shown: Vec<String> = keys
-            .iter()
-            .filter(|(key, what)| (time.is_some() || *key != "space") && take(key.chars().count() + what.len() + 3))
-            .map(|(key, what)| format!("  {} {}", look.paint(look.glow(0), key), look.paint(DIM, what)))
-            .collect();
+        // How to get out is the last to go.
+        let fits: Vec<bool> = keys.iter().rev().map(|(key, what)| (time.is_some() || *key != "space") && take(key.chars().count() + what.len() + 3)).collect();
+        let shown = keys.iter().zip(fits.iter().rev()).filter(|(_, fits)| **fits);
+        let shown: String = shown.map(|((key, what), _)| format!("  {} {}", look.paint(look.glow(0), key), look.paint(DIM, what))).collect();
         if let (true, Some((_, _, share))) = (bar, time) {
             out += &format!(" {}", look.bar(share as f32, 10 + room));
             room = 0;
@@ -319,7 +318,7 @@ impl Line {
         if let Some(clock) = clock {
             out += &format!(" {}", look.paint(BRIGHT, &clock));
         }
-        out + &shown.concat() + &" ".repeat(room)
+        out + &shown + &" ".repeat(room)
     }
 }
 
