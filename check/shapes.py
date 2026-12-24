@@ -1,11 +1,11 @@
 """What each pixel sees: Blender's rays on real models, geometry on small files, and e3d against itself."""
-import json, os, subprocess, sys
+import json, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
-from tool import ASSETS, E3D, LIMITS, ROOT, TMP, Made, arrays, ask, paths, run
+from tool import ASSETS, E3D, LIMITS, ROOT, TMP, Made, arrays, ask, blender, paths, run
 
 # The second opinion of the spike, written from the specification with numpy alone.
 sys.path.append(str(ROOT / ".github/adrs/001-engine-3d/research/spikes/blender-reference"))
@@ -15,7 +15,6 @@ RAYS = LIMITS["rays"]
 SIZE = (256, 144)
 YFOV = 0.8
 VIEWS = {"front": (0.6, 0.45, 1.0), "behind": (-0.7, -0.35, -1.0)}
-BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
 OUT = TMP / "shapes"
 MODELS = json.loads((ROOT / "check/models.json").read_text())
 # Models that Blender cannot judge, and why.
@@ -43,20 +42,6 @@ def words(camera):
 
 def size(width, height):
     return f"size={width}x{height}"
-
-
-def blender(jobs):
-    """All jobs in one start, which first exports the made scene. A run with a planted fault asks the same again, so it may keep the answers."""
-    OUT.mkdir(parents=True, exist_ok=True)
-    questions, answers = OUT / "jobs.json", OUT / "answers.npz"
-    text = json.dumps(jobs)
-    if not (os.environ.get("E3D_FAULT") and answers.exists() and questions.read_text() == text):
-        answers.unlink(missing_ok=True)
-        questions.write_text(text)
-        with open(OUT / "blender.log", "w") as log:
-            scripts = ["--python", ROOT / "check/blender_scene.py", "--python", ROOT / "check/blender_rays.py"]
-            subprocess.run([BLENDER, "--background", "--factory-startup", "--threads", "2", *scripts, "--", questions, answers], stdout=log, stderr=log, check=True, timeout=1800)
-    return np.load(answers)
 
 
 def ask_views(file, lines):
@@ -132,7 +117,7 @@ def against_programs():
     exported = [OUT / "made.glb", OUT / "made.gltf"]
     groups = [(f, own + [camera(box, v) for v in VIEWS]) for f in exported] + [(n, cameras[n]) for n in names if n not in BY_READER]
     jobs = [dict(model=str(path_of(n) if isinstance(n, str) else n), camera=c, width=SIZE[0], height=SIZE[1]) for n, group in groups for c in group]
-    answers = blender(jobs)
+    answers = blender(OUT, jobs, "blender_scene.py", "blender_rays.py")
     keys, at, work = {}, 0, []
     for key in answers.files:
         i, _, what = key.partition(".")
