@@ -356,7 +356,7 @@ class Guess:
             if '"error"' in p.stdout or p.stderr:
                 raise ValueError(p.stdout[:200] + p.stderr[:200])
             g.made[key] = np.array([np.asarray(Image.open(f).convert("RGB"), float) for f in files])
-        gaps = np.abs(g.made[key] - seen).mean((1, 2, 3)); best = int(gaps.argmin())
+        gaps = np.abs(g.made[key] - seen).mean((1, 2, 3)); best = int(gaps.argmin()); g.odd = (np.abs(g.made[key][best] - seen) > 2).any(2).mean()
         return g.turns[best], gaps[best]
 
 
@@ -375,8 +375,9 @@ def intent10():
             p.close()
 
     def at(p, guess, want, slack=4):
+        """slack 0 asks for the very picture of draw. Half blocks may be a smaller copy of a larger picture."""
         turn, gap = guess(p.still())
-        return None if turn == want and gap <= slack else f"looks like {turn} with {gap:.1f} of 255 to go, not {want}"
+        return None if turn == want and (gap <= slack if slack else guess.odd <= 1e-3) else f"looks like {turn} with {gap:.1f} of 255 to go and {guess.odd:.1%} of the dots off, not {want}"
 
     def fits(p):
         seen = p.picture(); h, w = seen.shape[:2]; under = "".join(p.screen.buffer[p.under][x].data for x in range(p.screen.columns)) if p.under < p.screen.lines else ""
@@ -443,7 +444,7 @@ def intent10():
             step(f"the pane becomes {cols}x{rows}", lambda: (p.resize(cols, rows), p.until(lambda: False, 2), at(p, Guess(totem, turns[:9]), (0, 0)) or fits(p))[2])
         step("q after that", lambda: p.end("q"))
     with pane(totem, cols=80, rows=24, shows=True) as p:  # a terminal that says it can show pictures
-        step("a terminal with pictures gets the picture of draw", lambda: at(p, Guess(totem, turns[:9]), (0, 0), 0.5)); step("and after a key", lambda: (p.press("\x1b[D"), at(p, Guess(totem, turns[:9]), (signs.get("side", 10), 0), 0.5))[1]); step("and ends", lambda: p.end("q"))
+        step("a terminal with pictures gets the picture of draw", lambda: at(p, Guess(totem, turns[:9]), (0, 0), 0)); step("and after a key", lambda: (p.press("\x1b[D"), at(p, Guess(totem, turns[:9]), (signs.get("side", 10), 0), 0))[1]); step("and ends", lambda: p.end("q"))
 
     def piped():
         q = subprocess.run([str(k.E3D), "view", str(totem)], stdin=subprocess.DEVNULL, capture_output=True, timeout=LONG)
