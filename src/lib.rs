@@ -13,6 +13,7 @@ pub mod load {
 pub mod scene {
     pub mod animate;
     pub mod commands;
+    pub mod file;
     pub mod tree;
     pub mod world;
 }
@@ -31,6 +32,8 @@ pub mod show {
     pub mod look;
     pub mod report;
 }
+
+pub mod scripts;
 
 /// True when `make faults` planted this fault. A normal build has none and always says false.
 pub fn fault(name: &str) -> bool {

@@ -135,7 +135,7 @@ fn run(name: Option<&str>) -> Result<bool, String> {
         match World::open(name) {
             Ok(opened) => {
                 world = opened;
-                say(commands::OK);
+                say(&world.told(false));
             }
             Err(why) => say(&commands::error(&why)),
         }
