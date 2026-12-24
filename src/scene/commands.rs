@@ -300,7 +300,7 @@ pub fn tree_json(tree: &Tree) -> String {
         let matrix = |m: DMat4| numbers(&m.as_mat4().to_cols_array());
         let kinds = Value::from(kinds(tree, i));
         nodes.push(format!(r#"{{"path":{path},"kinds":{kinds},"local":{},"global":{}}}"#, matrix(tree.nodes[i].place.matrix()), matrix(globals[i])));
-        for (k, a) in tree.nodes[i].animations.iter().flatten().enumerate() {
+        for (k, a) in tree.nodes[i].animations.iter().flat_map(|a| a.iter()).enumerate() {
             animations.push(format!(r#"{{"path":{path},"name":{},"number":{k},"seconds":{}}}"#, Value::from(a.name.clone()), number(a.seconds)));
         }
     }

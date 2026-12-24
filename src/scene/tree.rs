@@ -5,13 +5,13 @@ use crate::load::read::{Animation, Light, Mesh, Skin};
 use glam::{DMat4, DQuat, DVec3};
 use std::sync::Arc;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Tree {
     pub nodes: Vec<Node>,
     pub roots: Vec<usize>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Node {
     pub name: String,
     pub parent: Option<usize>,
@@ -24,7 +24,7 @@ pub struct Node {
     pub camera: Option<Camera>,
     pub light: Option<Light>,
     /// Of a `model` node, which has them even when there are none.
-    pub animations: Option<Vec<Animation>>,
+    pub animations: Option<Arc<Vec<Animation>>>,
 }
 
 /// Where a node is, seen from its parent.
@@ -32,6 +32,11 @@ pub struct Node {
 pub enum Place {
     Parts { pos: DVec3, turn: DQuat, scale: DVec3 },
     Matrix(DMat4),
+}
+
+/// Files round their turns, and some hold ones that are 0.2% too long.
+pub fn unit(turn: DQuat) -> DQuat {
+    if turn.length_squared() > 0.0 { turn.normalize() } else { DQuat::IDENTITY }
 }
 
 impl Default for Place {

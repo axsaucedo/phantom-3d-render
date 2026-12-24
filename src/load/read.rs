@@ -2,7 +2,7 @@
 
 use super::open::{Elements, File, list, whole};
 use crate::draw::view::{Camera, Lens};
-use crate::scene::tree::{Node, Place, Tree};
+use crate::scene::tree::{Node, Place, Tree, unit};
 use glam::{DMat4, DQuat, Vec3};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -61,6 +61,35 @@ pub struct Animation {
     pub name: Option<String>,
     /// The time of its last key.
     pub seconds: f32,
+    /// Only those that move a node of the scene.
+    pub channels: Vec<Channel>,
+}
+
+/// What moves one property of one node.
+pub struct Channel {
+    /// Its number in the tree.
+    pub node: usize,
+    pub target: Target,
+    pub curve: Curve,
+    /// Never empty.
+    pub times: Vec<f32>,
+    /// The same count of numbers for each time, and three times as many for a cubic curve.
+    pub values: Vec<f32>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Target {
+    Pos,
+    Turn,
+    Scale,
+    Weights,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Curve {
+    Step,
+    Linear,
+    Cubic,
 }
 
 /// Adds the scene of a file below a new `model` node. Changes nothing if it fails.
@@ -88,18 +117,9 @@ pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> R
         matrices.resize(count, DMat4::IDENTITY);
         inverses.push(matrices);
     }
-    let mut animations = vec![];
-    for animation in list(json, "animations") {
-        let mut seconds = 0f32;
-        for channel in list(animation, "channels") {
-            let sampler = whole(&channel["sampler"]).ok_or("an animation has a channel without a sampler")?;
-            let input = whole(&animation["samplers"][sampler]["input"]).ok_or("an animation has a sampler without times")?;
-            seconds = read(file, input, 1)?.floats().into_iter().fold(seconds, f32::max);
-        }
-        animations.push(Animation { name: text(&animation["name"]), seconds });
-    }
+    let mut animations = list(json, "animations").iter().map(|a| animation(file, a)).collect::<Result<Vec<_>, _>>()?;
 
-    let model = tree.add(parent, Node { name: name.into(), animations: Some(animations), ..Node::default() });
+    let model = tree.add(parent, Node { name: name.into(), ..Node::default() });
     let nodes = list(json, "nodes");
     let numbers = |value: &Value| -> Vec<usize> { value.as_array().into_iter().flatten().filter_map(whole).filter(|n| *n < nodes.len()).collect() };
     let scenes = list(json, "scenes");
@@ -153,7 +173,42 @@ pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> R
             tree.nodes[*number].skin = Some(skin.clone());
         }
     }
+    // From here on a channel names a node of the tree. One that is not in the scene moves nothing.
+    for animation in &mut animations {
+        animation.channels.retain_mut(|c| placed.get(c.node).copied().flatten().map(|n| c.node = n).is_some());
+    }
+    tree.nodes[model].animations = Some(Arc::new(animations));
     Ok(model)
+}
+
+/// An animation whose channels name the nodes by their numbers in the file.
+fn animation(file: &File, from: &Value) -> Result<Animation, String> {
+    let mut out = Animation { name: text(&from["name"]), seconds: 0.0, channels: vec![] };
+    for channel in list(from, "channels") {
+        let sampler = &from["samplers"][whole(&channel["sampler"]).ok_or("an animation has a channel without a sampler")?];
+        let times = read(file, whole(&sampler["input"]).ok_or("an animation has a sampler without times")?, 1)?.floats();
+        out.seconds = times.iter().copied().fold(out.seconds, f32::max);
+        let (target, width) = match channel["target"]["path"].as_str() {
+            Some("translation") => (Target::Pos, 3),
+            Some("rotation") => (Target::Turn, 4),
+            Some("scale") => (Target::Scale, 3),
+            Some("weights") => (Target::Weights, 1),
+            _ => continue,
+        };
+        let Some(node) = whole(&channel["target"]["node"]) else { continue };
+        let curve = match sampler["interpolation"].as_str() {
+            Some("STEP") => Curve::Step,
+            Some("CUBICSPLINE") => Curve::Cubic,
+            _ => Curve::Linear,
+        };
+        let values = read(file, whole(&sampler["output"]).ok_or("an animation has a sampler without values")?, width)?.floats();
+        let least = times.len() * if curve == Curve::Cubic { 3 } else { 1 };
+        if times.is_empty() || values.len() % least != 0 || (target != Target::Weights && values.len() != least * width) {
+            return Err("the times and the values of an animation do not fit together".into());
+        }
+        out.channels.push(Channel { node, target, curve, times, values });
+    }
+    Ok(out)
 }
 
 /// The lowest node that is above all of these, or one of them.
@@ -194,9 +249,7 @@ fn place(node: &Value) -> Place {
     if crate::fault("turn") {
         turn = turn.conjugate();
     }
-    // Files round their rotations, and some hold ones that are 0.2% too long.
-    let turn = if turn.length_squared() > 0.0 { turn.normalize() } else { DQuat::IDENTITY };
-    Place::Parts { pos: vector(&node["translation"], [0.0; 3]).into(), turn, scale: vector(&node["scale"], [1.0; 3]).into() }
+    Place::Parts { pos: vector(&node["translation"], [0.0; 3]).into(), turn: unit(turn), scale: vector(&node["scale"], [1.0; 3]).into() }
 }
 
 fn camera(from: &Value) -> Option<Camera> {
