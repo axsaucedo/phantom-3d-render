@@ -1,6 +1,6 @@
 //! What is wrong with nodes, scenes, skins and animations: who is whose parent, transforms, joints, and what moves what.
 
-use super::check::{Check, UNIT_TURN, objects};
+use super::check::{Check, UNIT_TURN, format, objects};
 use super::check_mesh::{bound, length, targets};
 use super::open::{list, whole};
 use super::schema::number;
@@ -38,9 +38,14 @@ impl<'a> Check<'a> {
                 if parents[n].is_some() {
                     self.error("SCENE_NON_ROOT_NODE", format!("/scenes/{s}/nodes/{k}"), format!("Node {n} has a parent."));
                 }
-                inside[n] = true;
+                // Down by the lists of children, as a node with two parents only remembers the last one.
+                let mut below = vec![n];
+                while let Some(n) = below.pop() {
+                    if !std::mem::replace(&mut inside[n], true) {
+                        below.extend(list(&nodes[n], "children").iter().filter_map(|child| self.get("nodes", child)).map(|(child, _)| child));
+                    }
+                }
             }
-            let inside: Vec<bool> = (0..nodes.len()).map(|n| way_up(&parents, n).any(|n| inside[n])).collect();
             for n in 0..nodes.len() {
                 lost[n] |= inside[n] && nodes[n].get("mesh").is_some() && skinned[n].is_some_and(|root| !inside[root]);
             }
@@ -166,32 +171,35 @@ impl<'a> Check<'a> {
         if let Some((n, times)) = self.get("accessors", &sampler["input"]) {
             let at = format!("{at}/input");
             self.use_accessor(n, "times", &at);
-            self.use_view(times, "animation data", &at);
+            self.use_view(times, "other data", &at);
             self.no_stride(times, "ANIMATION_SAMPLER_ACCESSOR_WITH_BYTESTRIDE", &at);
             self.wrong_format(times, &["SCALAR FLOAT"], "ANIMATION_SAMPLER_INPUT_ACCESSOR_INVALID_FORMAT", &at);
             if ["min", "max"].iter().any(|name| !bound(times, name)) {
                 self.error("ANIMATION_SAMPLER_INPUT_ACCESSOR_WITHOUT_BOUNDS", &at, "Times need min and max.");
             }
-            if sampler["interpolation"] == "CUBICSPLINE" && whole(&times["count"]).is_some_and(|count| count < 2) {
+            if sampler["interpolation"] == "CUBICSPLINE" && whole(&times["count"]).unwrap_or(0) < 2 {
                 self.error("ANIMATION_SAMPLER_INPUT_ACCESSOR_TOO_FEW_ELEMENTS", &at, "CUBICSPLINE needs at least two times.");
             }
-            let times = self.data(n).filter(|e| e.width == 1).map_or(vec![], |e| e.floats());
-            for (k, time) in times.iter().enumerate() {
-                // After a time below zero the validator goes on from zero.
-                let last = if k > 0 { times[k - 1].max(0.0) } else { f32::NEG_INFINITY };
+            let times = self.data(n).filter(|_| format(times) == "SCALAR FLOAT").map_or(vec![], |e| e.floats());
+            // A time that is none or below zero does not count for the next one.
+            let mut last = 0.0;
+            for (k, time) in times.iter().enumerate().filter(|(_, time)| !time.is_nan()) {
                 if *time < 0.0 {
                     self.error("ACCESSOR_ANIMATION_INPUT_NEGATIVE", &at, format!("Time {k} is {time}."));
-                } else if *time <= last && !crate::fault("times") {
+                    continue;
+                }
+                if k > 0 && *time <= last && !crate::fault("times") {
                     self.error("ACCESSOR_ANIMATION_INPUT_NON_INCREASING", &at, format!("Time {k} is {time}, after {last}."));
                 }
+                last = *time;
             }
         }
         if let Some((n, values)) = self.get("accessors", &sampler["output"]) {
             let at = format!("{at}/output");
             self.use_accessor(n, "values", &at);
             // The validator looks at a view for values twice and says what is wrong each time.
-            self.use_view(values, "animation data", &at);
-            self.use_view(values, "animation data", &at);
+            self.use_view(values, "other data", &at);
+            self.use_view(values, "other data", &at);
             self.no_stride(values, "ANIMATION_SAMPLER_ACCESSOR_WITH_BYTESTRIDE", &at);
         }
     }
@@ -231,7 +239,8 @@ impl<'a> Check<'a> {
         let each = if path == "weights" { targets } else { 1 };
         if let (Some(times), Some(count)) = (times, whole(&values["count"]).filter(|n| *n > 0)) {
             let wanted = times.saturating_mul(each).saturating_mul(if cubic { 3 } else { 1 });
-            if each > 0 && count != wanted {
+            // An interpolation that is no text is told already, and could be any.
+            if each > 0 && count != wanted && (sampler["interpolation"].is_string() || sampler["interpolation"].is_null()) {
                 self.error("ANIMATION_SAMPLER_OUTPUT_ACCESSOR_INVALID_COUNT", &at, format!("There are {count} values where {wanted} are needed."));
             }
         }

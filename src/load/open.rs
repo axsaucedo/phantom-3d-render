@@ -35,7 +35,7 @@ pub struct Opened {
 
 pub struct File {
     pub json: Value,
-    /// Cut to `byteLength`. `None` if the buffer has no data or it could not be read.
+    /// All bytes, which may be more than `byteLength`. `None` if the buffer has no data or it could not be read.
     pub buffers: Vec<Option<Vec<u8>>>,
     /// Only images with a `uri`. `image` also finds those in a buffer view.
     images: Vec<Option<Vec<u8>>>,
@@ -60,9 +60,15 @@ pub fn open(path: &Path) -> Opened {
             return out;
         }
     };
-    let glb = bytes.starts_with(b"glTF") || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb"));
-    let (text, bin) = if glb { container(&bytes, &mut out) } else { (Some(&bytes[..]), None) };
-    let Some(text) = text else { return out };
+    // The name decides, as in the validator, and only without one of the two endings the first bytes do.
+    let ending = path.extension().map(|e| e.to_ascii_lowercase());
+    let glb = ending.as_ref().is_some_and(|e| e == "glb") || (bytes.starts_with(b"glTF") && ending.is_none_or(|e| e != "gltf"));
+    let (text, bin, stopped) = if glb { container(&bytes, &mut out) } else { (Some(&bytes[..]), None, false) };
+    let Some(mut text) = text else { return out };
+    if text.first() == Some(&0xef) {
+        out.errors.push(Issue::new("INVALID_JSON", "", "Invalid JSON: it must not start with a byte order mark."));
+        text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(text);
+    }
     let json: Value = match serde_json::from_slice(text) {
         Ok(json) => json,
         Err(why) => {
@@ -77,6 +83,11 @@ pub fn open(path: &Path) -> Opened {
 
     let folder = path.parent().unwrap_or(Path::new(""));
     let mut file = File { json, buffers: vec![], images: vec![] };
+    // As in the validator: without the end of the file, nothing that belongs to it is read.
+    if stopped {
+        out.file = Some(file);
+        return out;
+    }
     for (i, buffer) in list(&file.json, "buffers").iter().enumerate() {
         let at = format!("/buffers/{i}");
         let mut data = resource(buffer, &at, folder, true, &mut out);
@@ -87,12 +98,11 @@ pub fn open(path: &Path) -> Opened {
                 out.errors.push(Issue::new("BUFFER_MISSING_GLB_DATA", &at, "The buffer means the BIN chunk, and there is none."));
             }
         }
-        if let (Some(data), Some(length)) = (&mut data, whole(&buffer["byteLength"])) {
-            if data.len() < length {
-                let message = format!("The buffer has {} bytes and declares {length}.", data.len());
-                out.errors.push(Issue::new("BUFFER_BYTE_LENGTH_MISMATCH", &at, message));
-            }
-            data.truncate(length);
+        if let (Some(data), Some(length)) = (&data, whole(&buffer["byteLength"]))
+            && data.len() < length
+        {
+            let message = format!("The buffer has {} bytes and declares {length}.", data.len());
+            out.errors.push(Issue::new("BUFFER_BYTE_LENGTH_MISMATCH", &at, message));
         }
         file.buffers.push(data);
     }
@@ -127,7 +137,7 @@ impl File {
         let count = whole(&accessor["count"])?;
         let component = whole(&accessor["componentType"])?;
         let (columns, rows) = shape(accessor["type"].as_str()?)?;
-        let mut bytes = if accessor.get("bufferView").is_some() {
+        let mut bytes = if self.points(accessor) {
             self.pack(accessor, component, columns, rows, count)?
         } else {
             // Nothing but a count stands behind these zeros, so a damaged one could ask for all of memory.
@@ -135,15 +145,26 @@ impl File {
             vec![0; Some(length).filter(|n| *n <= 1 << 30)?]
         };
         let sparse = &accessor["sparse"];
-        if sparse.is_object() && !crate::fault("sparse") {
-            let values = self.pack(&sparse["values"], component, columns, rows, whole(&sparse["count"])?)?;
+        let many = whole(&sparse["count"]).filter(|_| sparse["indices"].is_object() && sparse["values"].is_object());
+        if let Some(many) = many.filter(|_| !crate::fault("sparse")) {
+            let values = self.pack(&sparse["values"], component, columns, rows, many)?;
+            self.pack(&sparse["indices"], whole(&sparse["indices"]["componentType"])?, 1, 1, many)?;
             let length = columns * rows * size(component)?;
+            let mut next = 0;
             for (to, value) in self.sparse_indices(index)?.into_iter().zip(values.chunks_exact(length)) {
-                let from = (to as usize).checked_mul(length)?;
-                bytes.get_mut(from..from.checked_add(length)?)?.copy_from_slice(value);
+                let from = (to as usize).saturating_mul(length);
+                // The indices go up. From the first that does not, nothing is put in, as in the validator. The file is refused anyway.
+                let Some(old) = bytes.get_mut(from..from.saturating_add(length)).filter(|_| to >= next) else { break };
+                old.copy_from_slice(value);
+                next = to.saturating_add(1);
             }
         }
         Some(Elements { count, width: columns * rows, component, normalized: accessor["normalized"] == true, bytes })
+    }
+
+    /// Whether there is a buffer view where an accessor says so.
+    pub fn points(&self, accessor: &Value) -> bool {
+        whole(&accessor["bufferView"]).is_some_and(|view| self.json["bufferViews"][view].is_object())
     }
 
     /// Which elements of an accessor its sparse values replace.
@@ -151,7 +172,11 @@ impl File {
         let sparse = &self.json["accessors"][accessor]["sparse"];
         let count = whole(&sparse["count"])?;
         let component = whole(&sparse["indices"]["componentType"])?;
-        let bytes = self.pack(&sparse["indices"], component, 1, 1, count)?;
+        // The validator reads on behind the end of the view, and tells about what it finds there.
+        let view = &self.json["bufferViews"][whole(&sparse["indices"]["bufferView"])?];
+        let start = whole_or(&view["byteOffset"], 0)?.checked_add(whole_or(&sparse["indices"]["byteOffset"], 0)?)?;
+        let end = start.checked_add(count.checked_mul(size(component)?)?)?;
+        let bytes = self.buffers.get(whole(&view["buffer"])?)?.as_ref()?.get(start..end).filter(|_| start % size(component).unwrap_or(1) == 0)?.to_vec();
         Some(Elements { count, width: 1, component, normalized: false, bytes }.ints())
     }
 
@@ -164,18 +189,26 @@ impl File {
     /// Takes the elements out of the view that `from` names, without the gaps between them.
     fn pack(&self, from: &Value, component: usize, columns: usize, rows: usize, count: usize) -> Option<Vec<u8>> {
         let view = whole(&from["bufferView"])?;
-        let data = self.view(view)?;
+        // A view may reach past its buffer, which is told, and an accessor in it still not.
+        let length = whole(&self.json["bufferViews"][view]["byteLength"])?;
+        let data = self.buffers.get(whole(&self.json["bufferViews"][view]["buffer"])?)?.as_ref()?;
+        let data = data.get(whole_or(&self.json["bufferViews"][view]["byteOffset"], 0)?..)?;
         let column = rows * size(component)?;
         // Each column of a matrix starts at a multiple of 4 bytes.
         let step = if columns > 1 { column.next_multiple_of(4) } else { column };
         let span = step * (columns - 1) + column;
-        let stride = whole_or(&self.json["bufferViews"][view]["byteStride"], step * columns)?;
+        // Sparse indices and values, which have no count of their own, stand close together.
+        let stride = stride(&self.json["bufferViews"][view]).filter(|_| from.get("count").is_some()).unwrap_or(step * columns);
         if count == 0 {
             return Some(vec![]);
         }
         let start = whole_or(&from["byteOffset"], 0)?;
+        let place = start.checked_add(whole_or(&self.json["bufferViews"][view]["byteOffset"], 0)?)?;
+        if !place.is_multiple_of(size(component)?) {
+            return None;
+        }
         let end = stride.checked_mul(count - 1)?.checked_add(start)?.checked_add(span)?;
-        if (stride < span || end > data.len()) && !crate::fault("bounds") {
+        if (stride < span || end > length.min(data.len())) && !crate::fault("bounds") {
             return None;
         }
         let mut out = Vec::with_capacity(count * columns * column);
@@ -190,6 +223,12 @@ impl File {
 }
 
 impl Elements {
+    /// The numbers of 0..1, whether or not the file says that whole ones mean that.
+    pub fn shares(mut self) -> Vec<f32> {
+        self.normalized = true;
+        self.floats()
+    }
+
     /// The numbers as they are stored. An f64 holds each of them exactly.
     pub fn raw(&self) -> impl Iterator<Item = f64> + '_ {
         let (kind, size) = (self.component, size(self.component).unwrap_or(1));
@@ -225,6 +264,11 @@ impl Elements {
 pub fn whole(value: &Value) -> Option<usize> {
     let number = value.as_u64().or_else(|| value.as_f64().filter(|f| (0.0..9e15).contains(f) && f.fract() == 0.0).map(|f| f as u64));
     number?.try_into().ok()
+}
+
+/// The bytes from one element of a buffer view to the next, if it says so and may.
+pub fn stride(view: &Value) -> Option<usize> {
+    whole(&view["byteStride"]).filter(|n| (4..=252).contains(n))
 }
 
 fn whole_or(value: &Value, default: usize) -> Option<usize> {
@@ -271,8 +315,8 @@ fn read(path: &Path) -> Result<Vec<u8>, String> {
     }
 }
 
-/// The JSON and the BIN chunk of a GLB file. After the faults that the validator stops at, there is no JSON.
-fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option<&'a [u8]>) {
+/// The JSON and the BIN chunk of a GLB file, and whether the reading stopped at a fault. The JSON before it still counts.
+fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option<&'a [u8]>, bool) {
     const JSON: u32 = 0x4E4F534A;
     const BIN: u32 = 0x004E4942;
     let number = |at: usize| bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
@@ -281,15 +325,15 @@ fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option
 
     let (Some(magic), Some(version), Some(length)) = (number(0), number(4), number(8)) else {
         error("GLB_UNEXPECTED_END_OF_HEADER", end, "The file ends inside its header.".into());
-        return (None, None);
+        return (None, None, true);
     };
     if magic.to_le_bytes() != *b"glTF" {
         error("GLB_INVALID_MAGIC", 0, format!("A GLB file starts with glTF, this one with {magic:#010x}."));
-        return (None, None);
+        return (None, None, true);
     }
     if version != 2 {
         error("GLB_INVALID_VERSION", 4, format!("The GLB version is {version}, not 2."));
-        return (None, None);
+        return (None, None, true);
     }
     let length = length as usize;
     if length <= 12 {
@@ -301,7 +345,7 @@ fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option
     while at < end && at != length {
         let (Some(size), Some(kind)) = (number(at), number(at + 4)) else {
             error("GLB_UNEXPECTED_END_OF_CHUNK_HEADER", end, "The file ends inside the header of a chunk.".into());
-            return (None, None);
+            return (json, None, true);
         };
         let size = size as usize;
         let (start, stop) = (at + 8, (at + 8).saturating_add(size));
@@ -328,8 +372,13 @@ fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option
             error("GLB_UNEXPECTED_BIN_CHUNK", at, "The BIN chunk has to be the second one.".into());
         }
         let Some(data) = bytes.get(start..stop) else {
+            // What is there of the JSON may be wrong before it ends.
+            let rest = bytes.get(start..).unwrap_or_default();
+            if kind == JSON && !twice && serde_json::from_slice::<Value>(rest).is_err_and(|why| !why.is_eof()) {
+                return (Some(rest), None, true);
+            }
             error("GLB_UNEXPECTED_END_OF_CHUNK_DATA", end, "The file ends inside a chunk.".into());
-            return (None, None);
+            return (json, None, true);
         };
         match kind {
             // The validator reads an empty JSON chunk, and finds bad JSON, only if another chunk follows.
@@ -344,7 +393,7 @@ fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option
     } else if at != length {
         error("GLB_LENGTH_MISMATCH", end, format!("The declared length is {length} and the file has {end} bytes."));
     }
-    (json, bin)
+    (json, bin, false)
 }
 
 /// The bytes behind the `uri` of a buffer or an image, if it has one.

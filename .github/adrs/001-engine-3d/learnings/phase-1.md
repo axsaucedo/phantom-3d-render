@@ -13,3 +13,10 @@
 - 2026-12-24: A weight on a joint that is out of range or named twice does not count towards the sum of a vertex. The recorded reports show this in one file only.
 - 2026-12-24: The order of attributes in a file matters: the first one sets the count that the others are compared with. serde_json sorts keys unless `preserve_order` is on.
 - 2026-12-24: The builder's 580 live cases against the validator all pass, and the holdouts still find 11 wrong answers against the same validator. The same judge on the same kind of case is not enough: a second person picks other models and other properties.
+- 2026-12-24: The first live comparison was too narrow: only small files of the validator, only properties. Whole models changed in their data, references, unused objects and first bytes showed 18 differences in the first 992 cases. About 25 rules were wrong or missing, although all 203 recorded files passed.
+- 2026-12-24: The validator goes by the ending of the file name. A `.gltf` file that starts with `glTF` is bad JSON, not a GLB file.
+- 2026-12-24: A GLB file that breaks off after its JSON chunk still has the JSON looked at, without any data. Its errors come in addition to those of the container.
+- 2026-12-24: The validator's test of a matrix is weak. It compares the largest column sum before and after taking the matrix apart, so a skew hides behind a move, and a scale of 34962 with a turn of 90 degrees is refused. The specification (Transformations, section 3.5) only asks that the matrix is made of translation, rotation and scale. e3d looks at the angles between the columns.
+- 2026-12-24: The common root of joints is in Joint Hierarchy, 3.7.3.2 of the specification.
+- 2026-12-24: For skinned vertices the validator reads weights behind the end of their buffer view, until the buffer ends, and tells about what it finds there. e3d says ACCESSOR_TOO_LONG and stops. This is the only known difference that no rule of the specification settles, 1 in about 12,000 changed files.
+- 2026-12-24: The validator reads image headers loosely: a JPEG marker may miss its 0xff, and IHDR may come after other chunks.

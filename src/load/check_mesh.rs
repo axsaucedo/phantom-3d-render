@@ -1,7 +1,7 @@
 //! What is wrong with meshes: names and formats of attributes, morph targets, indices, texture coordinates, and the numbers in them.
 
-use super::check::{Check, QUANTIZED, UNIT_VECTOR, below, holds, objects, stride};
-use super::open::{EXTENSIONS, Issue, list, shape, size, whole};
+use super::check::{Check, QUANTIZED, UNIT_VECTOR, below, holds, objects};
+use super::open::{EXTENSIONS, Issue, list, shape, size, stride, whole};
 use super::schema::{int, used};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -61,15 +61,16 @@ fn sets(attributes: &Map<String, Value>, name: &str) -> Result<usize, ()> {
     if numbers.iter().all(|n| *n < numbers.len()) { Ok(numbers.len()) } else { Err(()) }
 }
 
-/// How many morph targets a primitive has. One that changes nothing does not count.
+/// How many morph targets a primitive has. With one that changes nothing, which is an error, none of them count.
 pub fn targets(part: &Value) -> usize {
-    objects(part, "targets").iter().filter(|target| **target != serde_json::json!({})).count()
+    let all = objects(part, "targets");
+    if all.iter().all(|target| *target != serde_json::json!({})) { all.len() } else { 0 }
 }
 
 impl Check<'_> {
     pub fn meshes(&mut self) {
-        // The first accessor of a buffer view that vertices come from.
-        let mut first = BTreeMap::new();
+        // The accessors of each buffer view that vertices come from.
+        let mut first: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         let skins = self.joint_counts();
         for (m, mesh) in list(self.json, "meshes").iter().enumerate() {
             let at = format!("/meshes/{m}");
@@ -96,13 +97,16 @@ impl Check<'_> {
         for node in list(self.json, "nodes") {
             if let (Some((mesh, _)), Some((_, skin))) = (self.get("meshes", &node["mesh"]), self.get("skins", &node["skin"])) {
                 let joints = list(skin, "joints").len();
+                if joints == 0 {
+                    continue;
+                }
                 counts.entry(mesh).and_modify(|n: &mut usize| *n = joints.min(*n)).or_insert(joints);
             }
         }
         counts
     }
 
-    fn primitive(&mut self, part: &Value, at: &str, first: &mut BTreeMap<usize, usize>, joints: Option<usize>) {
+    fn primitive(&mut self, part: &Value, at: &str, first: &mut BTreeMap<usize, Vec<usize>>, joints: Option<usize>) {
         if int(&part["mode"]).is_some_and(|mode| (0..4).contains(&mode)) && !crate::fault("lines") {
             self.warnings.push(Issue::new("NOT_DRAWN", format!("{at}/mode"), "Points and lines are not drawn."));
         }
@@ -161,7 +165,7 @@ impl Check<'_> {
     }
 
     /// The rules for any accessor that vertices come from.
-    fn vertices(&mut self, n: usize, accessor: &Value, name: &str, target: bool, first: &mut BTreeMap<usize, usize>, at: &str) {
+    fn vertices(&mut self, n: usize, accessor: &Value, name: &str, target: bool, first: &mut BTreeMap<usize, Vec<usize>>, at: &str) {
         self.use_accessor(n, "vertices", at);
         self.use_view(accessor, "vertices", at);
         if name == "POSITION" && ["min", "max"].iter().any(|name| !bound(accessor, name)) {
@@ -182,7 +186,12 @@ impl Check<'_> {
         if whole(&accessor["byteOffset"]).is_some_and(|n| n % 4 != 0) || (stride.is_none() && !length.is_multiple_of(4)) {
             self.error("MESH_PRIMITIVE_ACCESSOR_UNALIGNED", at, "Each attribute of a vertex starts at a multiple of 4 bytes.");
         }
-        if *first.entry(view).or_insert(n) != n && stride.is_none() {
+        let others = first.entry(view).or_default();
+        if others.contains(&n) {
+            return;
+        }
+        others.push(n);
+        if others.len() > 1 && stride.is_none() {
             self.error("MESH_PRIMITIVE_ACCESSOR_WITHOUT_BYTESTRIDE", at, format!("Buffer view {view} serves several accessors and needs a byteStride."));
         }
     }
@@ -194,7 +203,7 @@ impl Check<'_> {
             "TANGENT" => 4,
             _ => return,
         };
-        let Some(elements) = self.data(accessor) else { return };
+        let Some(elements) = self.data(accessor).filter(|e| e.component == 5126) else { return };
         let numbers = elements.floats();
         if name == "COLOR_0" {
             for (i, n) in numbers.iter().enumerate().filter(|(_, n)| **n < 0.0 || **n > 1.0) {
@@ -257,13 +266,16 @@ impl Check<'_> {
 
     /// The joints and weights of each vertex, over all sets. A weight on a joint that is wrong does not count.
     fn bones(&mut self, attributes: &Map<String, Value>, sets: usize, joints: usize, at: &str) {
-        let read = |name: String| self.get("accessors", attributes.get(&name)?).and_then(|(n, _)| self.data(n)).filter(|e| e.width == 4);
+        let read = |name: String| self.get("accessors", attributes.get(&name)?).and_then(|(n, _)| self.data(n));
         let all: Vec<_> = (0..sets).map_while(|s| Some((read(format!("JOINTS_{s}"))?, read(format!("WEIGHTS_{s}"))?))).collect();
-        if all.len() != sets || sets == 0 {
+        let vertices = all.first().map_or(0, |(j, _)| j.count);
+        if all.len() != sets || all.iter().any(|(j, w)| j.count != vertices || w.count != vertices) {
             return;
         }
-        let vertices = all.iter().map(|(j, w)| j.count.min(w.count)).min().unwrap_or(0);
-        let all: Vec<_> = all.into_iter().map(|(j, w)| (j.ints(), w.floats())).collect();
+        // With a wrong type, which is an error of its own, there may be fewer numbers than four for each vertex.
+        let vertices = all.iter().map(|(j, w)| vertices.min(j.count * j.width / 4).min(w.count * w.width / 4)).min().unwrap_or(0);
+        // Whole numbers mean shares also where the file forgets to say so, which is an error of its own.
+        let all: Vec<_> = all.into_iter().map(|(j, w)| (j.ints(), w.shares())).collect();
         for v in 0..vertices {
             let (mut used, mut sum) = (vec![], 0.0);
             for (s, (names, weights)) in all.iter().enumerate() {
