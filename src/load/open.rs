@@ -98,11 +98,11 @@ pub fn open(path: &Path) -> Opened {
                 out.errors.push(Issue::new("BUFFER_MISSING_GLB_DATA", &at, "The buffer means the BIN chunk, and there is none."));
             }
         }
-        if let (Some(data), Some(length)) = (&data, whole(&buffer["byteLength"])) {
-            if data.len() < length {
-                let message = format!("The buffer has {} bytes and declares {length}.", data.len());
-                out.errors.push(Issue::new("BUFFER_BYTE_LENGTH_MISMATCH", &at, message));
-            }
+        if let (Some(data), Some(length)) = (&data, whole(&buffer["byteLength"]))
+            && data.len() < length
+        {
+            let message = format!("The buffer has {} bytes and declares {length}.", data.len());
+            out.errors.push(Issue::new("BUFFER_BYTE_LENGTH_MISMATCH", &at, message));
         }
         file.buffers.push(data);
     }
