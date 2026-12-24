@@ -11,7 +11,11 @@ from world import FILES, World, wander
 EYE = ((5, 4, 9), (0, 0.5, 0), 45)
 
 
-def said(ok, calls, dos, time):
+def said(ok, begun, ended, time):
+    """The log is in the order in which things happened. A line that a script runs begins before what it causes and is over after it, and
+    COMMANDS.md does not say which of the two its entry stands for. So the whole log is the one or the other, and nothing else."""
+    calls = [e for e in ended if len(e) == 2]; mine = {e[1] for e in ended if len(e) == 3}
+
     def check(a):
         if not ok:
             return None if list(a) == ["error"] and isinstance(a["error"], str) and a["error"] else f"should be refused, says {str(a)[:200]}"
@@ -20,9 +24,9 @@ def said(ok, calls, dos, time):
         log = a.get("log", []); got = [(x["call"], x["path"]) for x in log if "call" in x]
         if "log" in a and not log or got != calls:
             return f"callbacks {got}, not {calls}"
-        mine = {d for _, d, _ in dos}; did = [(x["path"], x["do"], x.get("ok") is True) for x in log if "do" in x and x["do"] in mine]
-        if did != dos:
-            return f"lines run by scripts {did}, not {dos}"
+        whole = [(x["call"], x["path"]) if "call" in x else (x["path"], x["do"], x.get("ok") is True) for x in log if "call" in x or x.get("do") in mine]
+        if whole != begun and whole != ended:
+            return f"log {whole}, not {begun}" + f" or {ended}" * (begun != ended)
         if any("do" in x and ("ok" in x) == ("error" in x) for x in log):
             return f"a line needs ok or error: {log}"
         if ("time" in a) != (time is not None) or time is not None and not abs(a["time"] - time) <= 1e-5 * max(1, time):
@@ -50,7 +54,7 @@ class Typed:
         t.s.dir = t.k.TMP / "out" / "".join(c if c.isalnum() else "-" for c in name); t.s.dir.mkdir(exist_ok=True)
         if scene:
             assert t.w.open(scene), t.w.why
-            t.hand(says); t.s.first = said(True, t.w.calls, t.w.dos, None)
+            t.hand(says); t.s.first = said(True, t.w.begun, t.w.ended, None)
             t.s.ask("# opened", None)
 
     def hand(t, says):
@@ -64,7 +68,7 @@ class Typed:
             fine = t.w.ask(line, Path(t.s.folder or t.k.TMP)); t.lines += 1
             assert not t.w.unsure, line
             assert ok is None or fine == ok, (line, fine, getattr(t.w, "why", ""))
-            t.s.ask(line, intent or t.intent, "own", f"line {t.lines}, {line[:70]}", said(fine, t.w.calls, t.w.dos, t.w.time if fine and line.startswith("step") else None))
+            t.s.ask(line, intent or t.intent, "own", f"line {t.lines}, {line[:70]}", said(fine, t.w.begun, t.w.ended, t.w.time if fine and line.startswith("step") else None))
         t.hand(says)
 
     def tree(t, intent=None):
