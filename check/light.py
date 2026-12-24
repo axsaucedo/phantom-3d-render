@@ -2,14 +2,14 @@
 
 The made cases are horizontal squares, so where a ray hits is arithmetic. `gltf` writes a case as a file and `model` says what each layer of `raw` has to be.
 """
-import json, struct, zlib
+import io, json, struct, zlib
 
 import numpy as np
 from PIL import Image
 
 import formulas as f
 from shapes import camera, colour_of, first, path_of, same, words
-from tool import LIMITS, TMP, Made, arrays, ask, blender
+from tool import LIMITS, TMP, Made, arrays, ask, blender, run
 
 LIGHT, TEXTURE, PICTURE = LIMITS["light"], LIMITS["light"]["texture_absolute"], LIMITS["picture"]["absolute"]
 OUT = TMP / "light"
@@ -75,7 +75,9 @@ def gltf(case):
             s = t.get("sampler", {})
             wraps = {"repeat": 10497, "mirror": 33648, "clamp": 33071}
             sampler = {k: wraps[s[k]] for k in ("wrapS", "wrapT") if k in s} | ({"magFilter": 9728, "minFilter": 9728} if s.get("filter") == "nearest" else {})
-            j.setdefault("images", []).append({"mimeType": "image/png", "bufferView": made.view(png(t["texels"]))})
+            j.setdefault("images", []).append({"mimeType": "image/png", "bufferView": made.view(t.get("file") or png(t["texels"]))})
+            if t.get("file", b"").startswith(b"\xff\xd8"):
+                j["images"][-1]["mimeType"] = "image/jpeg"
             j.setdefault("samplers", []).append(sampler)
             j.setdefault("textures", []).append({"source": len(j["images"]) - 1, "sampler": len(j["samplers"]) - 1})
             info = {"index": len(j["textures"]) - 1, "texCoord": t.get("set", 0)} | {k: t[k] for k in ("scale", "strength") if k in t}
@@ -419,6 +421,9 @@ def by_formula():
         case("unlit", grey | glow | {"unlit": True}, ambient=1),
     ])
 
+    yield "kinds of picture files, as Pillow reads them", "program", judged(kinds_of_files())
+    yield "a picture that ends too soon, where it is needed and where not", "own", broken_file()
+
     cut = {"mode": "MASK", "textures": {"base": {"texels": ALPHA}}}
     clear = {"mode": "BLEND", "textures": {"base": {"texels": ALPHA}}}
     under = {"y": -1, "color": [0.2, 0.3, 0.9], "roughness": 0.7, "metallic": 0}
@@ -440,6 +445,35 @@ def by_formula():
         file = gltf(made)
         pictures += [(f"{made['name']}, {name}", why) for name, why in picture(file, options(made), 64, 48)]
     yield "the picture is raw light through the sRGB curve", "spec", pictures
+
+
+def kinds_of_files():
+    """Pictures as other programs write them, stored by Pillow and read back by it."""
+    y, x = np.mgrid[0:48, 0:64] / 64
+    smooth = Image.fromarray(np.uint8(np.stack([x, 0.5 + 0.4 * np.sin(5 * y), 1 - x * y, 0.2 + 0.8 * y], -1) * 255))
+    noise = Image.fromarray(np.kron(ALPHA, np.ones((4, 4, 1), np.uint8)))
+    colors, holes = noise.convert("RGB"), {"transparency": bytes(range(0, 256, 4))}
+    ways = {
+        "palette": (colors.quantize(64), "PNG", {}), "palette-with-holes": (colors.quantize(64), "PNG", holes), "palette-of-3": (colors.quantize(3), "PNG", {"bits": 2}),
+        "one-bit": (colors.convert("1"), "PNG", {}), "grey": (colors.convert("L"), "PNG", {}), "grey-alpha": (noise.convert("LA"), "PNG", {}), "one-clear-colour": (Image.new("RGB", (4, 4), (9, 200, 30)), "PNG", {"transparency": (9, 200, 30)}),
+        "jpeg": (smooth.convert("RGB"), "JPEG", {"quality": 90}), "jpeg-full-colour": (colors, "JPEG", {"quality": 95, "subsampling": 0}), "jpeg-progressive": (smooth.convert("RGB"), "JPEG", {"progressive": True}), "jpeg-grey": (smooth.convert("L"), "JPEG", {}),
+    }
+    for name, (image, kind, how) in ways.items():
+        data = io.BytesIO()
+        image.save(data, kind, **how)
+        texels = np.asarray(Image.open(io.BytesIO(data.getvalue())).convert("RGBA"))
+        texture = {"file": data.getvalue(), "texels": texels, "sampler": NEAREST}
+        yield {"name": f"file-{name}", "eye": MID, "lights": [], "floors": [{"mode": "BLEND", "unlit": True, "textures": {"base": texture}}]}
+
+
+def broken_file():
+    """The header of the picture is whole, so check finds no fault, and its data ends in the middle."""
+    case = {"name": "file-broken", "eye": MID, "lights": [], "floors": [{"unlit": True, "textures": {"base": {"texels": COLORS, "file": png(COLORS)[:120]}}}]}
+    file = gltf(case)
+    for command, want in ((["raw", file, "-o", OUT / "file-broken", "--show", "base"], 1), (["draw", file, "-o", OUT / "file-broken.png"], 1), (["raw", file, "-o", OUT / "file-broken", "--show", "depth"], 0), (["tree", file], 0)):
+        out = run(*command)
+        good = out.returncode == want and (want == 0 or not out.stdout and len(out.stderr.splitlines()) == 1 and "image 0" in out.stderr)
+        yield " ".join([command[0], *map(str, command[5:])]), None if good else f"exits with {out.returncode}: {out.stderr!r}"
 
 
 def picture(file, more, width, height):

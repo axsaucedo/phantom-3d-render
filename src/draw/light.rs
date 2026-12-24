@@ -38,7 +38,7 @@ impl Lights {
         let of = |node: usize| {
             let light = tree.nodes[node].light?;
             let half = if crate::fault("cone") { 0.5 } else { 1.0 };
-            let forward = globals[node].transform_vector3(if crate::fault("spot_way") { DVec3::Z } else { DVec3::NEG_Z }).normalize_or_zero();
+            let forward = globals[node].transform_vector3(if light.kind == Kind::Spot && crate::fault("spot_way") { DVec3::Z } else { DVec3::NEG_Z }).normalize_or_zero();
             let (inner, outer) = ((light.inner * half).cos(), (light.outer * half).cos());
             Some(Lamp { kind: light.kind, place: globals[node].w_axis.truncate(), forward, power: light.color * light.power, range: light.range, inner, outer })
         };
