@@ -17,6 +17,11 @@ now 'tree: every node of a truck, and its animation'
 "$e3d" tree "$truck"
 now 'at: what is at the middle of the picture'
 "$e3d" at "$truck" 320 200
+now 'a scene file: its tree and its picture'
+sed "s|\.\./tmp/assets|$(cd "$2" && pwd)|" scenes/street.scene > "$out/street.scene"
+"$e3d" tree "$out/street.scene"
+echo
+"$e3d" draw "$out/street.scene" -o "$out/street.png"
 now 'draw: three pictures to open'
 "$e3d" draw "$truck" -o "$out/truck.png"
 "$e3d" draw "$man" -o "$out/walk.png" --play 0 --time 0.6

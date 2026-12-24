@@ -1,20 +1,20 @@
 //! The pose of an animation at one moment, by appendix C of the glTF specification.
 
 use crate::load::read::{Animation, Channel, Curve, Target};
-use crate::scene::tree::{Place, Tree, unit};
+use crate::scene::tree::{Node, Place, Tree, unit};
 use glam::{DQuat, DVec3};
 
-/// The animation of this name, the first that fits, or else of this number.
-pub fn find<'a>(tree: &'a Tree, name: &str) -> Result<&'a Animation, String> {
-    let order = tree.order();
-    let all = || order.iter().flat_map(|i| tree.nodes[*i].animations.iter().flat_map(|a| a.iter().enumerate()));
-    let named = all().find(|(_, a)| a.name.as_deref() == Some(name));
-    let numbered = || all().find(|(k, _)| name.parse() == Ok(*k));
-    if let Some((_, found)) = named.or_else(numbered) {
-        return Ok(found);
+/// The animation of this name, the first that fits, or else of this number. All models are asked, or only the one at `model`. Gives its node and its number.
+pub fn find(tree: &Tree, model: Option<usize>, name: &str) -> Result<(usize, usize), String> {
+    let order = model.map_or_else(|| tree.order(), |m| vec![m]);
+    let all = || order.iter().flat_map(|i| tree.nodes[*i].animations.iter().flat_map(|a| a.iter().enumerate()).map(|(k, a)| (*i, k, a)));
+    let named = all().find(|(.., a)| a.name.as_deref() == Some(name));
+    let numbered = || all().find(|(_, k, _)| name.parse() == Ok(*k));
+    if let Some((node, number, _)) = named.or_else(numbered) {
+        return Ok((node, number));
     }
-    let names: Vec<String> = all().map(|(k, a)| a.name.clone().map_or(format!("{k}"), |name| format!("{k} '{name}'"))).collect();
-    let root = tree.roots.first().map_or("the scene", |r| &tree.nodes[*r].name);
+    let names: Vec<String> = all().map(|(_, k, a)| a.name.clone().map_or(format!("{k}"), |name| format!("{k} '{name}'"))).collect();
+    let root = order.first().map_or("the scene", |r| &tree.nodes[*r].name);
     Err(if names.is_empty() { format!("no animation '{name}': {root} has none") } else { format!("no animation '{name}'; there are {}", names.join(", ")) })
 }
 
@@ -31,6 +31,17 @@ pub fn pose(tree: &mut Tree, animation: &Animation, time: f64) {
             (Target::Scale, Place::Parts { scale, .. }) => *scale = DVec3::from_slice(&value),
             _ => {}
         }
+    }
+}
+
+/// Gives a node back what an animation moved. `rest` is the node's place and its weights without it.
+pub fn back(node: &mut Node, target: Target, rest: &(Place, Vec<f64>)) {
+    match (target, &mut node.place, rest.0) {
+        (Target::Weights, ..) => node.weights = rest.1.clone(),
+        (Target::Pos, Place::Parts { pos, .. }, Place::Parts { pos: was, .. }) => *pos = was,
+        (Target::Turn, Place::Parts { turn, .. }, Place::Parts { turn: was, .. }) => *turn = was,
+        (Target::Scale, Place::Parts { scale, .. }, Place::Parts { scale: was, .. }) => *scale = was,
+        _ => {}
     }
 }
 

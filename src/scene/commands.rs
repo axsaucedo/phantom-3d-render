@@ -4,8 +4,9 @@ use crate::draw::light::{Lights, Shade};
 use crate::draw::surface::Paint;
 use crate::draw::texture::{encoded, linear};
 use crate::draw::{fill::Frame, fill::Surface, shapes::Shapes, view::View};
-use crate::load::{check::check, read};
-use crate::scene::{animate, tree::Tree};
+use crate::load::{check::check, open::File, read};
+use crate::scene::animate;
+use crate::scene::tree::{Node, Tree};
 use crate::show::files;
 use crate::show::look::{GROUND_BOTTOM, GROUND_TOP};
 use glam::{DMat4, DVec3};
@@ -111,9 +112,11 @@ impl Options {
         let Some(name) = &self.play else {
             return if self.time.is_some() { Err("time belongs to an animation: give play too".into()) } else { Ok(Cow::Borrowed(tree)) };
         };
-        let animation = animate::find(tree, name)?;
+        let (model, number) = animate::find(tree, None, name)?;
         let mut posed = tree.clone();
-        animate::pose(&mut posed, animation, self.time.unwrap_or(0.0));
+        if let Some(all) = &tree.nodes[model].animations {
+            animate::pose(&mut posed, &all[number], self.time.unwrap_or(0.0));
+        }
         Ok(Cow::Owned(posed))
     }
 
@@ -146,12 +149,14 @@ impl Options {
     }
 }
 
-/// Opens a scene. The error names everything that is wrong with it in one line.
-pub fn open(name: &str) -> Result<Tree, String> {
-    let path = Path::new(name);
-    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb")) {
-        return Err(format!("{name} is no .gltf or .glb, and scene files are not built yet"));
-    }
+/// Is this a glTF file, by its name? Any other is a scene file.
+pub fn is_gltf(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"))
+}
+
+/// Opens a glTF file. The error names everything that is wrong with it in one line.
+pub fn open(path: &Path) -> Result<File, String> {
+    let name = path.display();
     let opened = check(path);
     if let Some(error) = opened.errors.first() {
         return Err(format!("{name} is broken: {} {}: {}", error.code, error.at, error.message));
@@ -161,10 +166,7 @@ pub fn open(name: &str) -> Result<Tree, String> {
     if !refused.is_empty() && !crate::fault("refuse") {
         return Err(format!("{name} requires {}, which e3d does not support", refused.join(", ")));
     }
-    let mut tree = Tree::default();
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    read::add(&mut tree, None, &stem, &file).map_err(|why| format!("{name} is broken: {why}"))?;
-    Ok(tree)
+    Ok(file)
 }
 
 /// Pictures are decoded when a pixel needs them, so a broken one shows only afterwards.
@@ -350,9 +352,9 @@ impl At {
     }
 }
 
-/// The shortest text that reads back as the same 32 bits. JSON has no infinity, so what is too large becomes the largest there is.
+/// The shortest text that reads back as the same 32 bits. JSON has no infinity, so what is too large becomes the largest there is, and infinite less infinite nothing.
 fn number(n: f32) -> String {
-    (n.clamp(f32::MIN, f32::MAX) + 0.0).to_string()
+    if n.is_nan() { "0".into() } else { (n.clamp(f32::MIN, f32::MAX) + 0.0).to_string() }
 }
 
 fn numbers(all: &[f32]) -> String {
@@ -360,8 +362,7 @@ fn numbers(all: &[f32]) -> String {
 }
 
 /// What a node is, in the words of COMMANDS.md.
-pub fn kinds(tree: &Tree, node: usize) -> Vec<&'static str> {
-    let n = &tree.nodes[node];
+pub fn kinds(n: &Node) -> Vec<&'static str> {
     let light = n.light.map(|l| match l.kind {
         read::Kind::Sun => "sun",
         read::Kind::Lamp => "lamp",
@@ -376,7 +377,7 @@ pub fn tree_json(tree: &Tree) -> String {
     for i in tree.order() {
         let path = Value::from(tree.path(i));
         let matrix = |m: DMat4| numbers(&m.as_mat4().to_cols_array());
-        let kinds = Value::from(kinds(tree, i));
+        let kinds = Value::from(kinds(&tree.nodes[i]));
         nodes.push(format!(r#"{{"path":{path},"kinds":{kinds},"local":{},"global":{}}}"#, matrix(tree.nodes[i].place.matrix()), matrix(globals[i])));
         for (k, a) in tree.nodes[i].animations.iter().flat_map(|a| a.iter()).enumerate() {
             // All digits of the last key, since `--time` is read in 64 bits and must not fall short of it.
@@ -386,61 +387,8 @@ pub fn tree_json(tree: &Tree) -> String {
     format!(r#"{{"nodes":[{}],"animations":[{}]}}"#, nodes.join(","), animations.join(","))
 }
 
-/// One line of `e3d run`, answered. `None` for a blank line or a comment.
-pub fn line(tree: &Tree, line: &str) -> Option<String> {
-    let line = line.trim();
-    if line.is_empty() || line.starts_with('#') {
-        return None;
-    }
-    Some(answer(tree, line).unwrap_or_else(|why| error(&why)))
-}
+pub const OK: &str = r#"{"ok":true}"#;
 
 pub fn error(why: &str) -> String {
     format!(r#"{{"error":{}}}"#, Value::from(why))
-}
-
-pub const OK: &str = r#"{"ok":true}"#;
-
-fn answer(tree: &Tree, line: &str) -> Result<String, String> {
-    let words = words(line)?;
-    let command = words[0].as_str();
-    let names = match command {
-        "tree" => 0,
-        "draw" | "raw" => 1,
-        "at" => 2,
-        "add" | "script" | "play" | "stop" | "set" | "move" | "remove" | "later" | "step" | "save" => return Err(format!("{command} is not built yet")),
-        _ => return Err(format!("there is no command {command}")),
-    };
-    let given = words.get(1..=names).ok_or(format!("{command} needs {}", ["", "a place to write to", "X and Y"][names]))?;
-    let mut options = Options::default();
-    for word in &words[names + 1..] {
-        let (name, value) = word.split_once('=').ok_or(format!("{command} does not take '{word}'"))?;
-        if command == "tree" {
-            return Err(format!("tree has no option {name}"));
-        }
-        options.set(command, name, value)?;
-    }
-    match command {
-        "tree" => Ok(tree_json(tree)),
-        "draw" => draw(tree, &options, Path::new(&given[0])).map(|()| OK.into()),
-        "raw" => raw(tree, &options, Path::new(&given[0])).map(|()| OK.into()),
-        _ => at(tree, &options, &given[0], &given[1]).map(|at| at.json()),
-    }
-}
-
-/// Splits at blanks, but not between double quotes, which may also start inside a word.
-fn words(line: &str) -> Result<Vec<String>, String> {
-    let (mut out, mut word, mut quoted) = (vec![], None::<String>, false);
-    for c in line.chars() {
-        if c == '"' {
-            quoted = !quoted;
-            word.get_or_insert_default();
-        } else if c.is_whitespace() && !quoted {
-            out.extend(word.take());
-        } else {
-            word.get_or_insert_default().push(c);
-        }
-    }
-    out.extend(word);
-    if quoted { Err("a double quote is not closed".into()) } else { Ok(out) }
 }

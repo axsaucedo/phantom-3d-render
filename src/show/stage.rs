@@ -14,7 +14,11 @@ pub struct Stage {
 impl Stage {
     pub fn new(tree: Tree, options: Options) -> Result<Stage, String> {
         let plays = match &options.play {
-            Some(name) => Some((options.time.unwrap_or(0.0), animate::find(&tree, name)?.seconds as f64)),
+            Some(name) => {
+                let (model, number) = animate::find(&tree, None, name)?;
+                let long = tree.nodes[model].animations.as_ref().map_or(0.0, |all| all[number].seconds as f64);
+                Some((options.time.unwrap_or(0.0), long))
+            }
             None => None,
         };
         let mut out = Stage { tree, options, plays };

@@ -2,13 +2,13 @@
 # Godot --headless --no-header --script tree.gd -- in.json
 #
 # In:  {"cases": [{"name", "frames", "tree": NODE, "ops": [[frame, OP], ...]}]}
-# NODE {"id", "pos", "quat" (x y z w), "scale"} or {"id", "matrix" (12 numbers, rows)}, and "children", "on": {"enter|ready|process|exit": [OP, ...]}
+# NODE {"id", "pos", "quat" (x y z w) or "turn" (degrees), "scale"} or {"id", "matrix" (12 numbers, rows)}, and "children", "on": {"enter|ready|process|exit": [OP, ...]}
 #      What is in "on" runs once, inside the first such callback of that node.
 # OP   {"op": "add", "to", "tree": NODE} or {"op": "add", "to", "node"} for one that is there already
 #      {"op": "remove" | "free" | "queue_free", "node"}, {"op": "move", "node", "to", "keep"}, {"op": "set", "node", and what NODE has}
 #      "deferred": true hands it to call_deferred.
 # Out: {"cases": [{"name", "log": [...], "nodes": {id: {...}}, "order": [...]}]}
-#      In the log: ["frame", n], ["enter", id], ... and {"op", "node", "deferred", "ok"}: ok is false if the tree is not as asked right after the
+#      In the log: ["frame", n], ["enter", id], ... and {"op", "node", "deferred", "tag", "ok"}, tag as it was given: ok is false if the tree is not as asked right after the
 #      call, null if the call broke off the script. What Godot says of it is on stderr, after a line "#case op".
 extends SceneTree
 
@@ -67,6 +67,7 @@ func place(n: Node3D, d: Dictionary):
 		n.transform = Transform3D(Vector3(m[0], m[4], m[8]), Vector3(m[1], m[5], m[9]), Vector3(m[2], m[6], m[10]), Vector3(m[3], m[7], m[11]))
 	if d.has("pos"): n.position = Vector3(d.pos[0], d.pos[1], d.pos[2])
 	if d.has("quat"): n.quaternion = Quaternion(d.quat[0], d.quat[1], d.quat[2], d.quat[3])
+	if d.has("turn"): n.rotation_degrees = Vector3(d.turn[0], d.turn[1], d.turn[2])
 	if d.has("scale"): n.scale = Vector3(d.scale[0], d.scale[1], d.scale[2])
 
 func hit(what: String, n: Item):
@@ -79,7 +80,7 @@ func hit(what: String, n: Item):
 			else: run(op)
 
 func run(op: Dictionary):
-	var e := {"op": op.op, "node": op.node if op.has("node") else op.tree.id, "deferred": op.get("deferred", false), "ok": null}
+	var e := {"op": op.op, "node": op.node if op.has("node") else op.tree.id, "deferred": op.get("deferred", false), "tag": op.get("tag"), "ok": null}
 	events.append(e)
 	printerr("#%s %d" % [cases[at].name, events.size() - 1])
 	var n = nodes.get(e.node)
@@ -93,6 +94,7 @@ func run(op: Dictionary):
 			e.ok = n.get_parent() == null
 		"move":
 			n.reparent(nodes[op.to], op.get("keep", true))
+			if n.get_parent() == null: e.lost = true
 			e.ok = n.get_parent() == nodes[op.to]
 		"free":
 			n.free()

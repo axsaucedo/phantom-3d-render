@@ -2,7 +2,7 @@
 
 use e3d::load::{check::check, open};
 use e3d::scene::commands::{self, Options};
-use e3d::scene::tree::Tree;
+use e3d::scene::world::World;
 use e3d::show::look::{BRIGHT, DIM, Look, State, clean, fail};
 use e3d::show::report::{self, count};
 use e3d::show::{compare, film, stage::Stage, view};
@@ -103,26 +103,27 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         "draw" | "raw" | "film" => to.ok_or_else(usage)?,
         _ => "",
     });
-    let tree = commands::open(names[0])?;
+    let world = World::open(names[0])?;
+    let tree = world.tree();
     if command == "view" {
         let name = Path::new(names[0]).file_stem().unwrap_or_default().to_string_lossy();
-        return view::view(Stage::new(tree, options)?, &name, look).map(|()| true);
+        return view::view(Stage::new(tree.clone(), options)?, &name, look).map(|()| true);
     }
     if command == "film" {
-        return film(look, Stage::new(tree, options)?, to);
+        return film(look, Stage::new(tree.clone(), options)?, to);
     }
     let rows = match command {
-        "tree" if look == Look::Plain => vec![commands::tree_json(&tree)],
-        "tree" => report::tree(look, &tree),
+        "tree" if look == Look::Plain => vec![commands::tree_json(tree)],
+        "tree" => report::tree(look, tree),
         "at" => {
-            let at = commands::at(&tree, &options, names[1], names[2])?;
+            let at = commands::at(tree, &options, names[1], names[2])?;
             if look == Look::Plain { vec![at.json()] } else { report::at(look, &at) }
         }
         _ => {
             if command == "draw" {
-                commands::draw(&tree, &options, to)?
+                commands::draw(tree, &options, to)?
             } else {
-                commands::raw(&tree, &options, to)?
+                commands::raw(tree, &options, to)?
             }
             let (name, size) = (clean(&to.to_string_lossy()), format!("{}x{}", options.width, options.height));
             if look == Look::Plain {
@@ -178,19 +179,19 @@ fn compare(look: Look, args: &[String]) -> Result<bool, String> {
 
 /// Answers each line of stdin with one line. A scene that does not open is told as the first answer, and the rest goes on without it.
 fn run(name: Option<&str>) -> Result<bool, String> {
-    let mut tree = Tree::default();
+    let mut world = World::default();
     if let Some(name) = name {
-        match commands::open(name) {
+        match World::open(name) {
             Ok(opened) => {
-                tree = opened;
-                say(commands::OK);
+                world = opened;
+                say(&world.told(false));
             }
             Err(why) => say(&commands::error(&why)),
         }
     }
     for line in std::io::stdin().lock().split(b'\n') {
         let line = line.map_err(|e| format!("cannot read stdin: {e}"))?;
-        if let Some(answer) = commands::line(&tree, &String::from_utf8_lossy(&line)) {
+        if let Some(answer) = world.line(&String::from_utf8_lossy(&line)) {
             say(&answer);
         }
     }

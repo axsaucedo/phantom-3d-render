@@ -1,6 +1,7 @@
 """A small model of the live tree, to know what a session has to answer. The rules are those of COMMANDS.md, which are Godot's.
 
-ask(line) runs one line as it is typed. After it, ok, calls and dos say what the answer must hold. unsure is set when the contract
+ask(line) runs one line as it is typed. After it, ok, calls and dos say what the answer must hold, begun and ended the whole log
+with the entry of a line that a script runs where the line begins, or where it is over. unsure is set when the contract
 leaves the answer open; the made-up sessions then take another line.
 """
 import copy, itertools
@@ -84,7 +85,7 @@ class Node:
 class World:
     def __init__(w):
         w.top = Node(""); w.top.inside = w.top.readied = True
-        w.time = 0.0; w.unsure = False; w.now = []; w.queue = []; w.calls, w.dos, w.ok = [], [], True
+        w.time = 0.0; w.unsure = False; w.now = []; w.queue = []; w.calls, w.dos, w.begun, w.ended, w.ok = [], [], [], [], True
 
     def find(w, path):
         n = w.top
@@ -106,7 +107,7 @@ class World:
     # ---- what is typed ----
 
     def ask(w, line, folder=Path(".")):
-        w.calls, w.dos, w.queue = [], [], []
+        w.calls, w.dos, w.begun, w.ended, w.queue = [], [], [], [], []
         try:
             w.do(line, folder); w.ok = True
         except No as why:
@@ -350,14 +351,14 @@ class World:
                 continue
             if what == "ready":
                 s["first"] = False
-            path = n.path(); w.calls.append((what, path))
+            path = n.path(); w.calls.append((what, path)); w.begun.append((what, path)); w.ended.append((what, path))
             if s.get("on") == what and not s["used"]:
-                s["used"] = True; w.now.append(n)
+                s["used"] = True; w.now.append(n); place = len(w.begun); w.begun.append(None)
                 try:
                     w.do(s["do"], Path(".")); ok = True
                 except No:
                     ok = False
-                w.now.pop(); w.dos.append((path, s["do"], ok))
+                w.now.pop(); w.dos.append((path, s["do"], ok)); w.begun[place] = w.dos[-1]; w.ended.append(w.dos[-1])
 
     def enter(w, n):
         n.inside = True; w.call(n, "enter"); n.lock += 1

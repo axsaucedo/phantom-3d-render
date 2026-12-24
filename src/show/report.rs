@@ -31,7 +31,7 @@ pub fn tree(look: Look, tree: &Tree) -> Vec<String> {
     let wide = names.iter().map(|n| n.chars().count()).filter(|n| *n <= room).max().unwrap_or(0);
     for (row, (i, name)) in order.iter().zip(&names).enumerate() {
         let name = look.paint(look.glow(row), &format!("{name:<wide$}"));
-        let what = look.paint(DIM, &format!("{:<16}", kinds(tree, *i).join(" ")));
+        let what = look.paint(DIM, &format!("{:<16}", kinds(&tree.nodes[*i]).join(" ")));
         out.push(format!("  {name}  {what} {}", look.paint(BRIGHT, &three(globals[*i].w_axis.truncate().as_vec3().to_array()))));
     }
     let animations: Vec<_> = order.iter().flat_map(|i| tree.nodes[*i].animations.iter().flat_map(|a| a.iter()).enumerate()).collect();
