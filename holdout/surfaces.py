@@ -309,7 +309,7 @@ def intent6():
     # No light in the file: a sun of 3 lux from the eye, and 0.3 from all sides.
     dark = raw(6, ball("nolight", lambda f: None, dict(color=(0.5, 0.7, 0.9))), all_terms); given = raw(6, ball("given", sun(front, 3), dict(color=(0.5, 0.7, 0.9))), all_terms, "ambient=0.3")
     T6("without a light a sun shines from the eye", lambda: off(dark["light"], given["light"], 1e-5, 1e-3) or off(dark.mid("light"), dark.mid("diffuse") + dark.mid("specular") + 0.3 * dark.mid("base"), 1e-5), "own")
-    s = ball("nolight2", lambda f: None, dict(color=(0.5, 0.7, 0.9)), eye=False); side = raw(6, s, all_terms, "eye=3,0,0 look=0,0,0"); T6("and follows the eye", lambda: off(side.mid("diffuse"), dark.mid("diffuse"), 1e-4, 2e-3), "own")
+    s = ball("nolight2", lambda f: None, dict(color=(0.5, 0.7, 0.9)), eye=False); side = raw(6, s, all_terms, "eye=2,1,2 look=0,0,0"); T6("and follows the eye", lambda: off(side.mid("diffuse"), dark.mid("diffuse"), 1e-4, 2e-3), "own")
     # Unlit: the base colour, whatever shines.
     f = File(); sun(front, 50)(f); f.lamp("point", "l", translation=(0, 0, 2), intensity=90); f.eye(1.2); f.put("ball", mesh=f.shape("ball", f.paint((0.3, 0.5, 0.7), unlit=True))); s = f.finish("unlit"); u = raw(6, s, all_terms, "ambient=1"); T6("unlit ignores lamps and ambient", lambda: off(u["light"][u["node"] >= 0], [0.3, 0.5, 0.7], 1e-6))
 

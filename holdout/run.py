@@ -1,19 +1,19 @@
 # /// script
-# dependencies = ["numpy", "pillow"]
+# dependencies = ["numpy", "pillow", "pyte", "flip-evaluator"]
 # ///
 """Holdout checks: written from the intents and COMMANDS.md by someone who does not build. Builders do not read this folder.
 
 uv run holdout/run.py [--intent N] [--detail] [E3D_PATH]      default target/release/e3d
 
 Prints passed of total for each intent. --detail names the failing cases, for the orchestrator only.
-Where the answers come from: "program" is the live Khronos validator, "spec" is geometry worked out in scenes.py from the
+Where the answers come from: "program" is the live Khronos validator, ffprobe or NVIDIA's FLIP, "spec" is geometry worked out in scenes.py from the
 rules of glTF 2.0 (or the sRGB curve), "own" is only COMMANDS.md, such as two answers that have to agree.
 """
 import argparse, collections, concurrent.futures, itertools, json, os, pty, random, select, shutil, subprocess, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
-import broken, lab, motion, surfaces
+import broken, lab, live, motion, screen, surfaces
 from scenes import camera, local, look, node, quat, truth, walk, write
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,8 +56,11 @@ def terminal(*args, **more):
 
 class Session:
     """One e3d run with one scene. The lines are collected, sent at once, and the answers looked at in order."""
-    def __init__(self, scene, roots=()):
-        self.scene, self.base = scene, scene.stem; self.dir = TMP / "out" / scene.stem; self.dir.mkdir(parents=True, exist_ok=True)
+    first = staticmethod(lambda a: None if a == {"ok": True} else str(a))  # what opening has to answer
+
+    def __init__(self, scene, roots=(), folder=None, live=False):
+        """live: every line changes something, so all are sent whatever intents are wanted. A scene that is not there starts an empty run."""
+        self.scene, self.base, self.folder, self.live = scene, scene.stem, folder, live; self.dir = TMP / "out" / scene.stem; self.dir.mkdir(parents=True, exist_ok=True)
         self.nodes = list(walk(roots, self.base)); self.shapes = [n for n in self.nodes if n[1]["shape"]]
         self.asked = []; self.n = itertools.count(); sessions.append(self)
 
@@ -68,16 +71,18 @@ class Session:
         wanted = [a for a in self.asked if a[1] in WANTED]
         if not wanted:
             return
+        lines = [a for a in self.asked if a[1] is None or a[1] in WANTED or self.live]; opens = self.scene.exists()
         try:
-            p = cli("run", self.scene, input="\n".join(a[0] for a in self.asked if a[1] is None or a[1] in WANTED) + "\n")
+            p = cli("run", *[self.scene] * opens, input="\n".join(a[0] for a in lines) + "\n", folder=self.folder)
             answers = p.stdout.splitlines(); trouble = p.stderr[:200]
         except (OSError, subprocess.TimeoutExpired) as e:
             answers, trouble = [], str(e)
-        lines = [a for a in self.asked if a[1] is None or a[1] in WANTED]
-        first = attempt(lambda: None if json.loads(answers[0]) == {"ok": True} else answers[0])
-        for i, (line, intent, source, name, check) in enumerate(lines, 1):
-            if intent is not None:
-                problem = f"opening: {first} {trouble}" if first else f"{len(answers)} lines for {len(lines) + 1}: {trouble}" if len(answers) != len(lines) + 1 else attempt(check, json.loads(answers[i]))
+        waits = sum(bool(a[0].strip()) and a[0][0] != "#" for a in lines) + opens; at = iter(range(opens, waits))
+        first = attempt(lambda: self.first(json.loads(answers[0]))) if opens else None
+        for line, intent, source, name, check in lines:
+            i = next(at) if line.strip() and line[0] != "#" else None
+            if intent in WANTED:
+                problem = f"opening: {first} {trouble}" if first else f"{len(answers)} lines for {waits}: {trouble}" if len(answers) != waits else attempt(check, json.loads(answers[i]))
                 record(intent, source, f"{self.base}: {name}", problem)
 
     # ---- the questions ----
@@ -273,6 +278,7 @@ def same_tree(nodes):
 
 
 def intent2():
+    live.intent2()
     rng = random.Random(2)
     for k in range(8):
         roots, every = random_tree(rng, (6, 12, 20, 30)[k % 4]); how = ("glb", "gltf", "data")[k % 3]; ending = "glb" if how == "glb" else "gltf"
@@ -504,7 +510,7 @@ def ordinary():
             record(intent, "own", f"a real model in the short form: {name}", attempt(check))
 
 
-INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 5: surfaces.intent5, 6: surfaces.intent6, 7: motion.intent7, 12: intent12}
+INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 5: surfaces.intent5, 6: surfaces.intent6, 7: motion.intent7, 8: live.intent8, 9: live.intent9, 10: screen.intent10, 11: screen.intent11, 12: intent12, 13: screen.intent13, 14: screen.intent14}
 if __name__ == "__main__":
     a = argparse.ArgumentParser(); a.add_argument("e3d", nargs="?", default=ROOT / "target" / "release" / "e3d"); a.add_argument("--intent", type=int, choices=INTENTS); a.add_argument("--detail", action="store_true"); a = a.parse_args()
     E3D, WANTED, sessions = Path(a.e3d).resolve(), {a.intent} if a.intent else set(INTENTS), []
