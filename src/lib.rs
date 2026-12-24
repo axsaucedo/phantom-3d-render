@@ -7,6 +7,7 @@ pub mod load {
 }
 
 pub mod scene {
+    pub mod commands;
     pub mod tree;
 }
 
@@ -17,7 +18,9 @@ pub mod draw {
 }
 
 pub mod show {
+    pub mod files;
     pub mod look;
+    pub mod report;
 }
 
 /// True when `make faults` planted this fault. A normal build has none and always says false.
