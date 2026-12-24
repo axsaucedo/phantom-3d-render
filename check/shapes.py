@@ -2,9 +2,12 @@
 import json, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import unquote
 
 import numpy as np
+from PIL import Image
 
+import formulas
 from tool import ASSETS, E3D, LIMITS, ROOT, TMP, Made, arrays, ask, blender, paths, run
 
 # The second opinion of the spike, written from the specification with numpy alone.
@@ -25,6 +28,24 @@ REFUSED = {"ClearCoatCarPaint": "KHR_materials_clearcoat"}
 def path_of(name):
     found = sorted((ASSETS / "samples/Models" / name / "glTF").glob("*.gltf"))
     return found[0] if found else ASSETS / "generated/Output/Positive" / name.rsplit("_", 1)[0] / f"{name}.gltf"
+
+
+def colour_of(file, material, uv):
+    """The base colour that a material has at places of the first uv, with its alpha, and with the pictures read by Pillow."""
+    pbr = material.get("pbrMetallicRoughness", {})
+    out = np.ones((*uv.shape[:-1], 4)) * pbr.get("baseColorFactor", [1, 1, 1, 1])
+    if "baseColorTexture" not in pbr:
+        return out
+    info, gltf = pbr["baseColorTexture"], json.loads(Path(file).read_text())
+    texture = gltf["textures"][info["index"]]
+    given = gltf["samplers"][texture["sampler"]] if "sampler" in texture else {}
+    wraps = {33648: "mirror", 33071: "clamp"}
+    sampler = {k: wraps.get(given.get(k), "repeat") for k in ("wrapS", "wrapT")} | {"filter": "nearest" if given.get("magFilter") == 9728 else "linear"}
+    move = info.get("extensions", {}).get("KHR_texture_transform", {})
+    if move.get("texCoord", info.get("texCoord", 0)):
+        raise RuntimeError("Blender's rays give the first uv only")
+    texels = np.asarray(Image.open(Path(file).parent / unquote(gltf["images"][texture["source"]]["uri"])).convert("RGBA")) / 255
+    return out * formulas.sample(texels, formulas.move_uv(uv, move), sampler)
 
 
 def camera(corners, view):

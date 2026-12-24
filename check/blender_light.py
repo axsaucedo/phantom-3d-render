@@ -1,15 +1,16 @@
 """Runs inside Blender: loads each case's glTF with Blender's own importer, swaps the material for one isolated term, renders linear floats.
 
-Blender --background --factory-startup --python render.py -- <folder with cases.json>
+Blender --background --factory-startup --python blender_light.py -- jobs.json ...
+
+Reads cases.json beside jobs.json and writes NAME.TERM.npy there for each term of each case.
 """
 import json, math, os, sys
 import bpy
 import mathutils
 import numpy as np
 
-folder = sys.argv[sys.argv.index("--") + 1]
+folder = os.path.dirname(sys.argv[sys.argv.index("--") + 1])
 cases = json.load(open(os.path.join(folder, "cases.json")))
-importer_energy = {}
 
 
 def new_nodes(material):
@@ -76,11 +77,8 @@ def swap(material, m, term):
 for case in cases:
     bpy.ops.wm.read_factory_settings(use_empty=True)
     path = os.path.join(folder, case["name"] + ".gltf")
-    for mode in ("SPEC", "RAW", "COMPAT") if case.get("light") else ("COMPAT",):
-        bpy.ops.wm.read_factory_settings(use_empty=True)
-        bpy.ops.import_scene.gltf(filepath=path, export_import_convert_lighting_mode=mode)
-        for lamp in bpy.data.lights:
-            importer_energy[f"{case['name']} {mode}"] = [lamp.energy, getattr(lamp, "spot_blend", None)]
+    # COMPAT keeps the numbers of the file, without the factor 683 between lumen and watt.
+    bpy.ops.import_scene.gltf(filepath=path, export_import_convert_lighting_mode="COMPAT")
     scene = bpy.context.scene
     scene.camera = next(o for o in scene.objects if o.type == "CAMERA")
 
@@ -136,5 +134,3 @@ for case in cases:
         image.pixels.foreach_get(px)
         np.save(os.path.join(folder, name + ".npy"), px.reshape(case["size"], case["size"], -1)[::-1, :, :3])
 
-json.dump({"blender": bpy.app.version_string, "importer": importer_energy}, open(os.path.join(folder, "blender.json"), "w"), indent=1)
-print("RENDERED", len(cases), "cases")
