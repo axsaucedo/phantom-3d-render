@@ -55,7 +55,7 @@ def checks():
         data = file.read_bytes()
         tree = json.loads(data[20 : 20 + struct.unpack("<I", data[12:16])[0]] if file.suffix == ".glb" else data)
         want = Counter(f"/meshes/{m}/primitives/{p}/mode" for m, mesh in enumerate(tree.get("meshes", [])) for p, part in enumerate(mesh["primitives"]) if part.get("mode", 4) < 4)
-        got = Counter(w["at"] for w in answer["warnings"] if w["code"] == "MODE_NOT_DRAWN")
+        got = Counter(w["at"] for w in answer["warnings"] if w["code"] == "NOT_DRAWN")
         if want or got:
             cases.append((f"{file.parts[-3]}/{file.name}", None if want == got else f"{len(want)} primitives are points or lines, {len(got)} warnings"))
     yield "points and lines are warned about", "own", cases
