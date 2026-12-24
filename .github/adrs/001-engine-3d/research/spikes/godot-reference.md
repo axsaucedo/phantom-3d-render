@@ -83,8 +83,8 @@ What a node added in a callback gets:
 
 These cases must not be used as a reference.
 
-- **Free at once, itself or a sibling, in enter, ready or exit.** The parent refuses to let go, and Godot destroys the node all the same (`Condition "data.parent" is true`). The parent keeps a pointer to nothing. All 6 such runs give no answer. `check.py` runs each in a process of its own.
-- **Add a child to itself, or move a node to itself, in exit.** The new child enters although its parent is leaving. It never exits, and it goes on getting process in every frame while it is not in the tree.
+- **Free at once, itself or a sibling, in enter, ready or exit.** The parent refuses to let go, and Godot destroys the node all the same (`Condition "data.parent" is true`). The parent keeps a pointer to nothing. All 6 such runs end with signal 6 (abort) and give no answer. `check.py` runs each in a process of its own; the live checks of our tree should leave them out.
+- **Add a child to itself, or move a node to itself, in exit.** The new child enters although its parent is leaving. It never exits when the parent has left, and it goes on getting process in the frames after, while it is not in the tree.
 - **`reparent` with the place kept, of a node that is not in the tree yet.** Its global transform cannot be read, Godot says so and takes the identity, so the place is lost.
 
 ## What it means for our tree

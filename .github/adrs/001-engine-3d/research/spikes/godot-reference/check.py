@@ -24,10 +24,12 @@ def godot(cases):
     (TMP / "stdout.txt").write_text(p.stdout)
     (TMP / "stderr.txt").write_text(p.stderr)
     line = [l for l in p.stdout.splitlines() if l.startswith('{"cases"')]
-    out = json.loads(line[0])["cases"] if line else []
+    out, said = json.loads(line[0])["cases"] if line else [], {}
     assert out or len(cases) == 1, p.stdout[-2000:] + p.stderr[-4000:]
+    if not line:
+        said[cases[0]["name"] + " end"] = [f"exit code {p.returncode}"]
     # Each complaint belongs to the operation whose marker came last.
-    said, now = {}, None
+    now = None
     for l in re.sub(r"\x1b\[[0-9;]*m", "", p.stderr).splitlines():
         if l.startswith("#"):
             now = l[1:] or None
@@ -193,8 +195,8 @@ def inside_callbacks():
         "queue_free": [[1, {"op": "queue_free", "node": "P"}]],
     }
     cases += [{"name": f"outside: {k}", "frames": 3, "tree": leaf(), "ops": v} for k, v in outside.items()]
-    # A direct free can leave Godot with a pointer to nothing, so each of those has a process of its own.
-    alone = [c for c in cases if " free " in c["name"].replace(":", "") and "later" not in c["name"].split(": ")[1][:5]]
+    # These leave Godot with a pointer to nothing, so each has a process of its own.
+    alone = [c for c in cases if c["name"] in {f"{when}: free {who}" for when in ["enter", "ready", "exit"] for who in ["self", "later sibling B"]}]
     got, said = godot([c for c in cases if c not in alone])
     for c in alone:
         one, words = godot([c])
