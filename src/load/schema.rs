@@ -355,9 +355,14 @@ impl Walk<'_> {
         let Some(n) = int(value).filter(|n| *n >= 0) else {
             return self.error("INVALID_INDEX", at, "An index is a whole number from 0.".into());
         };
-        // What is in the list and is no object does not count as there.
-        let place = self.json.pointer(&format!("/{to}/{n}"));
-        let no_lights = to.starts_with("extensions") && self.json["extensions"].get(EXTENSIONS[0]).is_none();
+        // What is in the list and is no object does not count as there. One such thing and there are no lights at all.
+        let lights = to.starts_with("extensions");
+        let place = self
+            .json
+            .pointer(&format!("/{to}"))
+            .filter(|all| !lights || all.as_array().is_some_and(|all| all.iter().all(Value::is_object)))
+            .and_then(|all| all.get(usize::try_from(n).ok()?));
+        let no_lights = lights && self.json["extensions"].get(EXTENSIONS[0]).is_none();
         if !place.is_some_and(Value::is_object) && !no_lights && !crate::fault("reference") {
             self.error("UNRESOLVED_REFERENCE", at, format!("There is no {n} in {to}."));
         }
