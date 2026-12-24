@@ -340,6 +340,39 @@ def by_geometry():
     yield "no gap where triangles share an edge", "spec", [(f"{len(faces)} triangles with corners on pixel centres", f"{holes} pixels see through" if holes else None)]
 
 
+def turned(rows, count):
+    """A closed shape from the radius and height of its rows of points, turned about Y. The last column of points stands where the first does, but for sin(2 pi)."""
+    points = [[r * np.cos(a), y, r * np.sin(a)] for r, y in rows for a in np.linspace(0, 2 * np.pi, count + 1)]
+    corner = [k * (count + 1) + i for k in range(len(rows) - 1) for i in range(count)]
+    return points, [t for i in corner for t in ([i, i + 1, i + count + 2], [i, i + count + 2, i + count + 1])]
+
+
+def closed():
+    """A closed shape without dents shows no hole: in each row and column of the picture all pixels between the first and the last one hit are hit."""
+    ball = lambda n: [(np.sin(a), -np.cos(a)) for a in np.linspace(0, np.pi, n + 1)]
+    tube = [(np.sin(np.pi) * 0.7, -1), (0.7, -1), (0.7, 0.1), (0.7, 1), (np.sin(np.pi) * 0.7, 1)]
+    sizes = [(65, 65), (64, 64), (101, 67), (100, 66), (64, 33)]
+    axes = [s * np.eye(3)[i] for i in range(3) for s in (1, -1)]
+    rng = np.random.default_rng(20261224)
+    for name, (points, faces) in {"ball of 32": turned(ball(16), 32), "ball of 8": turned(ball(4), 8), "ball of 7": turned(ball(5), 7), "tube of 24": turned(tube, 24)}.items():
+        # As it is, and moved and turned, so that the doubled points are no longer near a zero.
+        for how, node in (("", {}), (", moved and turned", {"translation": [7, -3, 11], "rotation": [0.18257418583505536, 0.3651483716701107, 0.5477225575051661, 0.7302967433402214]})):
+            file = plane(0, points, faces, node).save(f"closed {name}{how}")
+            x, y, z, w = node.get("rotation", [0, 0, 0, 1])
+            turn = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+            middle = np.array(node.get("translation", [0, 0, 0]), float)
+            ways = {"along the axes": [(turn @ a, s) for a in axes for s in sizes], "at random angles": [(d / np.linalg.norm(d), sizes[i % 5]) for i, d in enumerate(rng.normal(size=(100, 3)))]}
+            for way, looks in ways.items():
+                lines = [f"{size(*s)} {words(dict(eye=middle + d * 4, target=middle, yfov=YFOV))}" for d, s in looks]
+                holes, views = 0, 0
+                for seen in see(file, *lines, show="node"):
+                    hit = seen["node"] >= 0
+                    between = [np.logical_or.accumulate(hit, k) & np.flip(np.logical_or.accumulate(np.flip(hit, k), k), k) for k in (0, 1)]
+                    here = ((between[0] | between[1]) & ~hit).sum()
+                    holes, views = holes + here, views + (here > 0 or not hit.any())
+                yield f"{name}{how}, {way}", f"{holes} pixels see through, in {views} of {len(lines)} views" if views else None
+
+
 def against_itself():
     models = [path_of(n) for n in ("CesiumMilkTruck", "BrainStem", "NegativeScaleTest", "Duck")]
     spots = [(x, y) for x in (3, 90, 128, 131, 170) for y in (0, 71, 72, 90, 143)]
@@ -410,6 +443,7 @@ def typed():
 
 def checks():
     yield from by_geometry()
+    yield "no hole in closed balls and tubes", "spec", closed()
     yield "commands as they are typed", "own", typed()
     yield from against_itself()
     yield from against_programs()

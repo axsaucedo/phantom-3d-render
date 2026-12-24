@@ -3,7 +3,7 @@
 A topic is a file in this folder with `checks()`, which yields (name, source, cases).
 A case is (its name, None if it passes, else what is wrong in one line).
 """
-import base64, fcntl, json, os, pty, select, signal, struct, subprocess, termios, time
+import base64, fcntl, json, os, select, signal, struct, subprocess, termios, time
 from pathlib import Path
 
 import numpy as np
@@ -32,24 +32,30 @@ def check(files, timeout=300):
 
 def terminal(*args, env={}, size=(40, 100), timeout=60):
     """Runs e3d in a terminal of its own, stdout and stderr both. Gives what arrived and the exit code."""
-    pid, fd = pty.fork()
+    # macOS throws away what nobody has read 0.6 s after the last one closes the terminal. This side keeps it open until all is read.
+    fd, screen = os.openpty()
+    fcntl.ioctl(screen, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
+    pid = os.fork()
     if pid == 0:
-        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
+        os.close(fd)
+        os.login_tty(screen)
         os.execve(E3D, [str(E3D), *map(str, args)], CLEAN | env)
-    got, end = b"", time.time() + timeout
-    while time.time() < end:
-        if select.select([fd], [], [], 0.5)[0]:
-            try:
-                part = os.read(fd, 65536)
-            except OSError:  # the other side has closed
-                part = b""
-            if not part:
+    got, end, status = b"", time.time() + timeout, None
+    while True:
+        part = os.read(fd, 65536) if select.select([fd], [], [], 0.02)[0] else b""
+        got += part
+        if not part:
+            if status is not None:
                 break
-            got += part
-    else:
-        os.kill(pid, signal.SIGKILL)
-    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+            # Asked only when nothing is left to read, so one more look follows the end.
+            gone, code = os.waitpid(pid, os.WNOHANG)
+            status = code if gone else None
+        if status is None and time.time() > end:
+            os.kill(pid, signal.SIGKILL)
+            end = float("inf")
     os.close(fd)
+    os.close(screen)
+    code = os.waitstatus_to_exitcode(status)
     return got.decode().replace("\r\n", "\n"), code
 
 
