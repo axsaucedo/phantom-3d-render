@@ -1,6 +1,6 @@
 # ADR-001: One Rust program that draws glTF scenes on the processor
 
-Status: proposed.
+Status: accepted.
 
 `e3d` is one crate: a library and a program on top of it. It uses `glam`, `serde_json`, `png`, `zune-jpeg` and `rayon`, and nothing that `FORBIDDEN.md` names.
 
@@ -19,7 +19,7 @@ A file is opened as plain JSON and buffers. `check` walks the JSON and lists eve
 
 ## The tree
 
-Nodes live in one list and point to each other by number. A node has a name, a parent, children in order, a local transform (position, turn and scale, or a matrix) and any of: mesh, camera, light, model. Global transforms are worked out from the root down before each picture. A path such as `world/duck/wheel` names a node.
+A turn from a file is made unit length first, since some files hold ones that are not. Nodes live in one list and point to each other by number. A node has a name, a parent, children in order, a local transform (position, turn and scale, or a matrix) and any of: mesh, camera, light, model. Global transforms are worked out from the root down before each picture. A path such as `world/duck/wheel` names a node.
 
 Callbacks follow Godot's order: enter goes down, ready comes up and only once, frame goes down, exit goes backwards. A parent is locked while its children enter, become ready or leave, and a change to it then is refused. A change can be put off until the end of the pass. In the cases where Godot breaks itself, the change is refused.
 

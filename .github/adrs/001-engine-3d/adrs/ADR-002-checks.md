@@ -1,14 +1,16 @@
 # ADR-002: Other programs say what is right
 
-Status: proposed.
+Status: accepted.
 
 `make test` builds the program and runs the checks in `check/`. Each check drives `e3d` from outside, says where its answer comes from, and is counted under one of four: a program run live, recorded data, a published specification, or our own rule.
 
 | What | Source | Limit |
 |---|---|---|
 | What is wrong with a file | Reports recorded with the Khronos validator, 287 files. The validator itself for the files we add | Same codes at the same places |
-| Hit, distance, direction, node | Blender's rays, live, on 100 models | From the Blender spike |
-| Poses: bones, changing shapes, times between keys | Blender, live. The specification's formula where Blender differs | From the Blender spike |
+| Hit, distance, direction, node | Blender's rays, live, on 100 models | 99.9% of rays: same hit and node, distance within 1e-5 of itself, flat direction within 1 degree |
+| Poses at keys: bones, changing shapes | Blender, live | The same |
+| Poses between keys | The specification's formulas in Python, since Blender blends rotations in a straight line and drops the tangents of cubic curves | The same |
+| A mirrored root joint, which Blender draws inside out | The specification, on files of our own | The same |
 | Transforms and order of callbacks | Godot, live, on random trees | 1e-5, and the same order |
 | Each term of light, each way a texture repeats, filters or moves | Cycles, live | 99.5% of pixels within 1%, or 1/255 for textures |
 | Spot curve, lamp range, normal scale, mixing rule, given-off light, occlusion, vertex colours, several lights, cut-out and see-through surfaces | The specification's formulas, written in Python by someone who does not build the light | The same |

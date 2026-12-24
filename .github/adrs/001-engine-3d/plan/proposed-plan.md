@@ -1,6 +1,6 @@
 # Proposed plan
 
-Status: proposed. Work lands on main by `git merge --no-ff`, one branch for each phase. At most two workers at once.
+Status: approved 2026-12-24, after a separate review and the first gate. Work lands on main by `git merge --no-ff`, one branch for each phase. At most two workers at once.
 
 Each phase starts with its checks, seen to fail, and ends when the orchestrator has run them on the merged result.
 
