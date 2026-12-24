@@ -283,7 +283,8 @@ fn vector<const N: usize>(value: &Value, default: [f64; N]) -> [f64; N] {
 
 fn place(node: &Value) -> Place {
     if node["matrix"].is_array() {
-        return Place::Matrix(DMat4::from_cols_array(&vector(&node["matrix"], DMat4::IDENTITY.to_cols_array())));
+        let all = DMat4::from_cols_array(&vector(&node["matrix"], DMat4::IDENTITY.to_cols_array()));
+        return Place::Matrix { all, turn: all.to_scale_rotation_translation().1 };
     }
     let mut turn = DQuat::from_array(vector(&node["rotation"], [0.0, 0.0, 0.0, 1.0]));
     if crate::fault("turn") {
