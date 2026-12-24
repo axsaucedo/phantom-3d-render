@@ -88,6 +88,8 @@ FAULTS = [
     ("film_rate", "film", "a film runs one picture a second faster"),
     ("film_colours", "film", "a film has the colours of old television and does not say so"),
     ("film_loop", "film", "the animation in a film does not start again"),
+    ("film_asleep", "film", "the scripts of a scene file do not run"),
+    ("film_asleep", "view", "the scripts of a scene file do not run"),
     ("view_keys", "view", "the arrow keys turn the other way round"),
     ("view_short", "view", "the camera stops one step before its place"),
     ("view_left", "view", "the terminal is not put back"),

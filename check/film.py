@@ -4,7 +4,7 @@ import json, subprocess
 import numpy as np
 from PIL import Image
 
-from tool import ASSETS, LIMITS, TMP, ask, run
+from tool import ASSETS, LIMITS, ROOT, TMP, ask, run
 
 MODELS = ASSETS / "samples/Models"
 MAN, TRUCK, LAMP = (MODELS / f"{name}/glTF/{name}.gltf" for name in ("CesiumMan", "CesiumMilkTruck", "LightsPunctualLamp"))
@@ -30,6 +30,35 @@ def probe(file):
 
 def difference(a, b):
     return np.abs(a.astype(int) - b).mean() / 255
+
+
+def street(name, *more):
+    """The scene of the README with its models found from here, and more lines."""
+    scene = FOLDER.parent / f"{name}.scene"
+    scene.parent.mkdir(parents=True, exist_ok=True)
+    scene.write_text("\n".join([(ROOT / "scenes/street.scene").read_text().replace("../tmp/assets", str(ASSETS)), *more]) + "\n")
+    return scene
+
+
+def living():
+    """Frame i against `run` after i steps: a man walks, a truck turns, and a script takes the sun away in the first step."""
+    script = 'script street/lamp probe on=frame do="remove street/sun"'
+    scene, file, fps, count, size = street("film", script), FOLDER / "street.mp4", 6, 12, (160, 100)
+    out = run("film", scene, "-o", file, "--fps", str(fps), "--seconds", str(count / fps), "--size", "160x100", "--threads", "2")
+    if out.returncode:
+        yield "a film", f"exit {out.returncode}: {out.stderr[:200]}"
+        return
+    play = subprocess.run(["ffmpeg", "-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+    frames = np.frombuffer(play, np.uint8).reshape(-1, size[1], size[0], 3)
+    picture = lambda i: f'draw "{FOLDER / f"street{i}.png"}" size=160x100 threads=2'
+    answers = ask(street("run"), [script] + [line for i in range(count) for line in ([f"step {1 / fps!r}"] if i else []) + [picture(i)]])
+    assert all(a.get("ok") for a in answers), answers
+    drawn = [np.asarray(Image.open(FOLDER / f"street{i}.png")) for i in range(count)]
+    yield "the count", None if len(frames) == count else f"{len(frames)}"
+    for i, frame in enumerate(frames):
+        off = [difference(frame, d) for d in drawn]
+        good = off[i] <= LIMITS["film"]["mean_difference"] and off[i] == min(off)
+        yield f"frame {i}", None if good else f"{off[i] * 255:.1f} of 255 away, and nearest to {off.index(min(off))}"
 
 
 def checks():
@@ -80,6 +109,8 @@ def checks():
     yield "size, count, rate, length and colours by ffprobe", "program", told
     yield "played back by ffmpeg, each frame is what draw shows then", "program", shown
     yield "each frame shows its own time", "program", own
+
+    yield "a scene file: its scripts and what plays run on", "own", living()
 
     out = run("film", LAMP, "-o", FOLDER / "usual.mp4", "--threads", "2", "--smooth", "1")
     stream = probe(FOLDER / "usual.mp4")["streams"][0] if out.returncode == 0 else {}

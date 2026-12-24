@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from film import street
 from look import COLOUR, NEON, PLAIN, mixed
 from tool import ASSETS, CLEAN, E3D, TMP, Made, ask, run
 
@@ -418,6 +419,35 @@ def motion():
     t.close()
 
 
+def living():
+    """A scene file runs on by itself: a man walks, and a script turns the truck."""
+    scene = street("view")
+    t = view(scene)
+    t.listen(20, lambda: len(t.pictures) > 5)
+    before = len(t.pictures)
+    t.listen(1.5)
+    yield "time goes on without --play", None if len(t.pictures) > before + 10 else f"{len(t.pictures) - before} pictures in 1.5 s"
+    t.key(" ")
+    _, size, picture, _ = t.settle()
+    last, sent = t.screen().row(29), len(t.got)
+    at = re.search(r"(\d+\.\d\d) s", last)
+    if at:
+        file = FOLDER / "street.png"
+        ask(scene, [f"step {at[1]}", f'draw "{file}" size={size[0]}x{size[1]} threads=2'])
+        yield "space stops it, at the moment that the line says", same(picture, Image.open(file).convert("RGB").tobytes())
+    else:
+        yield "space stops it, at the moment that the line says", f"no time in {last!r}"
+    t.listen(1)
+    yield "and then nothing is sent", None if len(t.got) == sent and t.pictures else f"{t.got[sent:][:80]!r}"
+    before = t.pictures[-1:]
+    t.key("right")
+    t.settle()
+    yield "a key still turns the camera", None if before and t.pictures[-1][2] != before[0][2] and t.screen().row(29) == last else "nothing, or time went on"
+    t.key("q")
+    yield "q ends it", None if t.ended() == 0 else "it does not"
+    t.close()
+
+
 def line():
     """The line under the picture."""
     for in_ph in (False, True):
@@ -483,5 +513,6 @@ def checks():
     yield "in the real ph, with real keys", "program", in_ph()
     yield "in other terminals", "own", outside()
     yield "the motion of LOOK.md", "own", motion()
+    yield "a scene file with a script", "own", living()
     yield "the line under the picture", "own", line()
     yield "where it cannot run", "own", refused()
