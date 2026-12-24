@@ -1,6 +1,6 @@
 # Light terms: Blender Cycles against the glTF formulas
 
-Date: 2026-12-24. Blender 5.2.2, Cycles on the CPU. The scripts were `formulas.py`, the reading of the specification, `render.py`, which runs inside Blender, and `check.py`, which writes the cases, runs both and compares. Since phase 3 they live on as `check/formulas.py`, `check/blender_light.py` and `check/light.py`, and judge e3d. The numbers here were measured with 4 threads, by commit d0556ef and before.
+Date: 2026-12-24. Blender 5.2.2, Cycles on the CPU. The scripts were `formulas.py`, the reading of the specification, `render.py`, which runs inside Blender, and `check.py`, which writes the cases, runs both and compares. Since phase 3 they live on as `check/formulas.py`, `check/blender_light.py` and `check/light.py`, and judge e3d. The numbers here were measured with 4 threads, with the scripts as of commit 07ae103.
 
 ```
 make test TOPIC=light

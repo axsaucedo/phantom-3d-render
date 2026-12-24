@@ -1,9 +1,10 @@
 //! Turns a file without errors into nodes of the tree. What a node needs it holds by itself, so nothing later asks the file again.
 
 use super::open::{Elements, File, list, whole};
+use crate::draw::texture::{Picture, Texture, Wrap};
 use crate::draw::view::{Camera, Lens};
 use crate::scene::tree::{Node, Place, Tree};
-use glam::{DMat4, DQuat, Vec3};
+use glam::{DMat4, DQuat, DVec3, Vec3};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -17,8 +18,14 @@ pub struct Part {
     pub points: Vec<Vec3>,
     /// Empty if the file has none.
     pub normals: Vec<Vec3>,
-    /// The changing shapes: what each adds to the points and the normals. Either may be empty.
-    pub shapes: Vec<(Vec<Vec3>, Vec<Vec3>)>,
+    /// The first three numbers of each tangent, and the fourth. Empty if the file has none.
+    pub tangents: Vec<Vec3>,
+    pub hands: Vec<f32>,
+    /// Every set of uv, and the first colours. Both may be empty.
+    pub uv: Vec<Vec<[f32; 2]>>,
+    pub colors: Vec<[f32; 4]>,
+    /// The changing shapes: what each adds to the points, the normals and the tangents. Any may be empty.
+    pub shapes: Vec<[Vec<Vec3>; 3]>,
     /// Sets of four bones for each point: numbers in the skin, and weights.
     pub bones: Vec<(Vec<u32>, Vec<f32>)>,
     /// Counter-clockwise from the front.
@@ -30,8 +37,27 @@ pub struct Material {
     pub name: Option<String>,
     /// Linear, with alpha.
     pub base: [f64; 4],
+    pub base_texture: Option<Texture>,
+    pub metal: f64,
+    pub rough: f64,
+    /// Roughness in green and metal in blue.
+    pub rough_texture: Option<Texture>,
+    pub normal_texture: Option<Texture>,
+    pub normal_scale: f64,
+    pub occlusion_texture: Option<Texture>,
+    /// How strong it is.
+    pub occlusion: f64,
+    pub emit: DVec3,
+    pub emit_texture: Option<Texture>,
+    pub unlit: bool,
     pub double_sided: bool,
     pub alpha: Alpha,
+}
+
+impl Material {
+    pub fn textures(&self) -> impl Iterator<Item = &Texture> {
+        [&self.base_texture, &self.rough_texture, &self.normal_texture, &self.occlusion_texture, &self.emit_texture].into_iter().flatten()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -51,7 +77,19 @@ pub struct Skin {
 }
 
 #[derive(Clone, Copy)]
-pub enum Light {
+pub struct Light {
+    pub kind: Kind,
+    pub color: DVec3,
+    /// Lux for a sun, candela for the others.
+    pub power: f64,
+    pub range: f64,
+    /// The half angles of a spot, in radians.
+    pub inner: f64,
+    pub outer: f64,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
     Sun,
     Lamp,
     Spot,
@@ -66,8 +104,10 @@ pub struct Animation {
 /// Adds the scene of a file below a new `model` node. Changes nothing if it fails.
 pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> Result<usize, String> {
     let json = &file.json;
-    let materials: Vec<Arc<Material>> = list(json, "materials").iter().map(|m| Arc::new(material(m))).collect();
-    let plain = Arc::new(material(&Value::Null));
+    let pictures: Vec<Option<Arc<Picture>>> = (0..list(json, "images").len()).map(|i| Some(Arc::new(Picture::new(i, file.image(i)?.to_vec())))).collect();
+    let texture = |info: &Value| texture(json, &pictures, info);
+    let materials: Vec<Arc<Material>> = list(json, "materials").iter().map(|m| Arc::new(material(m, texture))).collect();
+    let plain = Arc::new(material(&Value::Null, texture));
     let mut meshes = vec![];
     for mesh in list(json, "meshes") {
         let mut parts = vec![];
@@ -208,22 +248,69 @@ fn camera(from: &Value) -> Option<Camera> {
 }
 
 fn light(from: &Value) -> Option<Light> {
-    match from["type"].as_str()? {
-        "directional" => Some(Light::Sun),
-        "point" => Some(Light::Lamp),
-        "spot" => Some(Light::Spot),
-        _ => None,
-    }
+    let kind = match from["type"].as_str()? {
+        "directional" => Kind::Sun,
+        "point" => Kind::Lamp,
+        "spot" => Kind::Spot,
+        _ => return None,
+    };
+    let number = |value: &Value, default| value.as_f64().unwrap_or(default);
+    Some(Light {
+        kind,
+        color: vector(&from["color"], [1.0; 3]).into(),
+        power: number(&from["intensity"], 1.0),
+        range: number(&from["range"], f64::INFINITY),
+        inner: number(&from["spot"]["innerConeAngle"], 0.0),
+        outer: number(&from["spot"]["outerConeAngle"], std::f64::consts::FRAC_PI_4),
+    })
 }
 
-fn material(from: &Value) -> Material {
+/// `None` if there is none, or if its picture is not in the file and not beside it, which `check` warns about.
+fn texture(json: &Value, pictures: &[Option<Arc<Picture>>], info: &Value) -> Option<Texture> {
+    let texture = &json["textures"][whole(&info["index"])?];
+    let picture = pictures.get(whole(&texture["source"])?)?.clone()?;
+    let sampler = &json["samplers"][whole(&texture["sampler"]).unwrap_or(usize::MAX)];
+    let wrap = |way: &str| match whole(&sampler[way]) {
+        Some(33071) => Wrap::Clamp,
+        Some(33648) => Wrap::Mirror,
+        _ => Wrap::Repeat,
+    };
+    let moved = &info["extensions"]["KHR_texture_transform"];
+    Some(Texture {
+        picture,
+        set: whole(&moved["texCoord"]).or(whole(&info["texCoord"])).unwrap_or(0),
+        wrap: [wrap("wrapS"), wrap("wrapT")],
+        nearest: whole(&sampler["magFilter"]) == Some(9728),
+        offset: vector(&moved["offset"], [0.0; 2]),
+        turn: moved["rotation"].as_f64().unwrap_or(0.0),
+        scale: vector(&moved["scale"], [1.0; 2]),
+    })
+}
+
+fn material(from: &Value, texture: impl Fn(&Value) -> Option<Texture>) -> Material {
     let alpha = match from["alphaMode"].as_str() {
         Some("MASK") => Alpha::Mask(from["alphaCutoff"].as_f64().unwrap_or(0.5)),
         Some("BLEND") => Alpha::Blend,
         _ => Alpha::Opaque,
     };
-    let base = vector(&from["pbrMetallicRoughness"]["baseColorFactor"], [1.0; 4]);
-    Material { name: text(&from["name"]), base, double_sided: from["doubleSided"] == true, alpha }
+    let (pbr, one) = (&from["pbrMetallicRoughness"], |value: &Value| value.as_f64().unwrap_or(1.0));
+    Material {
+        name: text(&from["name"]),
+        base: vector(&pbr["baseColorFactor"], [1.0; 4]),
+        base_texture: texture(&pbr["baseColorTexture"]),
+        metal: one(&pbr["metallicFactor"]),
+        rough: one(&pbr["roughnessFactor"]),
+        rough_texture: texture(&pbr["metallicRoughnessTexture"]),
+        normal_texture: texture(&from["normalTexture"]),
+        normal_scale: one(&from["normalTexture"]["scale"]),
+        occlusion_texture: texture(&from["occlusionTexture"]),
+        occlusion: one(&from["occlusionTexture"]["strength"]),
+        emit: vector(&from["emissiveFactor"], [0.0; 3]).into(),
+        emit_texture: texture(&from["emissiveTexture"]),
+        unlit: from["extensions"]["KHR_materials_unlit"].is_object(),
+        double_sided: from["doubleSided"] == true,
+        alpha,
+    }
 }
 
 /// The elements of an accessor that has to have `width` numbers in each.
@@ -247,8 +334,26 @@ fn part(file: &File, primitive: &Value, material: &Arc<Material>) -> Result<Opti
     let normals = optional(&primitive["attributes"], "NORMAL")?;
     let mut shapes = vec![];
     for target in list(primitive, "targets") {
-        shapes.push((optional(target, "POSITION")?, optional(target, "NORMAL")?));
+        shapes.push([optional(target, "POSITION")?, optional(target, "NORMAL")?, optional(target, "TANGENT")?]);
     }
+    // The numbers of an attribute for each point. How many that are, the file decides.
+    let numbers = |name: String| -> Result<Option<(usize, Vec<f32>)>, String> {
+        let Some(accessor) = whole(&primitive["attributes"][&name]) else { return Ok(None) };
+        let all = file.elements(accessor).filter(|e| e.count == points.len()).ok_or(format!("{name} cannot be read"))?;
+        Ok(Some((all.width, all.floats())))
+    };
+    let (mut tangents, mut hands) = (vec![], vec![]);
+    if let Some((4, all)) = numbers("TANGENT".into())? {
+        (tangents, hands) = all.chunks_exact(4).map(|t| (Vec3::from_slice(t), t[3])).unzip();
+    }
+    let mut uv = vec![];
+    while let Some((2, all)) = numbers(format!("TEXCOORD_{}", uv.len()))? {
+        uv.push(all.chunks_exact(2).map(|t| [t[0], t[1]]).collect());
+    }
+    let colors = match numbers("COLOR_0".into())? {
+        Some((width @ 3.., all)) => all.chunks_exact(width).map(|c| [c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.0)]).collect(),
+        _ => vec![],
+    };
     let mut bones = vec![];
     while let (Some(j), Some(w)) = (whole(&primitive["attributes"][format!("JOINTS_{}", bones.len())]), whole(&primitive["attributes"][format!("WEIGHTS_{}", bones.len())])) {
         let (joints, weights) = (read(file, j, 4)?.ints(), read(file, w, 4)?.floats());
@@ -264,7 +369,7 @@ fn part(file: &File, primitive: &Value, material: &Arc<Material>) -> Result<Opti
     if let Some(wrong) = index.iter().find(|i| **i as usize >= points.len()) {
         return Err(format!("an index is {wrong} and there are {} points", points.len()));
     }
-    Ok(Some(Part { triangles: triangles(mode, &index), points, normals, shapes, bones, material: material.clone() }))
+    Ok(Some(Part { triangles: triangles(mode, &index), points, normals, tangents, hands, uv, colors, shapes, bones, material: material.clone() }))
 }
 
 fn vectors(elements: &Elements) -> Vec<Vec3> {

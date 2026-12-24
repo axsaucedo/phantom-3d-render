@@ -17,7 +17,10 @@ pub mod scene {
 
 pub mod draw {
     pub mod fill;
+    pub mod light;
     pub mod shapes;
+    pub mod surface;
+    pub mod texture;
     pub mod view;
 }
 
