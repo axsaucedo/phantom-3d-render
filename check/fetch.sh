@@ -1,9 +1,9 @@
 #!/bin/sh
 # Fetches the public test files, each pinned to a commit. They have many licences, so they stay in tmp/ and are never committed.
 set -eu
-cd "$(dirname "$0")/.."
+root=$(dirname "$0")/..
 # Worktrees share one copy: set ENGINE_ASSETS to the main checkout's folder.
-dir=${ENGINE_ASSETS:-tmp/assets}
+dir=${ENGINE_ASSETS:-$root/tmp/assets}
 mkdir -p "$dir"
 
 get() { # name, repository, commit, paths...
@@ -18,6 +18,16 @@ get() { # name, repository, commit, paths...
   echo "$sha" > "$dir/$name/.fetched"
   echo "fetched $name"
 }
+
+# The validator itself, for the live comparison. It is unpacked and never installed.
+live=$root/tmp/gltf-validator
+if [ ! -f "$live/package/index.js" ]; then
+  mkdir -p "$live"
+  pack=$live/gltf-validator-2.0.0-dev.3.10.tgz
+  [ -f "$pack" ] || npm pack --silent --pack-destination "$live" gltf-validator@2.0.0-dev.3.10
+  echo "4e03dbdc3bc0d1342afd5d2d7ae341a7e3474502ccb872b02dbbaddaee0fdec6  $pack" | shasum -a 256 -c -
+  tar -xzf "$pack" -C "$live"
+fi
 
 get samples KhronosGroup/glTF-Sample-Assets 6927e3f720516e33929f0361d564a2c075f4b3d2 '/Models/model-index.json' '/Models/*/glTF/' '/Models/*/glTF-Binary/' '/Models/*/glTF-Embedded/'
 get validator KhronosGroup/glTF-Validator 40a561dad1bfaee4f1adbcb3d0fb0718fdf6b200 '/test/' '/ISSUES.md' '/lib/src/errors.dart'
