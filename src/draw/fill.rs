@@ -2,7 +2,8 @@
 //!
 //! A pixel is inside a triangle when its ray is on the inner side of the three planes through the eye and an edge. That needs no
 //! cutting at the near plane: each pixel compares its own depth with it. Two triangles that share an edge get the same plane with
-//! the sign turned, to the last bit, so a pixel on it belongs to exactly one of them.
+//! the sign turned, to the last bit, so a pixel on it belongs to exactly one of them. For that, points that a file writes twice and
+//! that differ by the rounding of a sine have to become equal: seen from the eye, all points are rounded to one fine grid.
 
 use crate::draw::light::cut;
 use crate::draw::shapes::{Drawn, Shapes};
@@ -20,6 +21,8 @@ pub struct Frame<'a> {
     /// Rows that are filled in one go, by one thread.
     pub rows: usize,
     faces: Vec<Face>,
+    /// One over the step of the grid that points are rounded to. A power of two, so that this rounds nothing else.
+    grid: f64,
     /// For each band of rows, the faces that touch it, in their order.
     bands: Vec<Vec<u32>>,
 }
@@ -89,7 +92,10 @@ impl<'a> Surface<'a> {
 
 impl<'a> Frame<'a> {
     pub fn new(shapes: &'a Shapes, view: &'a View, width: usize, height: usize, rows: usize) -> Frame<'a> {
-        let mut out = Frame { shapes, view, width, height, rows, faces: vec![], bands: vec![vec![]; height.div_ceil(rows)] };
+        // The step is a million millionth of the largest distance: thousands of times the rounding of 64 bits, and far below that of 32.
+        let far = shapes.points.iter().map(|p| p.distance(view.eye) + view.eye.length()).filter(|d| d.is_finite()).fold(1e-100, f64::max);
+        let grid = (40.0 - far.log2().ceil()).exp2();
+        let mut out = Frame { shapes, view, width, height, rows, faces: vec![], grid, bands: vec![vec![]; height.div_ceil(rows)] };
         out.faces = (0..shapes.triangles.len()).into_par_iter().filter_map(|t| out.face(t)).collect();
         for (i, face) in out.faces.iter().enumerate() {
             for band in &mut out.bands[face.rows[0] / rows..=face.rows[1] / rows] {
@@ -113,7 +119,8 @@ impl<'a> Frame<'a> {
     fn face(&self, number: usize) -> Option<Face> {
         let view = self.view;
         let triangle = &self.shapes.triangles[number];
-        let seen = triangle.points.map(|p| view.seen(self.shapes.points[p as usize]));
+        let apart = crate::fault("seam");
+        let seen = triangle.points.map(|p| view.seen(self.shapes.points[p as usize])).map(|p| if apart { p } else { (p * self.grid).round() / self.grid });
         // In a flat view every point is as good as 1 metre away, and the same planes serve.
         let [a, b, c] = if view.flat { seen.map(|p| p.truncate().extend(1.0)) } else { seen };
         let edges = [b.cross(c), c.cross(a), a.cross(b)];
