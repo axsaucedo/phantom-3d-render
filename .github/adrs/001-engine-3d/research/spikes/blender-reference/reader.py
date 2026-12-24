@@ -210,7 +210,8 @@ def draw(triangles, camera, width, height, both_sides=False):
     z = v[:, :, 2]
     keep = (det != 0) & (z > 0).any(1)
     if not both_sides and FAULT != "hidden":
-        keep &= (det < 0) | double
+        # Right, above and forward make a left-handed set, so a front (counter-clockwise) has a positive determinant.
+        keep &= (det > 0) | double
 
     # The box of pixels each triangle can touch. One that reaches behind the eye may touch any.
     front = (z > 1e-9).all(1)

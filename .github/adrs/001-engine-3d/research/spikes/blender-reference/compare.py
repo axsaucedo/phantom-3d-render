@@ -109,7 +109,7 @@ def ask(name, jobs):
 def judge(ours, answers, i):
     """How many rays are off, and by which of the four."""
     if f"{i}.error" in answers:
-        return dict(ok=False, off=WIDTH * HEIGHT, hits=0, error=str(answers[f"{i}.error"]).strip().splitlines()[-1])
+        return dict(ok=False, off=WIDTH * HEIGHT, hits=0, error=next(x for x in reversed(str(answers[f"{i}.error"]).splitlines()) if "Error" in x))
     a = {k: answers[f"{i}.{k}"] for k in ("hit", "distance", "normal", "node", "material", "uv")}
     both = ours["hit"] & a["hit"]
     gap = np.zeros(len(both))
@@ -153,7 +153,7 @@ def still(names, label, extra=None):
         results.append(dict(name=name, view=view, **r))
         good[name] &= r["ok"]
         hits[name] += r["hits"]
-        if not r["ok"] or r["off"] or r.get("uv") or r.get("material"):
+        if not r["ok"] or r.get("uv") or r.get("material"):
             show(f"{'ok ' if r['ok'] else 'BAD'} {name} {view}", r)
     agreed = [n for n in names if good[n] and hits[n]]
     (OUT / f"{label}-results.json").write_text(json.dumps(results, indent=1))
