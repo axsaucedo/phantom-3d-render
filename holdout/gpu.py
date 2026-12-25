@@ -7,7 +7,7 @@ The questions that do not trust the software renderer at all are those of versio
 import concurrent.futures, json, os, pty, random, re, select, shutil, subprocess, time
 import numpy as np
 from PIL import Image
-import lab, live, screen, surfaces
+import equal, lab, live, screen, surfaces
 from scenes import camera, local, look, node, quat, write
 
 SHOWN = ("node", "depth", "position", "face", "normal", "base", "metal", "rough", "diffuse", "specular", "emit", "light")
@@ -212,6 +212,8 @@ def G1():
         return None if {p.split("/")[-1] for p in got} == {want, "wall"} else str(got)
     for name, want in (("equal", "one"), ("equal-back", "two")):
         k.record("G1", "own", f"{name}: of two equal cards the first is in front", k.attempt(first, name, want))
+
+    equal.equal(k)
 
     # As a person types it: beside the file, by its short name.
     fruit = k.ASSETS / "samples" / "Models" / "Avocado" / "glTF-Binary"
