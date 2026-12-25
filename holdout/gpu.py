@@ -34,7 +34,7 @@ class Seen:
     def __init__(s, folder):
         for name in SHOWN:
             a = np.load(folder / f"{name}.npy"); setattr(s, name, a.astype(float).reshape(a.shape[0] * a.shape[1], -1))
-        s.node = s.node[:, 0].astype(int); s.depth = s.depth[:, 0]; s.hit = s.node >= 0; s.name = np.array([*json.loads((folder / "nodes.json").read_text()), None], object)[s.node]
+        s.shape = np.load(folder / "node.npy").shape; s.node = s.node[:, 0].astype(int); s.depth = s.depth[:, 0]; s.hit = s.node >= 0; s.name = np.array([*json.loads((folder / "nodes.json").read_text()), None], object)[s.node]
 
 
 def slack(s, d, o, foot=0):
@@ -47,6 +47,18 @@ def slack(s, d, o, foot=0):
 def term(s, name):
     a = getattr(s, name)
     return a[:, None] if a.ndim == 1 else a
+
+
+def outside(a, b):
+    """How far the light of each sample of b is from all that a has in the nine samples round it."""
+    near = np.stack([np.roll(a.light.reshape(*a.shape, 3), (y, x), (0, 1)) for y in (-1, 0, 1) for x in (-1, 0, 1)]); l = b.light.reshape(*a.shape, 3)
+    return np.maximum(near.min(0) - l, l - near.max(0)).max(2).ravel()
+
+
+def behind(k, scene, before, name, other, o, d, options):
+    """What software sees along a ray without the node it saw: the other face of two in one plane, if there is one."""
+    out = k.TMP / "out" / f"behind-{abs(hash((str(scene), name, tuple(o), tuple(d))))}"; session([*before, f'remove "{name}"', f"raw {out} show={','.join(SHOWN)} size=1x1 eye={text(o)} look={text(o + d)} {options}"], scene); p = Seen(out)
+    return p.name[0] == other and p
 
 
 def judge(k, name, scene, before, soft, fast, rays, most=0.01, terms=SHOWN[1:], options=""):
@@ -69,7 +81,8 @@ def judge(k, name, scene, before, soft, fast, rays, most=0.01, terms=SHOWN[1:], 
     if far.sum() > max(2, most * a.hit.sum()):
         return f"{far.sum()} of {a.hit.sum()} samples see another surface"
     # Every odd one would take long: a dozen, always the same ones.
-    some = random.Random(1).sample(list(np.flatnonzero(odd)), min(12, int(odd.sum()))); lines, folder = list(before), k.TMP / "out" / f"probe-{name}"; moved = [rays(*s) for s in STEPS]
+    # Half of them are those that fit their surroundings least.
+    odds = np.flatnonzero(odd); worst = list(odds[np.argsort(-outside(a, b)[odds], kind="stable")][:6]); rest = [i for i in odds if i not in worst]; some = worst + random.Random(1).sample(rest, min(6, len(rest))); lines, folder = list(before), k.TMP / "out" / f"probe-{name}"; moved = [rays(*s) for s in STEPS]
     for i in some:
         for n, (oo, dd) in enumerate(moved):
             lines.append(f"raw {folder}/{i}-{n} show={','.join(SHOWN)} size=1x1 eye={text(oo[i])} look={text(oo[i] + dd[i])} {options}")
@@ -77,8 +90,13 @@ def judge(k, name, scene, before, soft, fast, rays, most=0.01, terms=SHOWN[1:], 
         session(lines, scene)
     for i in some:
         near = [Seen(folder / f"{i}-{n}") for n in range(len(STEPS))]; like = [p for p in near if p.name[0] == b.name[i] and (not b.hit[i] or np.abs(p.face[0] - b.face[i]).max() < 1e-2)]
-        if not b.hit[i] and like or both[i] and abs(a.depth[i] - b.depth[i]) <= 2e-6 * (a.depth[i] + np.abs(o[i]).max()) and (lost[i] or np.abs(a.face[i] - b.face[i]).max() > 1e-3):
-            continue  # nothing is there, or two faces lie in one plane
+        if not b.hit[i] and like:
+            continue
+        if not like and both[i] and abs(a.depth[i] - b.depth[i]) <= 2e-6 * (a.depth[i] + np.abs(o[i]).max()):  # two faces may lie in one plane
+            if not lost[i] and np.abs(a.face[i] - b.face[i]).max() > 1e-3:
+                continue
+            if lost[i] and (p := behind(k, scene, before, a.name[i], b.name[i], o[i], d[i], options)) and abs(p.depth[0] - b.depth[i]) <= 1e-5 * (b.depth[i] + np.abs(o[i]).max()):
+                continue
         where = f"sample {i}, where software sees {a.name[i]} at {a.depth[i]:.7g} and the GPU {b.name[i]} at {b.depth[i]:.7g}"
         if not like:
             return f"no step of 1/256 explains {where}"
