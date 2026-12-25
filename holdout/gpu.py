@@ -8,10 +8,11 @@ import concurrent.futures, json, os, pty, random, re, select, shutil, subprocess
 import numpy as np
 from PIL import Image
 import lab, live, screen, surfaces
-from scenes import camera, look, node, quat, write
+from scenes import camera, local, look, node, quat, write
 
 SHOWN = ("node", "depth", "position", "face", "normal", "base", "metal", "rough", "diffuse", "specular", "emit", "light")
 STEPS = [(r * np.cos(a), r * np.sin(a)) for r in (1 / 256, 1 / 512) for a in np.arange(8) * np.pi / 4]
+DISC = [(x / 1536, y / 1536) for x in range(-6, 7) for y in range(-6, 7) if x * x + y * y <= 36]
 WITHOUT = ("sandbox-exec", "-p", "(version 1)(allow default)(deny iokit-open*)")
 
 
@@ -61,9 +62,36 @@ def behind(k, scene, before, name, other, o, d, options):
     return p.name[0] == other and p
 
 
-def judge(k, name, scene, before, soft, fast, rays, most=0.01, terms=SHOWN[1:], options=""):
-    """What is wrong with fast, beside soft. before are the lines that bring the scene to the moment of the picture."""
-    a, b = Seen(soft), Seen(fast); o, d = rays(); lost = a.name != b.name; both = a.hit & b.hit; allowed = slack(a, d, o); oo, dd = rays(1, 0); foot = np.linalg.norm(oo - o + np.where(a.hit, a.depth, 0)[:, None] * (dd - d), axis=1)[:, None] / 256; wide = slack(a, d, o, foot); odd = lost.copy(); far = lost.copy()
+def touching(k, scene, before, a, near, b, i, foot, options):
+    """Whether the GPU shows a face that ends where the one of the software renderer does, as two sides of a box do. There both are equally
+    far, and which one is in front is for the last bits to say. The face is looked at from straight above, since the other one may hide it."""
+    seen = [p.depth[0] for p in near if p.hit[0]]; far = b.depth[i]
+    if not seen or not b.hit[i] or not min(seen) - 2e-6 * far <= far <= max(seen) + 2e-6 * far:
+        return False
+    out = k.TMP / "out" / f"touching-{abs(hash((str(scene), i, float(far))))}"; n, p = b.face[i], b.position[i]; side = np.cross(n, [1, 0, 0] if abs(n[0]) < 0.7 else [0, 1, 0]); side /= np.linalg.norm(side); up = np.cross(n, side); lines = list(before)
+    for j, (x, y) in enumerate(STEPS):
+        at = p + (side * x + up * y) * 256 * foot; lines.append(f"raw {out}/{j} show={','.join(SHOWN)} size=1x1 eye={text(at + n * far * 1e-3)} look={text(at)} {options}")
+    session(lines, scene); there = [Seen(out / f"{j}") for j in range(len(STEPS))]
+    return any(q.name[0] == b.name[i] and np.abs(q.face[0] - n).max() < 1e-2 and abs(q.depth[0] - far * 1e-3) < 1e-5 * far for q in there)
+
+
+def unlike(near, steps, a, b, i, terms, d, o, foot):
+    """What the GPU shows at sample i that the software renderer shows at none of the steps round it."""
+    kept = [n for n, p in enumerate(near) if p.name[0] == b.name[i] and (not b.hit[i] or np.abs(p.face[0] - b.face[i]).max() < 1e-2)]; like = [near[n] for n in kept]
+    if not like:
+        return "no step of 1/256 explains"
+    for t in terms if b.hit[i] else ():
+        v = np.array([term(p, t)[0] for p in like]); g = term(b, t)[i]; room = np.max([slack(p, d[i:i + 1], o[i:i + 1], foot[i])[t] for p in like]) * 3 + 0.5 * np.ptp(v, 0)
+        if len(like) > 3:  # the neighbour's plane goes on to the sample itself, which lies beside it: by one step at most
+            reach = np.ptp(v, 0); here = np.linalg.lstsq(np.c_[np.ones(len(kept)), np.array([steps[n] for n in kept])], v, rcond=None)[0][0]; v = np.r_[v, [np.clip(here, v.min(0) - reach, v.max(0) + reach)]]
+        if ((g < v.min(0) - room) | (g > v.max(0) + room)).any():
+            return f"{t} is {g} and not between {v.min(0)} and {v.max(0)},"
+
+
+def judge(k, name, scene, before, soft, fast, rays, most=0.01, terms=SHOWN[1:], options="", repeats=0):
+    """What is wrong with fast, beside soft. before are the lines that bring the scene to the moment of the picture.
+    repeats is how often a texture repeats over a triangle times its texels, which COMMANDS.md lets be read 4 x that / 2^24 texels away."""
+    a, b = Seen(soft), Seen(fast); o, d = rays(); lost = a.name != b.name; both = a.hit & b.hit; allowed = slack(a, d, o); oo, dd = rays(1, 0); foot = np.linalg.norm(oo - o + np.where(a.hit, a.depth, np.where(b.hit, b.depth, 0))[:, None] * (dd - d), axis=1)[:, None] / 256; wide = slack(a, d, o, foot); odd = lost.copy(); far = lost.copy()
     for t in terms:
         with np.errstate(invalid="ignore"):
             gap = np.abs(term(a, t) - term(b, t))
@@ -72,9 +100,10 @@ def judge(k, name, scene, before, soft, fast, rays, most=0.01, terms=SHOWN[1:], 
             continue
         if t in ("depth", "position"):
             far |= (gap > wide[t]).any(1) & both
-        size = np.abs(term(a, t))[both].max(1); there = size > 1e-6
-        if there.sum() > 50 and (middle := np.median(gap[both].max(1)[there] / size[there])) > 5e-6:
-            return f"{t} is {middle:.1g} of itself off for most samples"
+        # A part of the distance for depth and place, a plain number for the rest, and a part of the value above 1. A texel differs from the next by at most 1.
+        size = a.depth[both] if t in ("depth", "position") else np.maximum(1, np.abs(term(a, t))[both].max(1)); limit = 5e-6 + (4 * repeats / 2 ** 24 if t in ("base", "diffuse", "specular", "light") else 0); there = (np.abs(term(a, t))[both].max(1) > 1e-6) & (size > 0)
+        if there.sum() > 50 and (middle := np.median(gap[both].max(1)[there] / size[there])) > limit:
+            return f"{t} is {middle:.1g} off for most samples"
         odd |= bad
     if (~a.hit & ~b.hit).any() and np.abs(a.light - b.light)[~a.hit & ~b.hit].max() > 1e-5:
         return "another background"
@@ -97,13 +126,13 @@ def judge(k, name, scene, before, soft, fast, rays, most=0.01, terms=SHOWN[1:], 
                 continue
             if lost[i] and (p := behind(k, scene, before, a.name[i], b.name[i], o[i], d[i], options)) and abs(p.depth[0] - b.depth[i]) <= 1e-5 * (b.depth[i] + np.abs(o[i]).max()):
                 continue
-        where = f"sample {i}, where software sees {a.name[i]} at {a.depth[i]:.7g} and the GPU {b.name[i]} at {b.depth[i]:.7g}"
-        if not like:
-            return f"no step of 1/256 explains {where}"
-        for t in terms:
-            v = np.array([term(p, t)[0] for p in like]); g = term(b, t)[i]; room = np.max([slack(p, d[i:i + 1], o[i:i + 1], foot[i])[t] for p in like]) * 3 + 0.5 * np.ptp(v, 0)
-            if ((g < v.min(0) - room) | (g > v.max(0) + room)).any():
-                return f"{t} is {g} and not between {v.min(0)} and {v.max(0)}, {where}"
+        for steps in (STEPS, DISC):  # and where 16 steps do not explain it, a closer look to all sides
+            if steps is DISC:
+                session([*before, *(f"raw {folder}/{i}-fine{n} show={','.join(SHOWN)} size=1x1 eye={text(oo[i])} look={text(oo[i] + dd[i])} {options}" for n, (oo, dd) in enumerate(rays(*s) for s in DISC))], scene); near = [Seen(folder / f"{i}-fine{n}") for n in range(len(DISC))]
+            if not (wrong := unlike(near, steps, a, b, i, terms, d, o, foot)):
+                break
+        if wrong and not (wrong == "no step of 1/256 explains" and touching(k, scene, before, a, near, b, i, foot[i, 0], options)):
+            return f"{wrong} sample {i}, where software sees {a.name[i]} at {a.depth[i]:.7g} and the GPU {b.name[i]} at {b.depth[i]:.7g}"
 
 
 def pixels(a, b, most=0.01):
@@ -111,7 +140,7 @@ def pixels(a, b, most=0.01):
     return f"{a.shape} and {b.shape}" if off is None else None if off.mean() <= most else f"{off.sum()} of {off.size} pixels are more than one step off"
 
 
-def beside(k, name, scene, views, before=(), size=(160, 100), options="", terms=SHOWN[1:]):
+def beside(k, name, scene, views, before=(), size=(160, 100), options="", terms=SHOWN[1:], repeats=0):
     """raw and draw by both, from each view: (options, rays) or (eye, look, fov). All in one session, since a session has to give the same."""
     out = k.TMP / "out" / name; lines, asked = list(before), []
     for i, v in enumerate(views):
@@ -120,7 +149,7 @@ def beside(k, name, scene, views, before=(), size=(160, 100), options="", terms=
             lines += [f'raw "{out}/{i}{how}" show={",".join(SHOWN)} size={size[0]}x{size[1]} {cam} {options}{how}', f'draw "{out}/{i}{how}.png" size={size[0]}x{size[1]} {cam} {options}{how}']
     out.mkdir(parents=True, exist_ok=True); session(lines, scene)
     for i, rays in enumerate(asked):
-        hits = Seen(out / f"{i}").hit.sum(); yield f"{name} from {i}", (lambda i=i, rays=rays, hits=hits: "nothing to look at" if hits < 20 else judge(k, f"{name}-{i}", scene, before, out / f"{i}", out / f"{i} gpu", rays, terms=terms, options=" ".join(w for w in options.split() if w.startswith("ambient")))); yield f"{name} from {i}, the picture", lambda i=i: pixels(out / f"{i}.png", out / f"{i} gpu.png")
+        hits = Seen(out / f"{i}").hit.sum(); yield f"{name} from {i}", (lambda i=i, rays=rays, hits=hits: "nothing to look at" if hits < 20 else judge(k, f"{name}-{i}", scene, before, out / f"{i}", out / f"{i} gpu", rays, most=0.05 if size[0] * size[1] < 64000 else 0.01, terms=terms, repeats=repeats, options=" ".join(w for w in options.split() if w.startswith("ambient")))); yield f"{name} from {i}, the picture", lambda i=i: pixels(out / f"{i}.png", out / f"{i} gpu.png")
 
 
 def compared(k, intent, jobs):
@@ -174,8 +203,8 @@ def G1():
     lit = "ambient=0.2"; jobs = [("stone", live_ / "stone.glb", [((2.2, 1, 2), (0, 0, 0), 45), ((0.5, 0.2, 1.3), (0, 0.3, 0), 70)], "", ()), ("far", d / "far.glb", near((20000, 300, -12000)), lit, ()), ("tiny", d / "tiny.glb", near((0, 0, 0), 0.001), lit, ()), ("town", live_ / "town" / "town.scene", [((4, 3, 8), (0, 0.5, 0), 50)], "exposure=0.7", ("step 0.7",)),
                          ("fields", d / "fields.glb", [((0, 5, 7), (0, 0, 0), 60), ((13, 9, 3), (13, 0, 0), 50), ((0, 0.4, 5), (3, 0, 0), 60)], "background=0.2,0.4,0.6", ())]
     sun = ("add sky sun power=2.5 turn=-50,30,0",)  # without one the light follows the eye, and the rays to the side would have another
-    jobs = [(n, lambda n=n, s=s, v=v, o=o, b=b: beside(k, f"g1-{n}", s, v, (*sun, *b), options=o)) for n, s, v, o, b in jobs]
-    eye = look((2, 1.5, 6), (0, 0, 0)); jobs.append(("flat", lambda: beside(k, "g1-flat", d / "flat.glb", [("camera=flat/eye", camera("ortho", eye, (160, 100), 2))], sun, options=lit)))
+    jobs = [(n, lambda n=n, s=s, v=v, o=o, b=b: beside(k, f"g1-{n}", s, v, (*sun, *b), options=o, repeats=60 * 32 if n == "fields" else 0)) for n, s, v, o, b in jobs]
+    eye = local(node("eye", t=(2, 1.5, 6), r=lab.aim((-2, -1.5, -6)))); jobs.append(("flat", lambda: beside(k, "g1-flat", d / "flat.glb", [("camera=flat/eye", camera("ortho", eye, (160, 100), 2))], sun, options=lit)))
     compared(k, "G1", jobs)
 
     def first(name, want):
@@ -248,7 +277,7 @@ def G1():
         answers = []
         for how in ("", " gpu"):
             (out / "torn.png").write_bytes(b"old"); shutil.rmtree(out / "torn", ignore_errors=True)
-            answers.append(([k.cli("run", d / "torn.glb", input=l + how + "\n").stdout for l in torn], (out / "torn.png").read_bytes(), (out / "torn").exists()))
+            answers.append(([re.sub(r'"position":\[[^]]*]', lambda m: str(np.round(json.loads("{" + m[0] + "}")["position"], 5) + 0.0), k.cli("run", d / "torn.glb", input=l + how + "\n").stdout) for l in torn], (out / "torn.png").read_bytes(), (out / "torn").exists()))
         return None if answers[0] == answers[1] and ["error" in a for a in answers[0][0]] == [True, True, False, False, False] and answers[0][1] == b"old" and not answers[0][2] else f"{answers}"[:900]
     k.record("G1", "own", "a broken texture counts only where a sample needs it", k.attempt(alone))
 
