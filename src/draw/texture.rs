@@ -43,7 +43,32 @@ impl Picture {
     }
 
     fn texels(&self) -> Option<&Texels> {
-        self.texels.get_or_init(|| if self.bytes.starts_with(b"\xff\xd8") { jpeg(&self.bytes) } else { png(&self.bytes) }).as_ref().ok()
+        self.texels.get_or_init(|| self.decode()).as_ref().ok()
+    }
+
+    fn decode(&self) -> Result<Texels, String> {
+        if self.bytes.starts_with(b"\xff\xd8") { jpeg(&self.bytes) } else { png(&self.bytes) }
+    }
+
+    /// Puts all texels behind `out` for the GPU, a word for each or two with 16 bits. Gives the number of the first word, the width, the height, and 2
+    /// with 16 bits, else 0. If it is broken it does not count as asked for, since no pixel has needed it yet.
+    pub fn words(&self, out: &mut Vec<u32>) -> Result<[u32; 4], String> {
+        if self.texels.get().is_none() {
+            let _ = self.texels.set(Ok(self.decode()?));
+        }
+        let Some(texels) = self.texels() else { return Err(self.broken().cloned().unwrap_or_default()) };
+        let first = u32::try_from(out.len()).map_err(|_| "there are too many textures for the GPU")?;
+        let wide = match &texels.data {
+            Data::Eight(data) => {
+                out.extend(data.iter().map(|p| u32::from_le_bytes(*p)));
+                0
+            }
+            Data::Sixteen(data) => {
+                out.extend(data.iter().flat_map(|[r, g, b, a]| [u32::from(*r) | u32::from(*g) << 16, u32::from(*b) | u32::from(*a) << 16]));
+                2
+            }
+        };
+        Ok([first, texels.width as u32, texels.height as u32, wide])
     }
 
     /// Why it could not be decoded, if a pixel has asked for it.
