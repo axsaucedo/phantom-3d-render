@@ -74,6 +74,15 @@ fn help(look: Look) {
 /// The commands that need a scene.
 fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
     let (mut names, mut options, mut to) = (vec![], Options::default(), None);
+    // It goes first, so that it is never the value of another option, and the rest reads as it does without it.
+    let mut args = args.to_vec();
+    if !["tree", "run"].contains(&command) {
+        options.gpu = args.iter().any(|a| a == "--gpu");
+        args.retain(|a| a != "--gpu");
+        if args.iter().any(|a| a.starts_with("--gpu=")) {
+            return Err("gpu takes no value".into());
+        }
+    }
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         // A lone minus may start a number, as in `at SCENE -1 5`.
@@ -83,10 +92,6 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         };
         let (name, value) = match option.split_once('=') {
             Some((name, value)) => (name, value),
-            None if option == "gpu" && !["tree", "run"].contains(&command) => {
-                options.gpu = true;
-                continue;
-            }
             None if option == "gpu" => return Err(format!("{command} has no option {arg}")),
             None => (option, args.next().ok_or(format!("{arg} needs a value"))?.as_str()),
         };

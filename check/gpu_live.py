@@ -51,6 +51,33 @@ def flag():
     yield "at", None if set(got[9]) >= {"node", "distance"} else f"answers {got[9]}"
 
 
+def words():
+    """With the flag every error has the words that it has without, wherever the flag stands, and nothing gets its name."""
+    here = OUT / "words"
+    shutil.rmtree(here, ignore_errors=True)
+    here.mkdir()
+    model = shapes.path_of("Fox")
+    start = lambda *args: subprocess.run([E3D, *map(str, args)], capture_output=True, text=True, env=CLEAN, timeout=120, cwd=here)
+    for args in (["raw", model, "-o"], ["raw", model], ["raw", model, "-o", "x"], ["raw", model, "-o", "x", "--show"], ["raw", model, "-o", "x", "--show", "depht"], ["raw", "-o", "x", "--show", "depth"], ["draw", model, "-o"], ["draw", model, "-o", "x.png", "--smooth", "99"],
+                 ["draw", model, "-o", "x.png", "--size"], ["draw", "none.gltf", "-o", "x.png"], ["at", model, 5], ["at", model, 5, 5, "--camera"], ["at", model, 5, 5, "--camera", "nobody"], ["at", model, "a", 5], ["film", model, "-o"], ["film", model, "-o", "x.mp4", "--fps", "0"], ["view", model, "--nothing", 1]):
+        want = start(*args)
+        got = [start(*args[:i], "--gpu", *args[i:]) for i in range(1, len(args) + 1)]
+        bad = next((g.stderr or "it goes well" for g in got if (g.returncode, g.stdout, g.stderr) != (want.returncode, want.stdout, want.stderr)), None)
+        yield " ".join([args[0], *(str(a) for a in args[1:] if a != model)]), None if want.returncode == 1 and bad is None else f"{bad!r} and not {want.stderr!r}"
+    lines = ["draw", "raw", "raw x", "raw x show=", "raw x show=depth size=9", "raw x y", "draw x.png smooth=99", "at", "at 5", "at 5 5 5", "at 5 a", "at 5 5 camera=nobody"]
+    many = [(line, " ".join([*line.split()[:i], "gpu", *line.split()[i:]])) for line in lines for i in range(1, len(line.split()) + 1)]
+    got = ask(model, [f"later {part}" for pair in many for part in pair])
+    for (line, mine), want, answer in zip(many, got[::2], got[1::2]):
+        yield mine, None if "error" in want and answer == want else f"answers {answer} and not {want}"
+    lines = ["save gpu", "save gpu gpu", "draw gpu=1", "raw gpu=1 show=depth", "raw gpu= show=depth", "save gpu=1"]
+    program = subprocess.run([E3D, "run", model], input="\n".join(lines) + "\n", capture_output=True, text=True, env=CLEAN, timeout=120, cwd=here)
+    for line, answer in zip(lines, program.stdout.splitlines()[1:]):
+        yield line, None if "error" in json.loads(answer) else f"answers {answer}"
+    out = start("raw", model, "-o", "--gpu=1", "--show", "depth")
+    yield "-o --gpu=1", refused(out, "gpu")
+    yield "nothing is written", same(sorted(p.name for p in here.iterdir()), [])
+
+
 def points():
     """`at` has to say what `raw` says there, and what the software renderer says. Pixels in the middle of a surface, so that no edge has a say."""
     for name in ("DamagedHelmet", "Fox", "AlphaBlendModeTest", "Sponza", "CesiumMan"):
@@ -135,6 +162,7 @@ def checks():
     OUT.mkdir(parents=True)
     gpu.build()
     yield "the option where it belongs, and nowhere else", "own", flag()
+    yield "the same words with the flag and without", "own", words()
     yield "at says what raw says, and the software renderer", "own", points()
     yield "pictures of more than one tile", "own", tiles()
     yield "a broken picture, where it is needed and where not", "own", broken()

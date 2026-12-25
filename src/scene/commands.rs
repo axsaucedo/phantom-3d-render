@@ -36,7 +36,7 @@ pub struct Options {
     exposure: f64,
     background: Option<DVec3>,
     pub threads: usize,
-    /// Drawn by the GPU. The option has no value, so whoever reads the words sets this.
+    /// Drawn by the GPU. The option has no value, so whoever reads the words takes it out first and sets this.
     pub gpu: bool,
     smooth: usize,
     show: Vec<String>,
@@ -104,7 +104,6 @@ impl Options {
                     return Err(format!("raw has nothing named '{name}'; it has {}", SHOWN.join(", ")));
                 }
             }
-            ("gpu", "draw" | "raw" | "at" | "film" | "view") => return Err("gpu takes no value".into()),
             ("play", _) => self.play = Some(value.into()),
             ("time", _) => self.time = Some(number().ok_or(bad("seconds"))?),
             _ => return Err(format!("{command} has no option {name}")),
