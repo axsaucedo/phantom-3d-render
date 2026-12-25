@@ -9,13 +9,16 @@ faults = [] # Planted faults, chosen by E3D_FAULT. Only `make faults` turns this
 
 [dependencies]
 glam = "0.27"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSRange", "NSString"] }
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDepthStencil", "MTLDevice", "MTLLibrary", "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline", "MTLResource", "MTLTexture", "MTLTypes"] }
 png = "0.18"
 rayon = "1.12"
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] } # 1e999 is out of range and not bad JSON, and the first attribute is the first in the file
 zune-jpeg = "0.5"
 
 [lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny" # and only src/gpu/metal.rs may allow it, see `make lint`
 
 [profile.release]
 lto = "fat"

@@ -23,6 +23,8 @@ test: build ## run the checks, or one topic: make test TOPIC=look
 
 lint: ## formatting, clippy, and no forbidden dependency
 	@if sed '/^## Allowed/,$$d' FORBIDDEN.md | grep -o '`[a-z0-9_-]*`' | tr -d '`' | sed 's/.*/name = "&"/' | grep -Fxf - Cargo.lock; then echo 'lint: FORBIDDEN.md names this dependency'; exit 1; fi
+	@if grep -rl unsafe_code src check/gpu/src | grep -vFx src/gpu/metal.rs; then echo 'lint: only src/gpu/metal.rs may use unsafe code'; exit 1; fi
+	@grep -q '^unsafe_code = "deny"' Cargo.toml || { echo 'lint: Cargo.toml has to deny unsafe code'; exit 1; }
 	@cargo fmt --check
 	@cargo clippy -q -j 2 --all-targets --all-features -- -D warnings
 	@cargo fmt --check --manifest-path check/gpu/Cargo.toml
