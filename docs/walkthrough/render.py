@@ -1,19 +1,24 @@
-#!/usr/bin/env python3
-"""Runs e3d in a pseudo-terminal and writes what it shows as an SVG: render.py [NAME...]
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pillow==12.0.0"]
+# ///
+"""Runs e3d in a pseudo-terminal and writes what it shows as an SVG: uv run docs/walkthrough/render.py [NAME...]
 
 The commands are those of WALKTHROUGH.md, with the full paths of the checkout on the owner's Mac, run from /.
 A picture that e3d view sends with the kitty protocol is put where the terminal would show it. Nothing here is drawn by hand.
 """
-import base64, fcntl, html, os, re, select, struct, subprocess, sys, termios, time, unicodedata, zlib
+import base64, fcntl, html, os, select, struct, subprocess, sys, termios, time, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE.parent))
+from film import PLACE, TEXT, Screen
+
 CELL, LINE, SIZE, EDGE = 8.43, 18, 14, 16  # the width of a Menlo cell at 14 px, and the space round it
-GROUND, TEXT = "#0a0612", "#e6e6e6"
+GROUND = "#0a0612"
 KEYS = {"left": "\x1b[D", "right": "\x1b[C", "up": "\x1b[A", "down": "\x1b[B"}
-PLACE, HALF = chr(0x10EEEE), chr(0x2580)
-TOKEN = re.compile(r"\x1b_G([^;\x1b]*);?([^\x1b]*)\x1b\\|\x1b\[([?>=]?)([0-9;]*)([@-~])|\x1b.|(.)", re.S)
-HALF_SENT = re.compile(r"\x1b(\[[?>=]?[0-9;]*|_[^\x1b]*\x1b?)?$")
+HALF = chr(0x2580)
 ROOT = "renderer-3d"
 S = f"{ROOT}/tmp/assets/samples/Models"
 
@@ -42,97 +47,35 @@ def png(width, height, rgb):
     return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows, 9)) + part(b"IEND", b"")
 
 
-class Screen:
-    """The cells of a terminal, as far as e3d needs one, and the last picture that it was sent."""
-
-    def __init__(self, columns):
-        self.columns, self.cells, self.y, self.x, self.ink, self.ground, self.picture, self.held = columns, {}, 0, 0, TEXT, None, None, ""
-
-    def feed(self, text, answer):
-        # The end may be half a command. The rest comes with the next part.
-        text = self.held + text
-        half = HALF_SENT.search(text)
-        text, self.held = (text[: half.start()], half[0]) if half else (text, "")
-        for m in TOKEN.finditer(text):
-            if m[1] is not None:
-                self.graphics(dict(k.split("=", 1) for k in m[1].split(",") if "=" in k), m[2], answer)
-            elif m[5]:
-                self.command(m[3], m[4], m[5], answer)
-            elif m[6] == "\n":
-                self.y += 1
-            elif m[6] == "\r":
-                self.x = 0
-            elif m[6] == "\t":
-                self.x = self.x // 8 * 8 + 8
-            elif m[6] and ord(m[6]) >= 32 and not unicodedata.combining(m[6]):
-                if self.x == self.columns:
-                    self.x, self.y = 0, self.y + 1
-                self.cells[self.y, self.x] = (m[6], self.ink, self.ground)
-                self.x += 1
-
-    def graphics(self, keys, data, answer):
-        if keys.get("a") == "q":
-            answer(f"\x1b_Gi={keys['i']};OK\x1b\\")
-        elif keys.get("a") == "T":
-            width, height = int(keys["s"]), int(keys["v"])
-            try:
-                pixels = Path(base64.b64decode(data).decode()).read_bytes()
-            except FileNotFoundError:
-                return  # it is already replaced by a newer one
-            if len(pixels) == width * height * 3:
-                self.picture = width, height, pixels, int(keys["c"]), int(keys["r"])
-
-    def command(self, private, numbers, end, answer):
-        n = [int(x or 0) for x in numbers.split(";")]
-        if end == "H":
-            self.y, self.x = max(n[0], 1) - 1, max(n[1] if len(n) > 1 else 1, 1) - 1
-        elif end == "J" or end == "h" and private and 1049 in n:
-            self.cells = {}
-        elif end == "K":
-            self.cells = {at: c for at, c in self.cells.items() if at[0] != self.y or at[1] < self.x}
-        elif end == "c" and not private:
-            answer("\x1b[?62c")
-        elif end == "t" and n[0] == 16:
-            answer("\x1b[6;20;10t")
-        elif end == "m" and not private:
-            while n:
-                code = n.pop(0)
-                if code == 0:
-                    self.ink, self.ground = TEXT, None
-                elif code in (38, 48) and len(n) >= 4:
-                    colour = "#%02x%02x%02x" % tuple(n[1:4])
-                    del n[:4]
-                    self.ink, self.ground = (colour, self.ground) if code == 38 else (self.ink, colour)
-
-    def svg(self, rows, title):
-        rows = rows or max(y for y, _ in self.cells) + 1
-        width, height = self.columns * CELL + 2 * EDGE, rows * LINE + 2 * EDGE
-        out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}" viewBox="0 0 {width:.0f} {height:.0f}" font-family="Menlo, ui-monospace, monospace" font-size="{SIZE}"><title>{html.escape(title)}</title><rect width="100%" height="100%" rx="8" fill="{GROUND}"/>']
-        places = [at for at, c in self.cells.items() if c[0] == PLACE]
-        if places and self.picture:
-            wide, high, pixels, columns, lines = self.picture
-            y, x = min(places)
-            out.append(f'<image x="{EDGE + x * CELL:.2f}" y="{EDGE + y * LINE}" width="{columns * CELL:.2f}" height="{lines * LINE}" preserveAspectRatio="none" href="data:image/png;base64,{base64.b64encode(png(wide, high, pixels)).decode()}"/>')
-        for y in range(rows):
-            row = [(self.cells.get((y, x), (" ", TEXT, None))) for x in range(self.columns)]
-            top = EDGE + y * LINE
-            x = 0
-            while x < self.columns:
-                char, ink, ground = row[x]
-                end = x + 1
-                while end < self.columns and row[end][1:] == (ink, ground) and (row[end][0] == HALF) == (char == HALF) and row[end][0] != PLACE and (char == HALF or ground or row[end][0] != " " or end + 1 < self.columns and row[end + 1][0] != " " and row[end + 1][1:] == (ink, ground)):
-                    end += 1
-                left, wide = EDGE + x * CELL, (end - x) * CELL
-                # Whole pixels, so that no line shows between two rectangles.
-                side = f'x="{round(left)}" width="{round(left + wide) - round(left)}"'
-                if ground:
-                    out.append(f'<rect {side} y="{top}" height="{LINE}" fill="{ground}"/>')
-                if char == HALF:
-                    out.append(f'<rect {side} y="{top}" height="{LINE // 2}" fill="{ink}"/>')
-                elif char != PLACE and (text := "".join(c[0] for c in row[x:end])).strip():
-                    out.append(f'<text x="{left:.2f}" y="{top + 13.5}" fill="{ink}" textLength="{wide:.2f}" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{html.escape(text)}</text>')
-                x = end
-        return "\n".join(out) + "\n</svg>\n"
+def svg(screen, rows, title):
+    rows = rows or max(y for y, _ in screen.cells) + 1
+    width, height = screen.columns * CELL + 2 * EDGE, rows * LINE + 2 * EDGE
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}" viewBox="0 0 {width:.0f} {height:.0f}" font-family="Menlo, ui-monospace, monospace" font-size="{SIZE}"><title>{html.escape(title)}</title><rect width="100%" height="100%" rx="8" fill="{GROUND}"/>']
+    places = [at for at, c in screen.cells.items() if c[0] == PLACE]
+    if places and screen.picture:
+        wide, high, pixels, columns, lines = screen.picture
+        y, x = min(places)
+        out.append(f'<image x="{EDGE + x * CELL:.2f}" y="{EDGE + y * LINE}" width="{columns * CELL:.2f}" height="{lines * LINE}" preserveAspectRatio="none" href="data:image/png;base64,{base64.b64encode(png(wide, high, pixels)).decode()}"/>')
+    for y in range(rows):
+        row = [(screen.cells.get((y, x), (" ", TEXT, None))) for x in range(screen.columns)]
+        top = EDGE + y * LINE
+        x = 0
+        while x < screen.columns:
+            char, ink, ground = row[x]
+            end = x + 1
+            while end < screen.columns and row[end][1:] == (ink, ground) and (row[end][0] == HALF) == (char == HALF) and row[end][0] != PLACE and (char == HALF or ground or row[end][0] != " " or end + 1 < screen.columns and row[end + 1][0] != " " and row[end + 1][1:] == (ink, ground)):
+                end += 1
+            left, wide = EDGE + x * CELL, (end - x) * CELL
+            # Whole pixels, so that no line shows between two rectangles.
+            side = f'x="{round(left)}" width="{round(left + wide) - round(left)}"'
+            if ground:
+                out.append(f'<rect {side} y="{top}" height="{LINE}" fill="{ground}"/>')
+            if char == HALF:
+                out.append(f'<rect {side} y="{top}" height="{LINE // 2}" fill="{ink}"/>')
+            elif char != PLACE and (text := "".join(c[0] for c in row[x:end])).strip():
+                out.append(f'<text x="{left:.2f}" y="{top + 13.5}" fill="{ink}" textLength="{wide:.2f}" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{html.escape(text)}</text>')
+            x = end
+    return "\n".join(out) + "\n</svg>\n"
 
 
 def shot(name, columns, rows, typed, keys=()):
@@ -160,12 +103,12 @@ def shot(name, columns, rows, typed, keys=()):
     if keys:
         for key in keys:
             listen(key) if isinstance(key, float) else os.write(master, KEYS.get(key, key).encode())
-        picture = screen.svg(rows, typed)
+        picture = svg(screen, rows, typed)
         os.write(master, b"q")
         listen(10)
     else:
         listen(120)
-        picture = screen.svg(rows, typed)
+        picture = svg(screen, rows, typed)
     code = program.wait(10)
     os.close(tty), os.close(master)
     (HERE / f"{name}.svg").write_text(picture)

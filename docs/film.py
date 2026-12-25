@@ -7,21 +7,84 @@
 Every picture and every character is what e3d sent. Only the bar with the command above them is drawn here.
 It takes the GPU, so that one core is enough for a picture every time it needs one.
 """
-import fcntl, os, select, struct, subprocess, sys, termios, time
+import base64, fcntl, os, re, select, struct, subprocess, termios, time, unicodedata
 from pathlib import Path
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(ROOT / "docs/walkthrough"))
-from render import PLACE, Screen
 
 COLUMNS, ROWS, WIDE, HIGH, BAR = 80, 25, 10, 20, 30
 RATE, LONG = 12.5, 8  # the scene repeats after 8 seconds
 COMMAND = f"view examples/deep.scene --gpu --smooth 3 --size {COLUMNS * WIDE}x{(ROWS - 1) * HIGH}".split()
 TMP = ROOT / "tmp/film"
 FONT = ImageFont.truetype("/System/Library/Fonts/Menlo.ttc", 15)
+TEXT, PLACE = "#e6e6e6", chr(0x10EEEE)  # the colour of plain text, and the character that stands for a piece of a picture
+TOKEN = re.compile(r"\x1b_G([^;\x1b]*);?([^\x1b]*)\x1b\\|\x1b\[([?>=]?)([0-9;]*)([@-~])|\x1b.|(.)", re.S)
+HALF_SENT = re.compile(r"\x1b(\[[?>=]?[0-9;]*|_[^\x1b]*\x1b?)?$")
+
+
+class Screen:
+    """The cells of a terminal, as far as e3d needs one, and the last picture that it was sent."""
+
+    def __init__(self, columns):
+        self.columns, self.cells, self.y, self.x, self.ink, self.ground, self.picture, self.held = columns, {}, 0, 0, TEXT, None, None, ""
+
+    def feed(self, text, answer):
+        # The end may be half a command. The rest comes with the next part.
+        text = self.held + text
+        half = HALF_SENT.search(text)
+        text, self.held = (text[: half.start()], half[0]) if half else (text, "")
+        for m in TOKEN.finditer(text):
+            if m[1] is not None:
+                self.graphics(dict(k.split("=", 1) for k in m[1].split(",") if "=" in k), m[2], answer)
+            elif m[5]:
+                self.command(m[3], m[4], m[5], answer)
+            elif m[6] == "\n":
+                self.y += 1
+            elif m[6] == "\r":
+                self.x = 0
+            elif m[6] == "\t":
+                self.x = self.x // 8 * 8 + 8
+            elif m[6] and ord(m[6]) >= 32 and not unicodedata.combining(m[6]):
+                if self.x == self.columns:
+                    self.x, self.y = 0, self.y + 1
+                self.cells[self.y, self.x] = (m[6], self.ink, self.ground)
+                self.x += 1
+
+    def graphics(self, keys, data, answer):
+        if keys.get("a") == "q":
+            answer(f"\x1b_Gi={keys['i']};OK\x1b\\")
+        elif keys.get("a") == "T":
+            width, height = int(keys["s"]), int(keys["v"])
+            try:
+                pixels = Path(base64.b64decode(data).decode()).read_bytes()
+            except FileNotFoundError:
+                return  # it is already replaced by a newer one
+            if len(pixels) == width * height * 3:
+                self.picture = width, height, pixels, int(keys["c"]), int(keys["r"])
+
+    def command(self, private, numbers, end, answer):
+        n = [int(x or 0) for x in numbers.split(";")]
+        if end == "H":
+            self.y, self.x = max(n[0], 1) - 1, max(n[1] if len(n) > 1 else 1, 1) - 1
+        elif end == "J" or end == "h" and private and 1049 in n:
+            self.cells = {}
+        elif end == "K":
+            self.cells = {at: c for at, c in self.cells.items() if at[0] != self.y or at[1] < self.x}
+        elif end == "c" and not private:
+            answer("\x1b[?62c")
+        elif end == "t" and n[0] == 16:
+            answer("\x1b[6;20;10t")
+        elif end == "m" and not private:
+            while n:
+                code = n.pop(0)
+                if code == 0:
+                    self.ink, self.ground = TEXT, None
+                elif code in (38, 48) and len(n) >= 4:
+                    colour = "#%02x%02x%02x" % tuple(n[1:4])
+                    del n[:4]
+                    self.ink, self.ground = (colour, self.ground) if code == 38 else (self.ink, colour)
 
 
 def record(seconds):
