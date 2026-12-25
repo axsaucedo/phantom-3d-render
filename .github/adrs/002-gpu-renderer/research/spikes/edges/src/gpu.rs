@@ -120,4 +120,77 @@ impl Gpu {
         })
     }
 
+    /// Draws one tile and waits for it. Gives the seconds that the GPU worked.
+    pub fn draw(&self, ready: &mut Ready, tile: &Tile) -> Result<f64, String> {
+        autoreleasepool(|_| {
+            let pass = MTLRenderPassDescriptor::renderPassDescriptor();
+            // SAFETY: a pass has 8 of these.
+            let color = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
+            color.setTexture(Some(&ready.picture));
+            color.setLoadAction(MTLLoadAction::Clear);
+            color.setClearColor(MTLClearColor { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 });
+            color.setStoreAction(MTLStoreAction::Store);
+            let depth = pass.depthAttachment();
+            depth.setTexture(Some(&ready.depth));
+            depth.setLoadAction(MTLLoadAction::Clear);
+            depth.setClearDepth(if tile.farther { 1.0 } else { 0.0 });
+            depth.setStoreAction(MTLStoreAction::DontCare);
+            let commands = self.queue.commandBuffer().ok_or("the GPU takes no work")?;
+            let encoder = commands.renderCommandEncoderWithDescriptor(&pass).ok_or("the GPU takes no work")?;
+            encoder.setRenderPipelineState(&ready.pipeline);
+            encoder.setDepthStencilState(Some(&ready.order[if tile.farther { 2 } else { tile.later as usize }]));
+            let [x, y] = tile.from.map(|n| n as f64);
+            encoder.setViewport(MTLViewport { originX: -x, originY: -y, width: tile.whole[0] as f64, height: tile.whole[1] as f64, znear: 0.0, zfar: 1.0 });
+            let place = [x as f32, y as f32, tile.depths[0], tile.depths[1]];
+            let [faces, cuts, alphas, corners, numbers] = &ready.buffers;
+            // SAFETY: the shader reads as many corners as there are, and of the others only what these name. `ready` keeps all of them.
+            unsafe {
+                encoder.setVertexBuffer_offset_atIndex(Some(corners), 0, 0);
+                encoder.setVertexBuffer_offset_atIndex(Some(numbers), 0, 1);
+                encoder.setFragmentBuffer_offset_atIndex(Some(faces), 0, 0);
+                encoder.setFragmentBytes_length_atIndex(NonNull::from(&place).cast(), 16, 1);
+                encoder.setFragmentBuffer_offset_atIndex(Some(cuts), 0, 2);
+                encoder.setFragmentBuffer_offset_atIndex(Some(alphas), 0, 3);
+                if ready.corners > 0 {
+                    encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, ready.corners);
+                }
+            }
+            encoder.endEncoding();
+            if ready.way == Way::Blitted {
+                let blit = commands.blitCommandEncoder().ok_or("the GPU takes no work")?;
+                let ([width, height], none) = (ready.size, MTLOrigin { x: 0, y: 0, z: 0 });
+                // SAFETY: the buffer has room for all rows, and `ready` keeps it.
+                unsafe {
+                    blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage(
+                        &ready.picture, 0, 0, none, MTLSize { width, height, depth: 1 }, &ready.shared, 0, ready.row, ready.row * height)
+                };
+                blit.endEncoding();
+            }
+            if tile.broken {
+                faces.setPurgeableState(MTLPurgeableState::Empty);
+            }
+            commands.commit();
+            commands.waitUntilCompleted();
+            if commands.status() != MTLCommandBufferStatus::Completed {
+                return Err(commands.error().map_or("the GPU did not finish".into(), |e| format!("the GPU did not finish: {e}")));
+            }
+            // SAFETY: both give a double and change nothing. The binding wants one more crate for the name of that type.
+            let (start, end): (f64, f64) = unsafe { (msg_send![&*commands, GPUStartTime], msg_send![&*commands, GPUEndTime]) };
+            Ok(end - start)
+        })
+    }
+
+    /// The last tile, row by row: the number of the triangle from 1 on, and the bits of its depth. Rows may be longer than the tile.
+    pub fn read<'a>(&self, ready: &'a mut Ready, copy: &'a mut Vec<[u32; 2]>) -> (&'a [[u32; 2]], usize) {
+        let ([width, height], row) = (ready.size, ready.row / 8);
+        if ready.way != Way::Copied {
+            // SAFETY: `draw` has waited for the GPU and needs `ready` to write again. The buffer has this many, and every bit pattern is good.
+            return (unsafe { std::slice::from_raw_parts(ready.shared.contents().as_ptr().cast(), row * height) }, row);
+        }
+        copy.resize(row * height, [0; 2]);
+        let all = MTLRegion { origin: MTLOrigin { x: 0, y: 0, z: 0 }, size: MTLSize { width, height, depth: 1 } };
+        // SAFETY: `copy` has room for all rows.
+        unsafe { ready.picture.getBytes_bytesPerRow_fromRegion_mipmapLevel(NonNull::from(&mut copy[..]).cast(), ready.row, all, 0) };
+        (copy, row)
+    }
 }
