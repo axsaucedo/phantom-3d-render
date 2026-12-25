@@ -93,6 +93,20 @@ def textured():
     return made.save("textured", OUT / "made")
 
 
+def equal():
+    """Cut-out squares whose alpha is the limit in every corner, so nothing may be cut out: (alpha of the corners, limit, factor)."""
+    cases = [(0.5, 0.5, 1), (1, 1, 1), (0.1, 0.1, 1), (0.3, 0.3, 1), (0.7, 0.7, 1), (0.9, 0.9, 1), (0.5, 0.35, 0.7), (1, 0.7, 0.7), (128, 128 / 255, 1), (77, 77 / 255, 1), (255, 1, 1), (255, 0.4, 0.4)]
+    made = Made([{"mesh": i} for i in range(len(cases))], materials=[colour(0.9, 0.6, 0.2, a=factor) | {"alphaMode": "MASK", "alphaCutoff": least} for _, least, factor in cases])
+    for i, (alpha, *_) in enumerate(cases):
+        bytes_ = alpha > 1
+        colors = made.add([[255 if bytes_ else 1] * 3 + [alpha]] * 6, "VEC4", "u1" if bytes_ else "<f4")
+        if bytes_:
+            made.json["accessors"][colors]["normalized"] = True
+        # Each one leans another way.
+        made.mesh(*triangles(square(0.45, 0, (0.1 * i - 0.5, 0.3 - 0.07 * i)) + [i % 4 - 1.5, 1 - i // 4, 0]), i, COLOR_0=colors)
+    return made.save("equal", OUT / "made")
+
+
 def made_scenes():
     """Small scenes that are hard, and that no sample model shows: (name, file, options, see-through)."""
     rng = np.random.default_rng(20261225)
@@ -103,6 +117,7 @@ def made_scenes():
     # The first of the same triangles is red, in front of or behind others.
     yield "twins", save("twins", [(colour(*red), same), (colour(*blue), same), (colour(*green), some(30, 0.5))]), front, False
     yield "textured", textured(), "eye=0,-0.2,2.6 look=0,0,0 ambient=0.2", False
+    yield "alpha as high as its limit", equal(), "eye=0.3,0.2,4 look=0,0,0", False
     far = 10 ** rng.uniform(-2.5, 5, (3000, 1))
     place = np.concatenate([rng.uniform(-0.6, 0.6, (3000, 2)), -np.ones((3000, 1))], 1) * far
     spread = place[:, None] + rng.normal(size=(3000, 3, 3)) * far[:, None] * 0.05
