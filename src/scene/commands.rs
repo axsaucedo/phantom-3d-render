@@ -26,9 +26,9 @@ const SMOOTHEST: usize = 16;
 pub struct Options {
     pub width: usize,
     pub height: usize,
-    camera: Option<String>,
-    eye: Option<DVec3>,
-    look: Option<DVec3>,
+    pub camera: Option<String>,
+    pub eye: Option<DVec3>,
+    pub look: Option<DVec3>,
     fov: Option<f64>,
     pub play: Option<String>,
     pub time: Option<f64>,

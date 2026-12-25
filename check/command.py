@@ -134,6 +134,67 @@ def defaults():
         yield f"--{name} {value}", None if files[0].read_bytes() == files[1].read_bytes() else "another file"
 
 
+def errors():
+    """Each says what is wrong, in the words it always had, and what to do."""
+    folder = TMP / "command/errors"
+    if folder.exists():
+        (folder / "closed.png").chmod(0o600)
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
+    for name, text in {"parts.scene": "add a node\nadd a/b node\nadd eye camera\nadd c node\nadd d node\nadd e node\n", "words.obj": "v 1 2 3\n", "lost.scene": "add m model file=none.glb\n", "far.scene": "add a node\nadd b/c node\n", "empty.gltf": "", "closed.png": "",
+                       "draco.gltf": '{"asset":{"version":"2.0"},"extensionsUsed":["KHR_draco_mesh_compression"],"extensionsRequired":["KHR_draco_mesh_compression"]}'}.items():
+        (folder / name).write_text(text)
+    (folder / "closed.png").chmod(0o400)
+    for name, side in (("small.png", 4), ("large.png", 5)):
+        Image.new("RGB", (side, 4)).save(folder / name)
+    shutil.copy(KNOT, folder / "picture.scene")
+    out, parts = ["-o", "x.png"], "parts.scene"
+    for words, wrong, todo in [
+        (["dance"], "there is no command dance", "e3d help lists them"),
+        (["draw", KNOT], "draw takes SCENE -o OUT.png", "e3d help draw says more"),
+        (["at", KNOT, "1"], "at takes SCENE X Y", "e3d help at says more"),
+        (["at", KNOT, "1", "4000"], "pixel 1,4000 is outside the picture, which has 640x400", "count from 0"),
+        (["compare", "small.png"], "compare takes A.png B.png [-o DIFF.png]", "e3d help compare says more"),
+        (["draw", KNOT, *out, "--dance", "1"], "draw has no option dance", "e3d help draw lists them"),
+        (["draw", KNOT, *out, "--dance"], "draw has no option dance", "e3d help draw lists them"),
+        (["tree", KNOT, "--size", "3x3"], "tree has no option --size", "e3d help tree lists them"),
+        (["run", "--dance"], "run has no option --dance", "e3d help run lists them"),
+        (["check", "--dance"], "check has no option --dance", "e3d help check lists them"),
+        (["draw", KNOT, "-o"], "-o needs a value", "-o OUT.png"),
+        (["draw", KNOT, *out, "--size"], "--size needs a value", "--size WxH"),
+        (["raw", KNOT, "-o", "d"], "raw needs show", "--show depth,node"),
+        (["draw", "none.glb", *out], "There is no file none.glb", "check the name"),
+        (["draw", "none", *out], "cannot read none", "check the name"),
+        (["draw", ".", *out], "cannot read .", "give a .gltf, .glb or scene file"),
+        (["draw", "empty.gltf", *out], "empty.gltf is broken: INVALID_JSON", "e3d check FILE lists"),
+        (["draw", "draco.gltf", *out], "requires KHR_draco_mesh_compression, which e3d does not support", "without that"),
+        (["draw", "words.obj", *out], "words.obj line 1: a scene file has only add, script and play, not 'v'", "end in .gltf or .glb"),
+        (["draw", "picture.scene", *out], "cannot read picture.scene", "ends in .gltf or .glb"),
+        (["draw", "lost.scene", *out], "lost.scene line 1: ", "seen from its own folder"),
+        (["draw", "far.scene", *out], "far.scene line 2: no node b", "there are a"),
+        (["draw", parts, *out, "--camera", "me"], "no node me", "the cameras are eye"),
+        (["film", parts, "-o", "x.mp4", "--camera", "a/b"], "a/b is no camera", "the cameras are eye"),
+        (["at", KNOT, "1", "1", "--camera", "me"], "no node me", "there are knot, "),
+        (["draw", KNOT, *out, "--play", "dance"], "no animation 'dance'", "there are 0 'turn'"),
+        (["draw", KNOT, "-o", "none/x.png"], "cannot write none/x.png", "make its folder first"),
+        (["draw", KNOT, "-o", "."], "cannot write .", "give the name of a file"),
+        (["draw", KNOT, "-o", "closed.png"], "cannot write closed.png", "choose a place that you may write to"),
+        (["raw", KNOT, "-o", "small.png", "--show", "depth"], "cannot make small.png", "the name of a folder"),
+        (["view", KNOT], "view needs a terminal", "e3d draw writes a picture instead"),
+        (["compare", "small.png", "large.png"], "the pictures have different sizes: 4x4 and 5x4", "the same --size"),
+        (["compare", "small.png", parts], "is no PNG that can be read", "compare takes PNG files"),
+    ]:
+        got = subprocess.run([E3D, *words], capture_output=True, text=True, env=CLEAN, cwd=folder, timeout=60)
+        first, _, second = got.stderr.partition(wrong)
+        good = got.returncode == 1 and not got.stdout and got.stderr.startswith("e3d: ") and got.stderr.count("\n") == 1 and todo in second
+        yield " ".join(Path(w).name or "." for w in words), None if good else f"exit {got.returncode}: {got.stdout}{got.stderr}"
+    got = subprocess.run(["e3d", "film", KNOT, "-o", "x.mp4", "--size", "4x4"], executable=E3D, capture_output=True, text=True, env=CLEAN | {"PATH": str(folder)}, cwd=folder)
+    yield "film without ffmpeg", None if got.returncode == 1 and "a film needs ffmpeg" in got.stderr and "install" in got.stderr and not (folder / "x.mp4").exists() else got.stderr
+    lines = [("draw x.png camera=me", "no node me"), ("remove me", "no node me"), ("draw x.png dance=1", "draw has no option dance"), ("draw none/x.png size=4x4", "cannot write none/x.png: No such file or directory (os error 2)")]
+    for (line, wants), answer in zip(lines, ask(KNOT, [l for l, _ in lines])):
+        yield f"in run: {line}", None if answer == {"error": wants} else f"{answer}"
+
+
 def package():
     """What cargo would send to a registry holds the product and nothing of its making, and builds by itself."""
     cargo = lambda *args: subprocess.run(["cargo", "package", "-q", "--offline", "--allow-dirty", "-j", "2", "--manifest-path", ROOT / "Cargo.toml", *args], capture_output=True, text=True, timeout=1800)
@@ -285,6 +346,7 @@ def checks():
     yield "make install puts a program that works in a folder", "program", install()
     yield "e3d and gltfpane, each by its own name", "own", names()
     yield "help and version, however one asks", "own", helped()
+    yield "errors say what is wrong and what to do", "own", errors()
     yield "the examples of the help run in a fresh clone", "program", examples()
     yield "the defaults that the help names", "program", defaults()
     yield "the package of cargo holds only what is needed", "program", package()

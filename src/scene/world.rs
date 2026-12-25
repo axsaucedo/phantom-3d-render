@@ -366,7 +366,11 @@ impl World {
                 "play" => self.play(&words, &origin),
                 other => Err(format!("a scene file has only add, script and play, not '{other}'")),
             });
-            done.map_err(|why| format!("{name} line {}: {why}", number + 1))?;
+            done.map_err(|why| {
+                let all = self.tree.order();
+                let there = if top.is_none() && why.starts_with("no node ") && !all.is_empty() { format!("; there are {}", self.tree.some(&all)) } else { String::new() };
+                format!("{name} line {}: {why}{there}", number + 1)
+            })?;
         }
         Ok(())
     }

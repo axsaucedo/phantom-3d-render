@@ -3,7 +3,7 @@
 use crate::help;
 use crate::load::{check::check, open};
 use crate::scene::commands::{self, Options};
-use crate::scene::world::World;
+use crate::scene::{tree::Tree, world::World};
 use crate::show::look::{BRIGHT, DIM, Look, State, clean, fail, me};
 use crate::show::report::{self, count};
 use crate::show::{compare, film, stage::Stage, view};
@@ -50,7 +50,7 @@ pub fn main() -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(why) => {
-            fail(json, &why);
+            fail(json, &help::advise(command, why));
             ExitCode::FAILURE
         }
     }
@@ -82,16 +82,15 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
             names.push(arg.as_str());
             continue;
         };
-        let (name, value) = match option.split_once('=') {
-            Some((name, value)) => (name, value),
-            None if option == "gpu" => return Err(format!("{command} has no option {arg}")),
-            None => (option, args.next().ok_or(format!("{arg} needs a value"))?.as_str()),
+        let name = option.split('=').next().unwrap_or(option);
+        let Some(written) = help::option(command, name) else {
+            return Err(format!("{command} has no option {}", if ["tree", "run"].contains(&command) { arg } else { name }));
         };
-        match (name, command) {
-            ("o", "draw" | "raw" | "film") => to = Some(value),
-            (_, "tree" | "run") => return Err(format!("{command} has no option {arg}")),
-            _ => options.set(command, name, value)?,
-        }
+        let value = match option.split_once('=') {
+            Some((_, value)) => value,
+            None => args.next().ok_or(format!("{arg} needs a value, as in {written}"))?.as_str(),
+        };
+        if name == "o" { to = Some(value) } else { options.set(command, name, value)? }
     }
     let usage = || help::usage(command);
     if command == "run" {
@@ -111,6 +110,9 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         _ => {}
     }
     let world = World::open(names[0])?;
+    if let Some(path) = options.camera.as_ref().filter(|_| options.eye.is_none() && options.look.is_none()) {
+        camera(world.tree(), path)?;
+    }
     if command == "view" {
         let name = Path::new(names[0]).file_stem().unwrap_or_default().to_string_lossy();
         return view::view(Stage::new(world, options)?, &name, look).map(|()| true);
@@ -142,6 +144,22 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
     };
     say(&rows.join("\n"));
     Ok(true)
+}
+
+/// Is this a camera? The error names some that are.
+fn camera(tree: &Tree, path: &str) -> Result<(), String> {
+    let why = match tree.find(path) {
+        Some(node) if tree.nodes[node].camera.is_some() => return Ok(()),
+        Some(_) => format!("{path} is no camera"),
+        None => format!("no node {path}"),
+    };
+    let mut cameras = tree.order();
+    cameras.retain(|i| tree.nodes[*i].camera.is_some());
+    Err(if cameras.is_empty() {
+        format!("{why}; there are {}, and none is a camera, so give --eye and --look", tree.some(&tree.order()))
+    } else {
+        format!("{why}; the cameras are {}", tree.some(&cameras))
+    })
 }
 
 /// In a terminal a bar shows how far it is, and at the end the name of the film stands in its place.

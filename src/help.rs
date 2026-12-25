@@ -122,6 +122,46 @@ fn of(command: &str) -> impl Iterator<Item = &'static (&'static str, &'static st
     OPTIONS.iter().filter(move |o| o.0.split(' ').any(|c| c == command))
 }
 
+/// How an option of a command is written, by its name without the dashes.
+pub fn option(command: &str, name: &str) -> Option<&'static str> {
+    of(command).map(|o| o.1).find(|o| o.split(' ').next().is_some_and(|o| o.trim_start_matches('-') == name))
+}
+
+/// What to do about an error of the command line: all these words are in it, and this helps. The first that fits counts. The lines of `run` answer
+/// without it, since a program reads them.
+const ADVICE: [(&[&str], &str); 24] = [
+    (&[" has no option "], "{} help {command} lists them"),
+    (&["cannot write ", "No such file"], "make its folder first"),
+    (&["cannot write ", "Is a directory"], "give the name of a file"),
+    (&["cannot write ", "ermission denied"], "choose a place that you may write to"),
+    (&["cannot write "], "make room or choose another place"),
+    (&["cannot make "], "-o takes the name of a folder that is there or can be made"),
+    (&[" line ", "o such file"], "paths in a scene file are seen from its own folder"),
+    (&[" line ", "There is no file"], "paths in a scene file are seen from its own folder"),
+    (&["cannot read ", "Is a directory"], "give a .gltf, .glb or scene file in it"),
+    (&["cannot read ", "No such file"], "check the name and the folder"),
+    (&["There is no file"], "check the name and the folder"),
+    (&["ermission denied"], "you may not read it"),
+    (&["a scene file has only"], "if it is a model, its name has to end in .gltf or .glb"),
+    (&["valid UTF-8"], "a scene file is text, and the name of a model ends in .gltf or .glb"),
+    (&[" is broken: "], "{} check FILE lists all that is wrong with it"),
+    (&[" requires ", "does not support"], "save the model again without that"),
+    (&["cannot be decoded"], "replace that image in the model"),
+    (&["needs ffmpeg"], "install it, as with brew install ffmpeg or apt install ffmpeg"),
+    (&["no GPU"], "without --gpu the processor draws the same"),
+    (&["view needs a terminal"], "{} draw writes a picture instead"),
+    (&["different sizes"], "draw both with the same --size"),
+    (&["is no PNG"], "compare takes PNG files, as draw writes them"),
+    (&["raw needs show"], "as in --show depth,node"),
+    (&["is outside the picture"], "X and Y count from 0, and --size makes it larger"),
+];
+
+/// The error with what to do about it, if there is something.
+pub fn advise(command: &str, why: String) -> String {
+    let fits = ADVICE.iter().find(|(words, _)| words.iter().all(|w| why.contains(w)));
+    fits.map_or(why.clone(), |(_, advice)| format!("{why}; {}", advice.replace("{}", me()).replace("{command}", command)))
+}
+
 /// What a command takes, for an error.
 pub fn usage(command: &str) -> String {
     let takes = COMMANDS.iter().find(|c| c.name == command).map_or("", |c| c.takes);
