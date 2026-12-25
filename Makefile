@@ -1,5 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build run test lint count look holdout faults
+.PHONY: help setup build run test lint count look pictures holdout faults
+
+# e3d takes every core unless told otherwise, and some checks run two at once. Others share this machine.
+test faults holdout pictures: export RAYON_NUM_THREADS := 1
 E3D := target/release/e3d
 ASSETS := $(or $(ENGINE_ASSETS),tmp/assets)
 
