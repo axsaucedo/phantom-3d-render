@@ -117,6 +117,8 @@ FAULTS = [
     ("turn_order", "living", "a turn is made in another order of axes"),
     ("free_above", "living", "the node above a branch that leaves is not locked"),
     ("folder", "living", "files are looked for in the current folder"),
+    ("in_place", "command", "files are written in their place"),
+    ("broken_stays", "command", "a broken texture spoils the next picture of a session"),
     ("gpu_corner", "gpu", "the GPU has one corner in a hundred a tenth of a pixel off"),
     ("gpu_grid", "gpu", "points are not rounded for the GPU"),
     ("gpu_twins", "gpu", "the GPU takes the second of two equal triangles"),

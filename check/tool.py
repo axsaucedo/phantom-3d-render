@@ -30,7 +30,7 @@ def check(files, timeout=300):
     return [json.loads(line) for line in out.stdout.splitlines()], out
 
 
-def terminal(*args, env={}, size=(40, 100), timeout=60):
+def terminal(*args, env={}, size=(40, 100), timeout=60, program=E3D):
     """Runs e3d in a terminal of its own, stdout and stderr both. Gives what arrived and the exit code."""
     # macOS throws away what nobody has read 0.6 s after the last one closes the terminal. This side keeps it open until all is read.
     fd, screen = os.openpty()
@@ -39,7 +39,7 @@ def terminal(*args, env={}, size=(40, 100), timeout=60):
     if pid == 0:
         os.close(fd)
         os.login_tty(screen)
-        os.execve(E3D, [str(E3D), *map(str, args)], CLEAN | env)
+        os.execve(program, [str(program), *map(str, args)], CLEAN | env)
     got, end, status = b"", time.time() + timeout, None
     while True:
         part = os.read(fd, 65536) if select.select([fd], [], [], 0.02)[0] else b""

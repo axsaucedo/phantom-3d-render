@@ -1,5 +1,6 @@
 //! A film: the pictures of a scene one after the other, written to an mp4 by ffmpeg.
 
+use super::files::{self, Draft};
 use super::stage::Stage;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -14,10 +15,8 @@ pub fn film(mut stage: Stage, to: &Path, mut progress: impl FnMut(usize, usize))
     let count = ((fps * stage.options.seconds).round() as usize).max(1);
     // What is wrong with the scene shows with the first picture, before there is a file.
     let mut picture = stage.picture()?;
-    std::fs::File::create(to).map_err(|e| format!("cannot write {}: {e}", to.display()))?;
-    let mut ffmpeg = ffmpeg(&stage, to).inspect_err(|_| {
-        let _ = std::fs::remove_file(to);
-    })?;
+    let draft = Draft::new(to)?;
+    let mut ffmpeg = ffmpeg(&stage, &draft.path)?;
     let mut into = ffmpeg.stdin.take().expect("it is a pipe");
     let mut done = Ok(());
     for i in 0..count - usize::from(crate::fault("film_short")) {
@@ -39,11 +38,13 @@ pub fn film(mut stage: Stage, to: &Path, mut progress: impl FnMut(usize, usize))
     let mut why = String::new();
     ffmpeg.stderr.take().expect("it is a pipe").read_to_string(&mut why).map_err(|e| e.to_string())?;
     let ended = ffmpeg.wait().map_err(|e| e.to_string())?;
-    let done = done.and(if ended.success() { Ok(count) } else { Err(format!("ffmpeg cannot write {}: {}", to.display(), why.trim().replace('\n', ", "))) });
-    if done.is_err() {
-        let _ = std::fs::remove_file(to); // half a film is none
+    done?;
+    if !ended.success() {
+        let why = why.trim().replace('\n', ", ").replace(&*draft.path.to_string_lossy(), &to.to_string_lossy());
+        return Err(format!("ffmpeg cannot write {}: {why}", to.display()));
     }
-    done
+    draft.done()?;
+    Ok(count)
 }
 
 /// ffmpeg, which takes the pictures from a pipe. The film says that its colours are those of bt709, so a player shows what `draw` shows.
@@ -64,7 +65,7 @@ fn ffmpeg(stage: &Stage, to: &Path) -> Result<Child, String> {
         .args(["-c:v", "libx264", "-crf", "14", "-threads", &options.threads.to_string(), "-movflags", "+faststart", "-f", "mp4"])
         .arg(name)
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(files::watched())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("a film needs ffmpeg, which does not start: {e}"))

@@ -1,7 +1,7 @@
 //! `tree` and `at` as a person reads them in a terminal. The facts are those of the JSON.
 
 use super::compare::Compared;
-use super::look::{BRIGHT, DIM, Look, State, clean, width};
+use super::look::{BRIGHT, DIM, Look, State, clean, me, width};
 use crate::scene::commands::{At, kinds};
 use crate::scene::tree::Tree;
 
@@ -17,7 +17,7 @@ pub fn count(n: usize, what: &str) -> String {
 /// The nodes below each other, each under its parent, with what it is and where it is in the world.
 pub fn tree(look: Look, tree: &Tree) -> Vec<String> {
     let (order, globals) = (tree.order(), tree.globals());
-    let mut out = vec![look.title("e3d tree", &count(order.len(), "node")), String::new()];
+    let mut out = vec![look.title(&format!("{} tree", me()), &count(order.len(), "node")), String::new()];
     // Very deep and very long names must not push the numbers to the edge.
     let room = width().saturating_sub(54).max(12);
     let mut deep = vec![0; tree.nodes.len()];
@@ -46,7 +46,7 @@ pub fn tree(look: Look, tree: &Tree) -> Vec<String> {
 }
 
 pub fn at(look: Look, at: &At) -> Vec<String> {
-    let mut out = vec![look.title("e3d at", &format!("pixel {},{}", at.x, at.y)), String::new()];
+    let mut out = vec![look.title(&format!("{} at", me()), &format!("pixel {},{}", at.x, at.y)), String::new()];
     let Some(seen) = &at.seen else {
         out.push(format!("  {} {}", look.mark(State::Idle), look.paint(DIM, "nothing is there")));
         return out;
@@ -66,7 +66,7 @@ pub fn at(look: Look, at: &At) -> Vec<String> {
 
 /// Two pictures: the verdict, then the mean and the largest value, each with a bar from 0 to 1.
 pub fn compare(look: Look, found: &Compared, names: [&str; 2], to: Option<&str>) -> Vec<String> {
-    let mut out = vec![look.title("e3d compare", &format!("{}x{}", found.width, found.height)), String::new()];
+    let mut out = vec![look.title(&format!("{} compare", me()), &format!("{}x{}", found.width, found.height)), String::new()];
     let [a, b] = names.map(|n| look.paint(BRIGHT, &clean(n)));
     let (state, verdict) = if found.same { (State::Done, "the same") } else { (State::Blocked, "different") };
     out.push(format!("  {} {}", look.mark(state), look.paint(BRIGHT, verdict)));

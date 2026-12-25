@@ -1,0 +1,51 @@
+# Packs the program for four systems into a draft release. Nobody sees a draft: somebody has to look at it and publish it.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.draft.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: draft
+        run: |
+          tag="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "the tag is $GITHUB_REF_NAME and Cargo.toml says $tag"; exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "there already is a release $tag, or a draft of it"; exit 1
+          fi
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" --notes "Four archives and a sha256 for each have to be here before this is published."
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  pack:
+    needs: draft
+    strategy:
+      matrix:
+        include:
+          - { on: macos-15, target: aarch64-apple-darwin }
+          - { on: macos-15, target: x86_64-apple-darwin }
+          - { on: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { on: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.on }}
+    env:
+      TAG: ${{ needs.draft.outputs.tag }}
+      TARGET: ${{ matrix.target }}
+      RUSTUP_TOOLCHAIN: 1.95.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
+      - run: make dist TARGET="$TARGET"
+      - run: gh release upload "$TAG" target/dist/*.tar.gz target/dist/*.sha256
