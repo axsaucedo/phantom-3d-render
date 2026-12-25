@@ -1,18 +1,18 @@
-# Walkthrough of version 1
+# Walkthrough of e3d
 
-This page is for a person who sits at this Mac in a ph pane and wants to try what exists. It covers the software renderer. Every command here was run on a fresh clone on 2026-12-25.
+This page is for a person who sits at this Mac in a ph pane and wants to try what exists. Steps 1 to 17 show version 1, which draws on the processor. Steps 18 and 19 show the GPU renderer. Every command here was run on a fresh clone on 2026-12-25.
 
 ## What it is
 
-e3d is a 3D engine in the spirit of Godot, for scenes made of glTF models. It checks model files, draws them on the processor, moves them, and runs a small scene tree with scripts. It shows the result in a ph pane, as a picture or as a film. It is for somebody who works in a terminal and wants to see, change and measure a 3D scene without opening an editor. Its answers are checked against the Khronos validator, Blender, Godot, NVIDIA's FLIP and the glTF specification.
+e3d is a 3D engine in the spirit of Godot, for scenes made of glTF models. It checks model files, draws them on the processor or on the GPU, moves them, and runs a small scene tree with scripts. It shows the result in a ph pane, as a picture or as a film. It is for somebody who works in a terminal and wants to see, change and measure a 3D scene without opening an editor. Its answers are checked against the Khronos validator, Blender, Godot, NVIDIA's FLIP and the glTF specification.
 
 ## How it is built
 
-![A diagram: a model file goes through src/load and a scene file through src/scene; src/scene hands a pose to src/draw, which hands pixels to src/show](docs/walkthrough/00-architecture.svg)
+![A diagram: a model file goes through src/load and a scene file through src/scene; src/scene hands a pose to src/draw or src/gpu, and either hands pixels to src/show](docs/walkthrough/00-architecture.svg)
 
 *A diagram, made by `docs/walkthrough/diagram.py`. It is the one picture here that no run of e3d gives.*
 
-It is one Rust program. `src/load` reads a model file, names every error and decodes textures. `src/scene` holds the tree of nodes, the animations and the scripts. `src/draw` takes one pose of that tree and makes pixels from it, with textures and light. `src/show` puts the pixels into a pane, a PNG or a film, and the answers into a report or JSON.
+It is one Rust program. `src/load` reads a model file, names every error and decodes textures. `src/scene` holds the tree of nodes, the animations and the scripts. `src/draw` makes pixels from one pose of that tree, on the processor. `src/gpu` makes the same picture from the same pose through Metal, if you ask with `--gpu`. It never falls back to the other. `src/show` puts the pixels into a pane, a PNG or a film, and the answers into a report or JSON.
 
 All state is in the tree, in the memory of one process. It is gone when the command ends, unless `save` writes it to a scene file. There is deliberately no window, no editor, no server and no use of the network. The program borrows no renderer, no glTF loader and no scene library: `FORBIDDEN.md` lists what it may not use.
 
