@@ -23,12 +23,16 @@
 <text x="360.0" y="306" fill="#e6e6e6" font-size="13" text-anchor="middle">animations and time</text>
 <text x="360.0" y="326" fill="#e6e6e6" font-size="13" text-anchor="middle">scripts</text>
 <text x="360.0" y="346" fill="#e6e6e6" font-size="13" text-anchor="middle">all state lives here</text>
-<rect x="540" y="136" width="180" height="146" rx="10" fill="#10081a" stroke="#ff5e87" stroke-width="2"/>
-<text x="630.0" y="164" fill="#ff5e87" font-size="17" text-anchor="middle">src/draw</text>
-<text x="630.0" y="190" fill="#e6e6e6" font-size="13" text-anchor="middle">bones and shapes</text>
-<text x="630.0" y="210" fill="#e6e6e6" font-size="13" text-anchor="middle">what is in front</text>
-<text x="630.0" y="230" fill="#e6e6e6" font-size="13" text-anchor="middle">textures and light</text>
-<text x="630.0" y="250" fill="#e6e6e6" font-size="13" text-anchor="middle">on the processor</text>
+<rect x="540" y="40" width="180" height="126" rx="10" fill="#10081a" stroke="#ff5e87" stroke-width="2"/>
+<text x="630.0" y="68" fill="#ff5e87" font-size="17" text-anchor="middle">src/draw</text>
+<text x="630.0" y="94" fill="#e6e6e6" font-size="13" text-anchor="middle">what is in front</text>
+<text x="630.0" y="114" fill="#e6e6e6" font-size="13" text-anchor="middle">textures and light</text>
+<text x="630.0" y="134" fill="#e6e6e6" font-size="13" text-anchor="middle">on the processor</text>
+<rect x="540" y="206" width="180" height="126" rx="10" fill="#10081a" stroke="#ff5e87" stroke-width="2"/>
+<text x="630.0" y="234" fill="#ff5e87" font-size="17" text-anchor="middle">src/gpu</text>
+<text x="630.0" y="260" fill="#e6e6e6" font-size="13" text-anchor="middle">the same by Metal</text>
+<text x="630.0" y="280" fill="#e6e6e6" font-size="13" text-anchor="middle">chosen by --gpu</text>
+<text x="630.0" y="300" fill="#e6e6e6" font-size="13" text-anchor="middle">never falls back</text>
 <rect x="810" y="136" width="180" height="146" rx="10" fill="#10081a" stroke="#00b0ff" stroke-width="2"/>
 <text x="900.0" y="164" fill="#00b0ff" font-size="17" text-anchor="middle">src/show</text>
 <text x="900.0" y="190" fill="#e6e6e6" font-size="13" text-anchor="middle">pane, half blocks</text>
@@ -43,11 +47,15 @@
 <text x="0" y="0" fill="#969696" font-size="12" text-anchor="middle"></text>
 <polyline points="360,172 360,224" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
 <text x="386" y="203" fill="#969696" font-size="12" text-anchor="middle">model</text>
-<polyline points="450,305 495,305 495,235 532,235" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<polyline points="450,305 495,305 495,103 532,103" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
 <text x="495" y="326" fill="#969696" font-size="12" text-anchor="middle">a pose</text>
-<polyline points="720,209 802,209" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
-<text x="760" y="199" fill="#969696" font-size="12" text-anchor="middle">pixels</text>
-<polyline points="900,282 900,350 458,350" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
-<text x="680" y="370" fill="#969696" font-size="12" text-anchor="middle">keys and passing time move the camera and the scene</text>
+<polyline points="495,269 532,269" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="0" y="0" fill="#969696" font-size="12" text-anchor="middle"></text>
+<polyline points="720,103 765,103 765,190 802,190" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="765" y="93" fill="#969696" font-size="12" text-anchor="middle">pixels</text>
+<polyline points="720,269 765,269 765,230 802,230" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="0" y="0" fill="#969696" font-size="12" text-anchor="middle"></text>
+<polyline points="900,282 900,362 458,362" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="680" y="382" fill="#969696" font-size="12" text-anchor="middle">keys and passing time move the camera and the scene</text>
 <text x="20" y="420" fill="#969696" font-size="13" text-anchor="start">One program, one process. Nothing is kept between two commands but the files that you name.</text>
 </svg>

@@ -1,18 +1,18 @@
-# Walkthrough of version 1
+# Walkthrough of e3d
 
-This page is for a person who sits at this Mac in a ph pane and wants to try what exists. It covers the software renderer. Every command here was run on a fresh clone on 2026-12-25.
+This page is for a person who sits at this Mac in a ph pane and wants to try what exists. Steps 1 to 17 show version 1, which draws on the processor. Steps 18 and 19 show the GPU renderer. Every command here was run on a fresh clone on 2026-12-25.
 
 ## What it is
 
-e3d is a 3D engine in the spirit of Godot, for scenes made of glTF models. It checks model files, draws them on the processor, moves them, and runs a small scene tree with scripts. It shows the result in a ph pane, as a picture or as a film. It is for somebody who works in a terminal and wants to see, change and measure a 3D scene without opening an editor. Its answers are checked against the Khronos validator, Blender, Godot, NVIDIA's FLIP and the glTF specification.
+e3d is a 3D engine in the spirit of Godot, for scenes made of glTF models. It checks model files, draws them on the processor or on the GPU, moves them, and runs a small scene tree with scripts. It shows the result in a ph pane, as a picture or as a film. It is for somebody who works in a terminal and wants to see, change and measure a 3D scene without opening an editor. Its answers are checked against the Khronos validator, Blender, Godot, NVIDIA's FLIP and the glTF specification.
 
 ## How it is built
 
-![A diagram: a model file goes through src/load and a scene file through src/scene; src/scene hands a pose to src/draw, which hands pixels to src/show](docs/walkthrough/00-architecture.svg)
+![A diagram: a model file goes through src/load and a scene file through src/scene; src/scene hands a pose to src/draw or src/gpu, and either hands pixels to src/show](docs/walkthrough/00-architecture.svg)
 
 *A diagram, made by `docs/walkthrough/diagram.py`. It is the one picture here that no run of e3d gives.*
 
-It is one Rust program. `src/load` reads a model file, names every error and decodes textures. `src/scene` holds the tree of nodes, the animations and the scripts. `src/draw` takes one pose of that tree and makes pixels from it, with textures and light. `src/show` puts the pixels into a pane, a PNG or a film, and the answers into a report or JSON.
+It is one Rust program. `src/load` reads a model file, names every error and decodes textures. `src/scene` holds the tree of nodes, the animations and the scripts. `src/draw` makes pixels from one pose of that tree, on the processor. `src/gpu` makes the same picture from the same pose through Metal, if you ask with `--gpu`. It never falls back to the other. `src/show` puts the pixels into a pane, a PNG or a film, and the answers into a report or JSON.
 
 All state is in the tree, in the memory of one process. It is gone when the command ends, unless `save` writes it to a scene file. There is deliberately no window, no editor, no server and no use of the network. The program borrows no renderer, no glTF loader and no scene library: `FORBIDDEN.md` lists what it may not use.
 
@@ -297,6 +297,54 @@ time target/release/e3d draw $S/FlightHelmet/glTF/FlightHelmet.gltf -o tmp/fligh
 - **Right:** about 0.6 seconds for 94,722 triangles on one core, most of it for reading and decoding the textures. The fixed measure of this run, 100,000 triangles at 640x400, takes about 75 ms of processor time a picture. Its limit is 250 ms.
 - **Broken:** several seconds on a quiet machine.
 
+### 18. Draw the same picture on the GPU
+
+```sh
+time target/release/e3d draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/one.png --threads 1
+time target/release/e3d draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/gpu.png --gpu
+target/release/e3d compare tmp/one.png tmp/gpu.png
+```
+
+![Two times, 3.58 and 0.94 seconds, then a report with a mean of 0.0001 and a largest value of 0.1006](docs/walkthrough/24-gpu.svg)
+
+*The three commands in sh, 90 columns. A rendering of the program's real output, not a photograph of a window.* *The first picture is drawn by one core, the second by the GPU.*
+
+- **Right:** the mean is 0.0001, so no eye tells the two pictures apart. The report still says "different", since a few pixels at edges are. The GPU needs less than a second, one core more than three. In a second run the GPU took 0.55 seconds.
+- **Broken:** a mean above 0.001, or a GPU that is slower than one core here.
+
+The gain is in the drawing. Reading the file, decoding the textures, starting the GPU and writing the PNG take their time as well. So a small picture is faster without `--gpu`, when all cores draw it. These are milliseconds for the whole command, measured on this Mac at a load of about 8:
+
+| model and size | one core | all cores | GPU |
+|---|---|---|---|
+| CesiumMan, 640x400 | 49 | 27 | 67 |
+| CesiumMan, 3840x2160 | 852 | 203 | 167 |
+| Sponza, 640x400 | 324 | 150 | 280 |
+| Sponza, 1920x1080 | 1088 | 268 | 355 |
+| Sponza, 3840x2160 | 2995 | 715 | 587 |
+
+The view counts too: for the hall above, all cores took 0.78 seconds and the GPU 0.55 to 0.94.
+
+Use `--gpu` for `view` in a large pane, for films and for very large pictures. Without a GPU that Metal can use, the command writes nothing and never falls back. This takes the GPU away from one command, so that you can see it:
+
+```sh
+sandbox-exec -p '(version 1)(allow default)(deny iokit-open*)' target/release/e3d draw scenes/street.scene -o tmp/none.png --gpu
+```
+
+It says `there is no GPU that Metal can use`, and there is no `tmp/none.png`.
+
+### 19. Watch a large pane on the GPU
+
+Make the pane as large as your screen, then type:
+
+```sh
+target/release/e3d view scenes/street.scene --gpu --size 1920x1080
+```
+
+It looks like the picture of step 1, with finer edges, and has the same keys. Without `--size`, `view` draws at most 640x400 pixels and the terminal enlarges them.
+
+- **Right:** it moves evenly at 30 pictures a second. A pseudo-terminal of 1920x1100 pixels counted 30.2, and 23.3 without `--gpu`.
+- **Broken:** it jerks on a quiet machine, or it looks other than without `--gpu`.
+
 ## Try it on your own things
 
 Start with `check` on a model of your own:
@@ -305,7 +353,7 @@ Start with `check` on a model of your own:
 target/release/e3d check ~/Downloads/model.glb
 ```
 
-It reads that file and the textures and data files that it names beside it. It writes nothing, so there is nothing to undo. If it is good, look at it with `view`. That writes a few pictures into the temporary folder of the system while it runs and removes them at the end.
+It reads that file and the textures and data files that it names beside it. It writes nothing, so there is nothing to undo. If it is good, look at it with `view`. That writes a few pictures into the temporary folder of the system while it runs and removes them when you press `q`. If you close the pane instead, they stay there, up to 48 MB.
 
 `draw`, `film`, `raw`, `compare -o` and the line `save` write only where you say. They replace a file of that name without asking, so give them a name in `tmp/`. Delete the file to undo it. No command changes a model.
 
@@ -313,11 +361,13 @@ It has been tried on the sample models of Khronos, on test files, and on scenes 
 
 ## What is not there
 
-- **The GPU renderer is being built.** Everything on this page is drawn on the processor. The option `--gpu` is in the program already and refuses see-through surfaces so far. It comes onto this page when it is done.
+- The GPU renderer was tried on one Mac only, this one with an M1 Max. It works through Metal, so only on a Mac.
+- Many see-through surfaces that fill the picture one behind the other are slow on the GPU. In a trial before it was built, 26 took 0.1 seconds at 3840x2160 and 200 took 28 seconds. The sample models have at most 4.
 - No shadows, no reflections of surroundings and no light that bounces. Shiny metal looks darker than in other programs.
 - No smaller copies of textures (mipmaps), so a fine pattern far away can shimmer in a film.
 - No points and lines, no sound, no physics, no window and no editor. A new script is written in Rust and needs a new build.
-- **A known fault:** in a session of `run`, once a picture has failed on a texture that cannot be decoded, every later picture of that session fails, also when the broken model is out of sight. Removing that model with `remove` helps, and so does a new session.
+- **A known fault:** in a session of `run`, once a picture has failed on a texture that cannot be decoded, every later picture of that session fails, also when the broken model is out of sight. Removing that model with `remove` helps, and so does a new session. With the word `gpu` it does not happen.
+- **Four smaller faults,** with and without `--gpu`: one thing further away than about 10 million km spoils what is near. `view` leaves its files behind when its pane is closed. If `view` is stopped from outside, `fg` ends it. On a full disk `draw` leaves an old picture empty, and `film` removes the old film.
 - **A small one:** where see-through surfaces lie in one plane that faces the camera, the first one is not always in front, as `COMMANDS.md` says it is. Only scenes made for the test show it.
 - **One check is red, and we know it.** It is "commands as they are typed", with the case "good and bad lines". That expects `add` to fail, because it is older than `add`. It waits for your word in `DECISIONS.md`.
 - **Only you can judge** whether the neon is right under ph's shader, whether the motion feels smooth in your Ghostty, and whether the whole looks finished. `make look` shows every screen in turn.
