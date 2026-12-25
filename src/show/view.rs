@@ -5,13 +5,14 @@
 //! wants it. Nothing here needs unsafe code: stty sets the terminal and knows its size.
 
 use super::look::{BRIGHT, DIM, Look, MOVE, State, clean, ease};
-use super::pane::{Heard, LOOK_AT_SIZE, Pane, Said, listen, said, write};
+use super::pane::{Pane, Said};
 use super::stage::Stage;
-use std::sync::mpsc::RecvTimeoutError;
+use signal_hook::low_level::emulate_default_handler;
 use std::time::{Duration, Instant};
 
 /// Between two pictures while something moves.
 const FRAME: Duration = Duration::from_micros(33_333);
+
 /// Something that goes from where it was to where it goes, as LOOK.md says.
 struct Moving<const N: usize> {
     from: [f64; N],
@@ -90,25 +91,22 @@ impl Line {
 }
 
 /// Shows the scene until somebody ends it.
-pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
-    let most = (stage.options.width, stage.options.height);
+pub fn view(stage: Stage, name: &str, look: Look) -> Result<(), String> {
     let mut pane = Pane::open()?;
-    let said_by = listen();
-    let (mut held, start) = (vec![], Instant::now());
-    // The questions are answered first, so that the first picture is of the right kind. Who says nothing within a second gets half blocks.
-    let mut early = vec![];
-    while let Ok(heard) = said_by.recv_timeout(Duration::from_secs(1).saturating_sub(start.elapsed())) {
-        match heard {
-            Heard::Typed(bytes) if bytes.is_empty() => return Ok(()),
-            Heard::Typed(bytes) => held.extend(bytes),
-            Heard::Size(size) => pane.size = size,
-        }
-        early.extend(std::iter::from_fn(|| said(&mut held)));
-        if early.iter().any(|s| matches!(s, Said::Done)) {
-            break;
-        }
+    let shown = show(&mut pane, stage, name, look);
+    if pane.gone {
+        // Its signal may come a little after the terminal has gone.
+        pane.until(Duration::from_millis(200), |p| p.ends().is_some());
     }
+    let signal = pane.ends();
+    drop(pane);
+    // A shell sees that it was ended, and by what.
+    signal.map_or(Ok(()), emulate_default_handler).map_err(|e| e.to_string())?;
+    shown
+}
 
+fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
+    let most = (stage.options.width, stage.options.height);
     let mut now = Instant::now();
     let mut camera = Moving { from: [0.0; 3], to: [0.0; 3], since: None };
     let mut bar = Moving { from: [0.0], to: [0.0], since: None };
@@ -117,9 +115,25 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
     // The seconds until the last stop, and since when time goes on again.
     let (mut clock, mut since) = (0.0, Some(now));
     let mut beat = now;
-    let (mut fresh, mut last, mut last_line, mut at_before) = (true, None, String::new(), 0.0);
-    loop {
-        for said in early.drain(..) {
+    let (mut last, mut last_line, mut at_before) = (None, String::new(), 0.0);
+    // With nothing that moves only what is heard counts.
+    let never = Duration::from_secs(3600);
+    'scene: loop {
+        if pane.gone || pane.ends().is_some() {
+            return Ok(());
+        }
+        if pane.signal.take().is_some() {
+            pane.stop(false);
+        }
+        if pane.resume() {
+            // The time in between does not count.
+            clock += since.map_or(0.0, |from: Instant| now.duration_since(from).as_secs_f64());
+            now = Instant::now();
+            since = since.map(|_| now);
+            continue;
+        }
+        now = Instant::now();
+        for said in std::mem::take(&mut pane.keys) {
             match said {
                 Said::Turn(way) => {
                     let to = camera.to;
@@ -141,15 +155,18 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
                     line.changed = Some(now);
                 }
                 Said::Quit => return Ok(()),
-                Said::Pictures => (pane.pictures, fresh) = (true, true),
-                Said::Cell(wide, high) => {
-                    fresh |= pane.cell != (wide, high);
-                    pane.cell = (wide, high);
+                Said::Stop => {
+                    pane.stop(true);
+                    continue 'scene;
                 }
-                Said::Done => {}
+                _ => {}
             }
         }
 
+        if !pane.free() {
+            pane.hear(now + never);
+            continue;
+        }
         if let Some(from) = since.filter(|_| stage.lives()) {
             stage.go(clock + now.duration_since(from).as_secs_f64())?;
         }
@@ -171,7 +188,7 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
         at_before = at;
         let time = stage.lives().then_some((at, stage.long(), share));
         let mut out = String::new();
-        if fresh {
+        if pane.fresh {
             out += "\x1b[0m\x1b[2J";
             pane.shown.clear();
             (last, last_line) = (None, String::new());
@@ -182,7 +199,7 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
             out += &pane.picture(&stage.options, &pixels)?;
             last = wanted;
         }
-        if fresh && pane.pictures {
+        if pane.fresh && pane.pictures {
             out += &pane.places();
         }
         let drawn = line.draw(pane.size.0, now, (at * 6.0) as usize, time);
@@ -192,9 +209,9 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
         }
         if !out.is_empty() {
             // Held back until it is whole, so nothing flickers.
-            write(&format!("\x1b[?2026h{out}\x1b[?2026l"))?;
+            pane.send(vec![format!("\x1b[?2026h{out}\x1b[?2026l")]);
         }
-        fresh = false;
+        pane.fresh = false;
 
         // As long as something moves the next picture has its moment. Else only the size is looked at.
         let mut moves = since.is_some() && stage.lives();
@@ -209,21 +226,7 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
         if now >= beat {
             beat = if beat + FRAME > now { beat + FRAME } else { now + FRAME };
         }
-        let next = if moves { beat } else { now + LOOK_AT_SIZE };
-        match said_by.recv_timeout(next.saturating_duration_since(Instant::now())) {
-            // The terminal is gone.
-            Ok(Heard::Typed(bytes)) if bytes.is_empty() => return Ok(()),
-            Ok(Heard::Typed(bytes)) => held.extend(bytes),
-            Ok(Heard::Size(size)) if size != pane.size => {
-                (pane.size, fresh) = (size, true);
-                // Another size of the letters gives another number of cells.
-                write("\x1b[16t")?;
-            }
-            Ok(Heard::Size(_)) => {}
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Ok(()),
-        }
-        early.extend(std::iter::from_fn(|| said(&mut held)));
-        now = Instant::now();
+        let next = if moves { beat } else { now + never };
+        while !pane.wants() && pane.hear(next) {}
     }
 }

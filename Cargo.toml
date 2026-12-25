@@ -15,6 +15,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDepthStencil", "MTLDevice", "MTLLibrary", "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline", "MTLResource", "MTLTexture", "MTLTypes"] }
 png = "0.18"
 rayon = "1.12"
+signal-hook = "0.4.6"
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] } # 1e999 is out of range and not bad JSON, and the first attribute is the first in the file
 zune-jpeg = "0.5"
 

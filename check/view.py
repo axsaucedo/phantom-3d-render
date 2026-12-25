@@ -146,11 +146,12 @@ class Terminal:
         os.close(self.tty)
 
 
-def view(*args, says="ghostty", env={}, size=(30, 100)):
-    """e3d view in a terminal of its own, with a folder for its files that nobody else uses."""
+def view(*args, says="ghostty", env={}, size=(30, 100), keep=False):
+    """e3d view in a terminal of its own, with a folder for its files that nobody else uses, empty unless it is kept."""
     files = FOLDER / "files"
-    shutil.rmtree(files, ignore_errors=True)
-    files.mkdir(parents=True)
+    if not keep:
+        shutil.rmtree(files, ignore_errors=True)
+    files.mkdir(parents=True, exist_ok=True)
     # The shell stays when e3d has ended, as it does for everybody, and looks at the terminal: 99 says that it is not as it was.
     script = 'was=$(stty -g); "$@"; code=$?; [ "$was" = "$(stty -g)" ] || exit 99; exit $code'
     return Terminal("/bin/sh", "-c", script, "sh", E3D, "view", *args, "--threads", "2", says=says, env=CLEAN | {"TMPDIR": str(files)} | env, size=size)
@@ -673,6 +674,138 @@ def memory():
     t.close()
 
 
+def folders():
+    return sorted(f for f in (FOLDER / "files").iterdir() if f.is_dir() and not f.is_symlink())
+
+
+def clean_end(t, code, left=()):
+    """What is wrong with how it ended, or None. The shell in the terminal gives 99 if the terminal is not as it was."""
+    modes = t.screen().modes
+    good = t.code == code and modes.get(1049) is False and modes.get(25) is True and folders() == list(left)
+    return None if good else f"exit {t.code} and not {code}, modes {modes}, {folders()}"
+
+
+def ending():
+    """Every way to end it. A shell says 128 and the number of a signal that ended a program."""
+    for name in ("TERM", "INT", "HUP"):
+        number = getattr(signal, f"SIG{name}")
+        for when in ("moves", "rests"):
+            t = view(MAN, "--play", "0")
+            t.listen(20, lambda: len(t.pictures) > 5)
+            if when == "rests":
+                t.key(" ")
+                t.settle()
+            os.kill(t.child(), number)
+            t.listen(8)
+            yield f"{name} while it {when}", clean_end(t, 128 + number)
+            t.close()
+
+    # Straight in the terminal, without a shell between, as in a pane that ph or tmux starts with a command.
+    t = view(MAN, "--play", "0")
+    t.listen(20, lambda: len(t.pictures) > 5)
+    child = t.child()
+    made = [oct(f.stat().st_mode & 0o777) for f in folders()]
+    yield "only its owner may enter the folder of the pictures", None if made == ["0o700"] else f"{made}"
+    os.close(t.fd), os.close(t.tty)
+    end = time.time() + 8
+    while time.time() < end and (folders() or subprocess.run(["/bin/ps", "-p", str(child)], capture_output=True).returncode == 0):
+        time.sleep(0.05)
+    yield "a terminal that is closed", None if not folders() and time.time() < end else f"{folders()} or still there"
+    os.waitpid(t.pid, 0)
+
+    # What a killed one leaves is removed by the next, and nothing else.
+    t = view(MAN, "--play", "0")
+    t.listen(20, lambda: len(t.pictures) > 5)
+    os.kill(t.child(), signal.SIGKILL)
+    t.ended()
+    t.close()
+    dead, files = folders(), FOLDER / "files"
+    others = [files / "e3d-view-1234", files / "e3d-view-notes"]
+    for folder in others:
+        folder.mkdir()
+    link, away = files / f"{dead[0].name}0", FOLDER / "away"
+    away.mkdir(exist_ok=True)
+    (away / "0.rgb").write_text("mine")
+    link.symlink_to(away)
+    first = view(MAN, "--play", "0", keep=True)
+    first.listen(20, lambda: len(first.pictures) > 5)
+    one = [f for f in folders() if f not in others]
+    yield "the next one removes what a killed one left", None if len(dead) == 1 and len(one) == 1 and one != dead else f"{dead} then {one}"
+    yield "and nothing that only has a similar name, or is a link", None if all(o.exists() for o in others) and link.is_symlink() and (away / "0.rgb").exists() else f"{list(files.iterdir())}"
+    os.kill(first.child(), signal.SIGSTOP)
+    second = view(MAN, "--play", "0", keep=True)
+    second.listen(20, lambda: len(second.pictures) > 5)
+    yield "and not the one of a view that is only stopped", None if one[0].exists() and len(folders()) == 4 else f"{folders()}"
+    os.kill(first.child(), signal.SIGCONT)
+    before = len(first.pictures)
+    came = first.listen(5, lambda: len(first.pictures) > before + 5)
+    yield "two at once: each goes on with pictures of its own", None if came else "no pictures after the stop"
+    for t in (second, first):
+        t.key("q")
+        t.ended()
+    yield "and both leave nothing", clean_end(first, 0, others)
+    first.close(), second.close()
+
+
+def stopping():
+    """ctrl-z and fg in a real shell: zsh with job control."""
+    files = FOLDER / "files"
+    shutil.rmtree(files, ignore_errors=True)
+    files.mkdir(parents=True)
+    t = Terminal("/bin/zsh", "-f", "-i", env=CLEAN | {"TMPDIR": str(files), "PS1": "ready> "})
+    say = lambda text: t.key(text + "\r")
+    text = lambda: t.got.decode(errors="replace")
+    t.listen(10, lambda: b"ready>" in t.got)
+    say("stty -g > " + str(FOLDER / "was"))
+    t.listen(1)
+    say(f"{E3D} view {MAN} --play 0 --threads 2")
+    t.listen(20, lambda: len(t.pictures) > 10)
+    shown = lambda: re.findall(r"(\d+\.\d\d) / \d", text())
+    pid = int(subprocess.run(["/usr/bin/pgrep", "-P", str(t.pid), "-x", E3D.name], capture_output=True, text=True).stdout)
+    state = lambda: subprocess.run(["/bin/ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
+    for name, stop in (("ctrl-z", lambda: t.key("\x1a")), ("TSTP", lambda: os.kill(pid, signal.SIGTSTP)), ("STOP", lambda: os.kill(pid, signal.SIGSTOP))):
+        mark = len(t.got)
+        stop()
+        there = t.listen(8, lambda: b"ready>" in t.got[mark:])
+        at = float(shown()[-1])
+        yield f"{name} gives the shell back", None if there and state().startswith("T") else f"{state()} {t.got[mark:][-200:]!r}"
+        if not there:
+            break
+        modes = t.screen().modes
+        if name != "STOP":  # which no program notices
+            say("stty -g > " + str(FOLDER / "now"))
+            t.listen(1)
+            same_modes = (FOLDER / "was").read_text() == (FOLDER / "now").read_text()
+            yield f"{name} leaves the terminal as it was", None if same_modes and modes.get(1049) is False and modes.get(25) is True else f"{modes}"
+        t.listen(2.5)
+        mark, before = len(t.got), len(t.pictures)
+        say("fg")
+        came = t.listen(8, lambda: len(t.pictures) > before)
+        t.listen(0.1)
+        now = float(re.findall(r"(\d+\.\d\d) / \d", t.got[mark:].decode(errors="replace"))[0]) if came else -1
+        yield f"fg after {name}: a new picture on a new screen, and the time in between does not count", None if came and b"\x1b[?1049h" in t.got[mark:] and (now - at) % 2 < 0.8 else f"{at} then {now}, {len(t.pictures) - before} pictures"
+        t.listen(1)
+    mark = len(t.got)
+    t.key("q")
+    t.listen(8, lambda: b"ready>" in t.got[mark:])
+    yield "q ends it as ever", None if not folders() and b"ready>" in t.got[mark:] else f"{folders()}"
+    say("exit")
+    t.ended()
+    t.close()
+
+    # A pane that was started with the command has no shell to go back to, and nobody could type fg.
+    t = Terminal(E3D, "view", MAN, "--play", "0", "--threads", "2", env=CLEAN | {"TMPDIR": str(files)})
+    t.listen(20, lambda: len(t.pictures) > 5)
+    t.key("\x1a")
+    t.listen(1.5)
+    before = len(t.pictures)
+    t.listen(1)
+    yield "ctrl-z without a shell: it goes on", None if len(t.pictures) > before + 5 else f"{len(t.pictures) - before} pictures"
+    t.key("q")
+    yield "and q ends it", None if t.ended() == 0 and not folders() else f"exit {t.code}"
+    t.close()
+
+
 def refused():
     out = run("view", TRUCK)
     good = out.returncode == 1 and not out.stdout and out.stderr.count("\n") == 1 and "terminal" in out.stderr
@@ -696,4 +829,6 @@ def checks():
     yield "a scene file with a script", "own", living()
     yield "the line under the picture", "own", line()
     yield "pictures are memory and not files on the disk", "program", memory()
+    yield "every way to end it", "program", ending()
+    yield "ctrl-z and fg in zsh", "program", stopping()
     yield "where it cannot run", "own", refused()
