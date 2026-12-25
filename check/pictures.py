@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["numpy==2.3.5", "pillow==12.0.0", "opencv-python-headless==4.12.0.88"]
+# dependencies = ["numpy==2.2.6", "pillow==12.0.0", "opencv-python-headless==4.12.0.88"]
 # ///
 """Ten models drawn by e3d and by Blender Cycles, side by side on a page for the owner: make pictures. It judges nothing, the checks do that."""
 import json
@@ -38,11 +38,10 @@ def main():
         play = ["--play", moment[0], "--time", moment[1]] if moment else []
         camera = dict(eye=[-8, 2, 0], target=[5, 3, 0], up=[0, 1, 0], yfov=float(np.radians(60)))
         if name != "Sponza":
-            found = json.loads(e3d("raw", file, "--show", "position,node", "--size", "200x150", "-o", OUT / "raw", *play) or "{}")
+            e3d("raw", file, "--show", "position,node", "--size", "200x150", "-o", OUT / "raw", *play)
             seen = tool.arrays(OUT / "raw")
             points = seen["position"][seen["node"] >= 0]
             camera = shapes.camera(points[None], "front")
-            camera["eye"] = (np.array(camera["target"]) + 0.8 * (np.array(camera["eye"]) - camera["target"])).tolist()
         job = dict(model=str(file), camera=camera, width=SIZE[0], height=SIZE[1], power=3, to=str(OUT / f"{name}-cycles.png"))
         jobs.append(job | (dict(animation=moment[0], time=moment[1]) if moment else {}))
         look = [f"--{w}" for w in shapes.words(camera).split()]
