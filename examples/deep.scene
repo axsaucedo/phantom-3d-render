@@ -1,0 +1,21 @@
+# A jellyfish of light in a machine of brass. It repeats after 8 seconds: e3d view examples/deep.scene
+add deep node
+add deep/eye camera pos=0,1.3,11.2 look=0,-1,0 fov=40
+add deep/stage model file=stage.glb
+add deep/jelly model file=jellyfish.glb pos=0,0.35,0 scale=1.05
+
+# Its own light falls on the rings and the floor. The others come from the sides, in the colours of the look.
+add deep/heart lamp pos=0,0.3,0 power=7 color=1,0.25,0.6
+add deep/glow lamp pos=0,-2.2,0 power=3 color=0.7,0.3,1
+add deep/violet lamp pos=-5,2.5,4 power=70 color=0.6,0.35,1
+add deep/blue lamp pos=5.5,1,2 power=60 color=0.1,0.55,1
+add deep/warm lamp pos=2,5,5 power=60 color=1,0.75,0.55
+add deep/low lamp pos=-3,-2.4,3.5 power=12 color=1,0.4,0.3
+add deep/back spot pos=0,4,-6 turn=-145,0,0 power=120 color=0.9,0.3,0.8 outer=50
+
+play deep/jelly swim
+script deep/jelly spin speed=-45
+script deep/stage/outer spin speed=45
+script deep/stage/inner spin speed=45
+script deep/stage/outer/ring spin speed=45
+script deep/stage/inner/ring spin speed=90
