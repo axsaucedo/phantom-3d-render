@@ -1,6 +1,6 @@
 //! Draws a scene on the GPU: blocks that are packed at once, tiles of them, and short pieces of work, since the same GPU draws the owner's screen.
 
-use super::metal::{Buffer, Metal, Target};
+use super::metal::{Buffer, Metal, Pass, Target};
 use super::pack::{Block, Faces, Four, Part, flat_scale, four, lamps, wanted};
 use crate::draw::light::Lights;
 use crate::draw::shapes::{Drawn, Shapes};
@@ -68,7 +68,7 @@ struct Tile {
 }
 
 /// The kernels of light.metal.
-const KERNELS: [&str; 2] = ["terms", "picture"];
+const KERNELS: [&str; 3] = ["terms", "picture", "over"];
 
 /// What is wanted of the samples.
 #[derive(Clone, Copy)]
@@ -213,7 +213,7 @@ impl Gpu {
         } else {
             0
         };
-        let mut target = self.metal.target(size, room, self.pictures.len())?;
+        let mut target = self.metal.target(size, room, self.pictures.len(), false)?;
         let pieces = pieces(&faces.strips[0].samples, (size[0] * size[1]) as f64);
         let broken = self.pictures.iter().any(|p| p.1.is_err());
         for (number, from) in corners(block.size, side).enumerate().filter(|(_, from)| holds(*from, side, only)) {
@@ -226,7 +226,7 @@ impl Gpu {
             // The larger depth is the nearer one, but not in a flat view.
             let smaller = ask.view.flat != crate::fault("gpu_farther");
             for (i, piece) in pieces.iter().enumerate().filter(|_| number != 1 || !crate::fault("gpu_tile")) {
-                self.metal.fill(&mut target, &tile, buffers, piece.clone(), i == 0, smaller)?;
+                self.metal.fill(&mut target, &tile, Pass { buffers, triangles: piece.clone(), first: i == 0, smaller, layer: false, onto: 0, size })?;
             }
             let mut give = |term, target: &Target| done(term, &Done { from: [0, 1].map(|i| block.from[i] + from[i] + origin[i]), origin, area, target, faces });
             if matches!(want, Want::Picture) {
@@ -254,7 +254,7 @@ impl Gpu {
         let rows = (LAMPS / (area[0] * side * (tile.lamps as usize + 8))).max(1);
         for row in (0..height).step_by(rows) {
             tile.origin = [x as u32, (y + row) as u32];
-            self.metal.run(kernel, target, tile, &buffers[..8], [width, rows.min(height - row)])?;
+            self.metal.run(kernel, target, 0, tile, &buffers[..8], [width, rows.min(height - row)])?;
         }
         Ok(())
     }
