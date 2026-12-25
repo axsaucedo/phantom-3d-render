@@ -2,7 +2,7 @@
 
 All from outside. The terminal is a pty of ours that says what it can do, or a tmux of ours inside that pty. What hangs on the clock says so.
 """
-import contextlib, ctypes, io, json, os, re, shutil, signal, subprocess, sys, time, base64, zlib, tomllib
+import contextlib, ctypes, io, json, os, re, select, shutil, signal, subprocess, sys, time, base64, zlib, tomllib
 import numpy as np
 from PIL import Image
 import lab, live, screen
@@ -22,7 +22,7 @@ class Term(screen.Pane):
     """takes: f if it can read files, d if it takes data in the stream. mute: it answers nothing at all. slow: bytes a second that it reads.
     lag: seconds that it needs before a file and again in the middle of it. cells: look at the half blocks, whatever else it can."""
     def __init__(s, *args, takes="fd", mute=False, slow=0, lag=0, cells=None, tmp=None, under=None, **more):
-        s.takes, s.mute, s.slow, s.lag, s.inside = takes, mute, slow, lag, False; s.cells = not takes if cells is None else cells; s.on = {}; s.kinds = []; s.files = set(); s.lost = []; s.sent = 0; s.master = None
+        s.takes, s.mute, s.slow, s.lag, s.inside = takes, mute, slow, lag, False; s.cells = not takes if cells is None else cells; s.on = {}; s.kinds = []; s.files = set(); s.marks = []; s.lost = []; s.sent = 0; s.master = None
         s.box = lab.run.TMP / "out" / f"box{time.monotonic_ns()}"; s.box.mkdir(); s.tmp = tmp or s.box / "tmp"; s.tmp.mkdir(exist_ok=True)
         under = (sys.executable, "-c", WATCH, str(s.box)) if under is None else under(s.box) if callable(under) else under
         super().__init__(*args, shows=bool(takes), under=under, TMPDIR=f"{s.tmp}/", RAYON_NUM_THREADS="1", **more); s.raw = bytearray()
@@ -84,7 +84,7 @@ class Term(screen.Pane):
             say = str(e) if str(e).startswith("E") else f"EBADF:{type(e).__name__}"
         if a != "q":
             if say == "OK":
-                s.pictures.append(im); s.kinds.append((o.get("t", "d"), o.get("f", "32")))
+                s.pictures.append(im); s.marks.append(zlib.crc32(im.tobytes())); s.kinds.append((o.get("t", "d"), o.get("f", "32")))
                 if a == "T":
                     s.on[o.get("i")] = True
             else:
@@ -98,6 +98,18 @@ class Term(screen.Pane):
             return super().picture()
         finally:
             s.shows = shows
+
+    def until(s, so, wait=screen.LONG):
+        """As in Pane, but it also looks after each picture, since a slow terminal always has something waiting."""
+        end = time.monotonic() + wait; n = None
+        while time.monotonic() < end:
+            here = s.read(); now = None if s.cells else len(s.pictures)
+            if now != n or not here or not select.select([s.master], [], [], 0)[0]:
+                n = now
+                if got := so():
+                    return got
+            if not here:
+                return None
 
     def line(s):
         """The text below the picture, or all the text there is with no half blocks."""
@@ -128,6 +140,8 @@ class Term(screen.Pane):
     def gone(s, key="", code=None):
         """Types a key, or nothing after a signal, and says what is not as it was."""
         if wrong := s.end(key):
+            if wrong.startswith("stty "):  # only what is not the same
+                a, b = (dict(w.split("=") for w in w.split(":") if "=" in w) for w in wrong[5:].split(" became ")); wrong = "stty is not as before: " + ", ".join(f"{n} {v} became {b.get(n)}" for n, v in a.items() if b.get(n) != v)
             return wrong
         if (got := int(s.note("ended", 5))) not in (code if isinstance(code, tuple) else (code,)):
             return f"ended with {got}, not {code} (below 0: by that signal)"
@@ -216,7 +230,7 @@ def whole(pictures):
 def moving(p, count=2, wait=screen.LONG):
     """Waits for that many new pictures that are not the same."""
     n = len(p.pictures)
-    if not p.until(lambda: len({a.tobytes() for a in p.pictures[n:][-20:]}) >= count, wait):
+    if not p.until(lambda: len(set(p.marks[n:])) >= count, wait):
         raise ValueError(f"{len(p.pictures) - n} new pictures within {wait} s, and not {count} different ones")
 
 
@@ -337,7 +351,7 @@ def R2():
     step("R2", "four at once, one of them killed: none takes the files of another", two)
 
     for name, sign in (("TSTP", signal.SIGTSTP), ("STOP", signal.SIGSTOP)):
-        with term(totem, "--pictures", "file", under=lambda box: ("/bin/bash", "--norc", "--noprofile", "-c", JOBS, str(box))) as p:
+        with term(totem, "--pictures", "file", under=lambda box: ("/bin/zsh", "-f", "-i", "-c", JOBS, str(box)), HISTFILE="") as p:
             guess = screen.Guess(totem, [(0, 0), (10, 0), (-10, 0), (20, 0), (-20, 0)]); side = []
 
             def seen(key=""):
@@ -383,6 +397,8 @@ def R3():
             if (abs(turn[0]) == 10) != bool(key) or (gap > 6 if how == "cells" else guess.odd > 1e-3):
                 return f"after {key!r} it looks like {turn}, {gap:.1f} of 255 away, {guess.odd:.1%} of the dots off"
         kinds = set(p.kinds); text = p.line()
+        if "Ga=" in text:
+            return "a command for pictures stands on the screen as text, or in the title that tmux shows"
         if how == "cells" and kinds or how == "file" and not kinds <= {("f", "24"), ("f", "32"), ("t", "24"), ("t", "32"), ("f", "100"), ("t", "100")} or how == "stream" and kinds != {("d", "100")}:
             return f"pictures came as {kinds}"
         if fallback is not None and ("cells" in text) != fallback:
@@ -397,7 +413,10 @@ def R3():
     with term(d / "bar.glb", "--play", "slide", "--pictures", "file", mute=True) as p:
         step("R3", "file chosen, and the terminal says nothing: it still moves", lambda: moving(p, 6))
     with term(totem, NO_COLOR="1") as p:
-        step("R3", "NO_COLOR: a picture, and no colour in the text", lambda: right(p, "file") or (f"{m.group()!r}" if (m := re.search(rb"\x1b\[[0-9;:]*[34]8[;:][0-9;:]*m", p.raw)) else None))
+        def plain():
+            wrong = right(p, "file"); text = [c for row in p.screen.buffer.values() for c in row.values() if c.data.isascii() and c.data.strip()]
+            return wrong or ("no text" if not text else f"text in {odd}" if (odd := {(c.fg, c.bg) for c in text} - {("default", "default")}) else None)
+        step("R3", "NO_COLOR: a picture, and no colour in the text", plain)
     for passthrough, takes, args, how, fallback in (("on", "fd", (), "file", False), ("on", "d", (), "stream", False), ("on", "", (), "cells", True), ("off", "fd", (), "cells", True), ("on", "fd", ("--pictures", "stream"), "stream", None), ("on", "fd", ("--pictures", "file"), "file", None)):
         name = f"tmux, passthrough {passthrough}, around it a terminal that takes {({'fd': 'files and data', 'd': 'data', '': 'no pictures'})[takes]}{' ' * bool(args)}{' '.join(args)}"; where = []
 
@@ -405,7 +424,7 @@ def R3():
             command, socket = tmux(box, passthrough); where.append(socket)
             return command
         try:
-            with term(totem, *args, takes=takes, cells=how == "cells", under=inside) as p:
+            with term(totem, *args, takes=takes, cells=how == "cells", under=inside, TERM="xterm-256color") as p:  # tmux has to know the name
                 step("R3", f"{name}: the picture of draw, by {how}", right, p, how, fallback)
 
                 def ends():
@@ -419,7 +438,7 @@ def R3():
 
     # A textured ball that turns, so that no picture packs well and there is always a next one.
     screen.stone(); turning = d / "turning.scene"; turning.write_text("add eye camera pos=0,0,6 look=0,0,0 fov=45\nadd wheel node\nadd wheel/ball model file=stone.glb\nadd ground lamp pos=3,3,4 power=60\nscript wheel spin speed=40\n")
-    with term(turning, "--pictures", "stream", "--threads", "2", slow=1e6) as p:
+    with term(turning, "--pictures", "stream", "--threads", "2", "--size", "1280x800", cols=160, rows=50, slow=1e6) as p:
         size = lambda im: (np.abs(im.astype(int) - im[:, :1]) > 24).any(2).sum()
 
         def answers():
