@@ -153,4 +153,81 @@ impl Block {
         }
         points.into_iter().map(|p| (p.truncate() / deep(p) - middle) / half).collect()
     }
+
+    fn tri(&self, view: &View, shapes: &Shapes, triangle: &Triangle, seen: [DVec3; 3], edges: [DVec3; 3], side: f64) -> Tri {
+        let ((middle, half), size) = (self.window(view), DVec2::new(self.size[0] as f64, self.size[1] as f64));
+        // Samples are counted from one near the triangle. Counted from the corner of the picture, a thin one loses digits.
+        let first = seen[0].truncate() / if view.flat { 1.0 } else { seen[0].z };
+        let near = view.flat || seen[0].z > view.near;
+        let from = if near { (((first - middle) / half * DVec2::new(1.0, -1.0) + 1.0) * size / 2.0).round().clamp(DVec2::ZERO, size) } else { DVec2::ZERO };
+        // A plane that takes a direction from the eye, as one that takes a sample.
+        let plane = |e: DVec3| {
+            let (across, down) = (e.x * 2.0 * half.x / size.x, -e.y * 2.0 * half.y / size.y);
+            DVec3::new(across, down, e.x * (middle.x - half.x) + e.y * (middle.y + half.y) + e.z + across * from.x + down * from.y)
+        };
+        let mix = |v: [f64; 3]| (edges[0] * v[0] + edges[1] * v[1] + edges[2] * v[2]) / side;
+        let depth = if view.flat { mix(seen.map(|p| p.z)) * flat_scale(view) } else { mix([1.0; 3]) * view.near };
+        // Only what part of the sum each is counts, so they get a size that 32 bits hold.
+        let shares = edges.map(plane);
+        let size = side.signum() / shares.iter().map(|p| p.abs().max_element()).fold(1e-300, f64::max);
+        let [a, b, c] = triangle.points.map(|p| shapes.points[p as usize]);
+        let (right, top) = along(&shapes.parts[triangle.part as usize], triangle, b - a, c - a).unwrap_or_default();
+        Tri {
+            planes: [four(plane(depth), from.x), four(shares[0] * size, from.y), four(shares[1] * size, 0.0), four(shares[2] * size, 0.0)],
+            face: four((b - a).cross(c - a).normalize_or_zero(), side.signum()),
+            right: four(right, 0.0),
+            top: four(top, 0.0),
+            corners: triangle.points,
+            part: triangle.part,
+        }
+    }
+}
+
+/// Where u grows on a triangle with a normal map and where the top of the picture is, as in `Place::tangent`.
+fn along(part: &Drawn, triangle: &Triangle, e: DVec3, f: DVec3) -> Option<(DVec3, DVec3)> {
+    let uv = part.uv.get(part.material.normal_texture.as_ref()?.set)?;
+    let [a, b, c] = triangle.points.map(|p| Vec2::from(uv[(p - part.first) as usize]).as_dvec2());
+    let (g, h) = (b - a, c - a);
+    let sign = Some(g.perp_dot(h)).filter(|s| *s != 0.0)?.signum();
+    Some((((e * h.y - f * g.y) * sign).normalize_or_zero(), ((e * h.x - f * g.x) * sign).normalize_or_zero()))
+}
+
+impl Part {
+    /// Without `normals` the normal map is left out. `uv` and `color` say where its own start in the buffers, and `place` where a picture is: its first number, width, height and flags, and which it is.
+    pub fn new(part: &Drawn, normals: bool, uv: &[usize], color: usize, place: impl Fn(&Texture) -> ([u32; 4], usize)) -> Part {
+        let tex = |texture: Option<&Texture>| {
+            let Some(t) = texture else { return Tex::default() };
+            let ([first, width, height, flags], number) = place(t);
+            let set = uv.get(t.set);
+            let way = t.wrap.map(|w| match w {
+                Wrap::Repeat => 0,
+                Wrap::Mirror => 1,
+                Wrap::Clamp => 2,
+            });
+            let ((sin, cos), [u, v]) = (t.turn.sin_cos(), t.scale);
+            // Whole turns of a picture that repeats change nothing, and in 64 bits they go without a loss.
+            let offset = [0, 1].map(|i| if way[i] == 2 { t.offset[i] } else { t.offset[i].rem_euclid(2.0) } as f32);
+            Tex {
+                place: [first, width, height, set.map_or(0, |s| *s as u32)],
+                kind: [1 | flags | u32::from(t.nearest) << 2 | u32::from(set.is_some()) << 3, way[0], way[1], number as u32],
+                turn: [cos * u, sin * v, -sin * u, cos * v].map(|x| x as f32),
+                offset: [offset[0], offset[1], 0.0, 0.0],
+            }
+        };
+        let m = &part.material;
+        Part {
+            alpha: m.base[3] as f32,
+            least: if let Alpha::Mask(least) = m.alpha { least as f32 } else { -1.0 },
+            bumps: m.normal_scale as f32,
+            none: 0.0,
+            first: [color as u32, u32::from(!part.colors.is_empty()), part.first, 0],
+            base: tex(cut_by(m)),
+            normal: tex(m.normal_texture.as_ref().filter(|_| normals)),
+        }
+    }
+}
+
+/// The texture whose alpha says where a surface is cut out.
+pub fn cut_by(material: &Material) -> Option<&Texture> {
+    material.base_texture.as_ref().filter(|_| matches!(material.alpha, Alpha::Mask(_)))
 }
