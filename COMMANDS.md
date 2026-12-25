@@ -53,18 +53,20 @@ The scene is then drawn by the GPU of this Mac through Metal, without a window. 
 
 **How close.** Samples are the points that are averaged: the middle of each pixel in `raw` and `at`, and N x N in each pixel with `--smooth N`.
 
-- Which surface a sample sees may differ only where moving the sample by 1/256 of the distance between two samples, or its depth by the last bits of 32, changes the software renderer's answer too. So edges, borders of cut-outs and surfaces in one plane may show the neighbour, and every term is then that of the neighbour. In a model without faces in one plane that is at most 1 in 100 of the samples that hit something.
-- Of two triangles that are equal in every number the first one is in front, as without the flag. See-through surfaces in one plane may come in another order.
-- Where both see the same surface, each term agrees to the rounding of 32 bits. For most samples that is a millionth of the value. It grows where a surface is seen nearly edge on. In a finished picture at least 99 of 100 pixels are within one step of 8 bits.
+- Which surface a sample sees may differ only where moving the sample by 1/256 of the distance between two samples, or its depth by the last bits of 32, changes the software renderer's answer too. So edges, borders of cut-outs and surfaces in one plane may show the neighbour, and every term is then that of the neighbour. That is at most 1 in 100 of the samples that hit something. Faces that lie in one plane do not count there, since either is right.
+- Of two triangles that are equal in every number the first one, in the order of the tree, is in front, as without the flag. See-through surfaces in one plane may come in another order.
+- Where both see the same surface, each term agrees to the rounding of 32 bits. The median of a scene is at most 5 millionths, for depth and place as a part of the distance and for the other terms as a plain number, or as a part of the value where that is above 1. It grows where a surface is seen nearly edge on. A finished picture has at least 99 of 100 pixels within one step of 8 bits, and with fewer than 100 pixels all of them. Where nothing is hit it is the same within one step, and within 1e-5 in `raw`.
 - A texture that repeats R times over one triangle, with T texels a side, may be read up to 4 x R x T / 2^24 texels away. With a thousand repeats of 1024 texels that is a quarter of a texel.
 
 The same command gives the same bytes each time on the same Mac, also in a session of `run` and whatever was drawn before. `--threads` counts for the work that stays on the processor and does not change the result.
 
-**No GPU.** If there is no GPU that Metal can use, the command fails like any other: one line on stderr that has the words `no GPU`, and exit 1. In `run` the line answers with that error and the session goes on. e3d never draws with the software renderer when it was asked for the GPU. Work that the GPU does not finish is an error too. If more than one thing is wrong, the options come first, then the scene and the camera, and the GPU last.
+**No GPU.** If there is no GPU that Metal can use, the command fails like any other: one line on stderr that has the words `no GPU`, and exit 1. In `run` the line answers with that error and the session goes on. e3d never draws with the software renderer when it was asked for the GPU. Work that the GPU does not finish is an error too. If more than one thing is wrong, the words and options come first, a pixel outside the picture and a missing terminal for `view` among them, then the scene, the camera and the animation, then the GPU, and last what is written. The word `gpu` is never the name of a file: `draw gpu` lacks one. Given twice it means the same as once.
 
 A command that fails before its first picture is done writes nothing: `draw` and `film` leave a file that was there as it was, and `raw` makes no folder. A film that fails later is removed, as without the flag.
 
-A broken texture is an error only if a sample needs it for what is asked, as without the flag. `--size` and `--smooth` have the same limits as without the flag, also where that is more than one texture of the GPU can hold.
+**How fast.** From the pose to the pixels at 1920x1080 it is at least ten times faster than one thread for the scenes of ADR-002. `view` shows at least 28 pictures a second at that size, and none later than 100 ms, on a machine that is not overloaded. The first start compiles the shaders and takes up to half a second more.
+
+A broken texture is an error only if a sample needs it for what is asked, and it does not spoil the next picture of a session. `--size` and `--smooth` have the same limits as without the flag, also where that is more than one texture of the GPU can hold.
 
 ## Light
 
