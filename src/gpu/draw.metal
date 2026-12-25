@@ -7,7 +7,7 @@ struct Tile {
     float2 from; float least, most; float2 scale, shift; uint2 origin; uint wide, smooth;
     float4 right, up, forward, lens; // Behind the first three: whether the view is flat, the ambient light, and what turns a depth into metres.
     float4 ground, step;             // The light of the first row where nothing is, with the exposure, and what the next row has more.
-    uint show, lamps, layer, pictures; // Behind the marks of the pictures stand the most layers of a sample, and whether they were not as many as counted.
+    uint show, first, lamps, layer, pictures, none[3]; // Which lamps count: from the first up to `lamps`. Behind the marks of the pictures stand the most layers of a sample, and whether they were not as many as counted.
 };
 // What is filled or lit: the nearest of all, the nearest solid one, or see-through ones from the back. The first of those are counted too.
 enum { ALL, SOLID, FIRST, MORE };

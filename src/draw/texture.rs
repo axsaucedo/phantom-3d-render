@@ -50,6 +50,17 @@ impl Picture {
         if self.bytes.starts_with(b"\xff\xd8") { jpeg(&self.bytes) } else { png(&self.bytes) }
     }
 
+    /// How many words `words` gives, none if it is broken.
+    pub fn count(&self) -> usize {
+        // An error is not kept, since no pixel has needed it yet.
+        if self.texels.get().is_none()
+            && let Ok(texels) = self.decode()
+        {
+            let _ = self.texels.set(Ok(texels));
+        }
+        self.texels.get().and_then(|t| t.as_ref().ok()).map_or(0, |t| t.width * t.height * if matches!(t.data, Data::Sixteen(_)) { 2 } else { 1 })
+    }
+
     /// Puts all texels behind `out` for the GPU, a word for each or two with 16 bits. Gives the number of the first word, the width, the height, and 2
     /// with 16 bits, else 0. If it is broken it does not count as asked for, since no pixel has needed it yet.
     pub fn words(&self, out: &mut Vec<u32>) -> Result<[u32; 4], String> {

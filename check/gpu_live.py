@@ -7,7 +7,7 @@ import hashlib, json, shutil, subprocess
 import numpy as np
 from PIL import Image
 
-import gpu, light, shapes
+import gpu, light, shapes, tool
 from tool import CLEAN, E3D, LIMITS, TMP, Made, arrays, ask, run
 
 OUT = TMP / "gpu_live"
@@ -251,6 +251,76 @@ def layers():
             yield how + name, f"{far:.2%} of the samples and {pixels:.2%} of the pixels differ" if max(far, pixels) > 0.01 else None if wants is None or np.all(middle == np.float32(wants)) else f"{middle[10, 10]} and not {wants}"
 
 
+def sessions():
+    """Each picture of a session is the same bytes as that of a new process, which hears the same lines and draws only once. Pictures with and without the flag come in turns, so nothing of the one may stay in the other."""
+    duck, truck, helmet, man = (f'file="{shapes.path_of(n)}"' for n in ("Duck", "CesiumMilkTruck", "DamagedHelmet", "CesiumMan"))
+    # Duck, truck and man have one texture each, and take each other's place between two pictures, so the number of textures does not tell them apart.
+    lines = ["add eye camera pos=3,2,5 look=0,0.5,0", "add sun sun turn=-40,30,0 power=2", f"add one model {duck} scale=0.7", "set one pos=0.5,0,0", f"remove one; add two model {truck}", "play two 0", "step 0.3", "step 0.4", "add node node pos=0,1,0 turn=0,50,0",
+             "move two node", f"add three model {helmet} pos=-1.5,0,0", "script three spin speed=90", "step 0.5", f"remove node; add four model {man}", "play four 0", "step 0.6", "remove three", "set sun power=5", "stop four"]
+    size, here = "size=320x200", OUT / "sessions"
+    shutil.rmtree(here, ignore_errors=True)
+    here.mkdir()
+    empty = here / "empty.scene"
+    empty.write_text("")
+    questions = lambda i: [f'draw "{here}/{i}.png" {size} gpu', f'draw "{here}/{i}-soft.png" {size}', f'raw "{here}/{i}" show=depth,normal,base,light {size} gpu']
+    many = ask(empty, [part for i, line in enumerate(lines) for part in (*line.split("; "), *questions(i))])
+    bad = [a for a in many if "error" in a]
+    yield "every line is taken", None if not bad else str(bad[0])
+    for i, line in enumerate(lines):
+        so_far = "; ".join(lines[: i + 1]).split("; ")
+        ask(empty, [*so_far, f'draw "{here}/new.png" {size} gpu'])
+        ask(empty, [*so_far, f'raw "{here}/new" show=depth,normal,base,light {size} gpu'])
+        alike = (here / "new.png").read_bytes() == (here / f"{i}.png").read_bytes()
+        yield line.replace(str(shapes.ASSETS), ""), "draw differs" if not alike else None if held(here / "new") == held(here / str(i)) else "raw differs"
+    yield "the pictures are not all one", None if len({(here / f"{i}.png").read_bytes() for i in range(len(lines))}) > 12 else "nearly all are the same"
+
+
+def memory():
+    """A session whose textures come and go stays as large as they are. What is asked is the kernel's own number for what the process holds."""
+    helmet, scene = shapes.path_of("DamagedHelmet"), tool.start()
+
+    def held():
+        line = next(l for l in subprocess.run(["/usr/bin/footprint", str(scene.program.pid)], capture_output=True, text=True, timeout=60).stdout.splitlines() if "Footprint:" in l)
+        number, unit = line.split("Footprint:")[1].split()[:2]
+        return float(number) * {"KB": 1e-3, "MB": 1, "GB": 1e3}[unit]
+
+    scene("add eye camera pos=0,0,4 look=0,0,0")
+    sizes = []
+    for i in range(24):
+        got = [scene(line) for line in (f'add helmet model file="{helmet}"', f'draw "{OUT}/memory.png" size=64x48 gpu', "remove helmet")]
+        assert not any("error" in a for a in got), got
+        sizes += [held()] if i in (5, 23) else []
+    scene.program.stdin.close()
+    scene.program.wait(60)
+    yield "a model that comes and goes 24 times", None if sizes[1] < sizes[0] + 150 else f"{sizes[0]:.0f} MB after 6 times and {sizes[1]:.0f} MB after 24"
+
+
+def lamps():
+    """More lamps than one thread of the GPU takes, on a solid surface and through a see-through one. The software renderer has them all in one sum."""
+    rng = np.random.default_rng(6)
+    count = 12000
+    each = [{"type": "point", "intensity": 0.002, "color": rng.uniform(0, 1, 3).tolist()} for _ in range(count)]
+    # The last ones are strong and on one side, so a sum that stops too early shows.
+    each[-1000:] = [e | {"intensity": 0.02} for e in each[-1000:]]
+    nodes = [{"translation": [float(rng.uniform(-2, 2) if i < count - 1000 else rng.uniform(1, 2)), float(rng.uniform(-1.5, 1.5)), 2.0], "extensions": {"KHR_lights_punctual": {"light": i}}} for i in range(count)]
+    looks = [{"emissiveFactor": [0.1, 0, 0], "pbrMetallicRoughness": {"metallicFactor": 0.3}}, {"pbrMetallicRoughness": {"baseColorFactor": [0.2, 0.9, 0.3, 0.4]}, "alphaMode": "BLEND"}, {"extensions": {"KHR_materials_unlit": {}}, "pbrMetallicRoughness": {"baseColorFactor": [0.2, 0.3, 0.4, 1]}}]
+    made = Made([{"mesh": 0}, {"mesh": 1}, {"mesh": 2}, *nodes], materials=looks, extensionsUsed=["KHR_lights_punctual", "KHR_materials_unlit"], extensions={"KHR_lights_punctual": {"lights": each}})
+    for i, (low, high, z) in enumerate(((-2, 1.2, 0), (-1, 2, 0.5), (1.3, 1.6, 0.2))):
+        made.mesh([[low, -1.5, z], [high, -1.5, z], [high, 1.5, z], [low, 1.5, z]], [[0, 1, 2], [0, 2, 3]], i)
+    file, a, b = made.save("many-lamps", OUT), OUT / "lamps-gpu", OUT / "lamps-soft"
+    view = "size=90x60 eye=0,0,5 look=0,0,0 ambient=0.1"
+    ask(file, [f'raw "{to}" show=normal,diffuse,specular,emit,light {view}{more}' for to, more in ((a, " gpu"), (b, ""))])
+    mine, soft = arrays(a), arrays(b)
+    for key in ("normal", "diffuse", "specular", "emit", "light"):
+        want = soft[key]
+        far = np.count_nonzero(np.abs(mine[key] - want).max(-1) > 1e-4 * max(1, np.abs(want).max())) / want[..., 0].size
+        yield f"raw {key}", None if far <= 0.01 and np.ptp(want) > 0 else f"{far:.1%} of the samples differ, by up to {np.abs(mine[key] - want).max()}"
+    for smooth in (1, 2):
+        got = ask(file, [f'draw "{to}.png" {view} smooth={smooth}{more}' for to, more in ((a, " gpu"), (b, ""))])
+        far = np.abs(np.subtract(*(np.asarray(Image.open(f"{f}.png").convert("RGB")).astype(int) for f in (a, b)))).max(-1)
+        yield f"draw, smooth {smooth}", str(got) if any("error" in x for x in got) else None if np.mean(far > 1) <= 0.01 else f"{np.mean(far > 1):.1%} of the pixels differ, by up to {far.max()}"
+
+
 def finished():
     """Pictures beside those of the software renderer: every kind of smoothing, tiles, one background, exposure, and more lamps than one piece of work takes."""
     rng = np.random.default_rng(5)
@@ -304,5 +374,8 @@ def checks():
     yield "what is the same everywhere stays one number", "own", exact()
     yield "a broken texture counts for what needs it", "own", needed()
     yield "see-through surfaces where equal numbers decide", "own", layers()
+    yield "more lamps than one thread of the GPU takes", "own", lamps()
+    yield "a session draws what a new process draws", "own", sessions()
+    yield "the memory of a long session", "own", memory()
     yield "finished pictures", "own", finished()
     yield "a Mac whose GPU is out of reach", "own", without()

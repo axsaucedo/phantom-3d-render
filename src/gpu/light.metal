@@ -99,7 +99,7 @@ static float3 curved(float3 c) {
     return select(1.055 * pow(c, 1 / 2.4) - 0.055, c * 12.92, c <= 0.0031308);
 }
 
-// Everything about the surface at a sample that is needed for `show`.
+// Everything about the surface at a sample that is needed for `show`. If the first lamps were done before, only what the others add.
 static Shade shade(thread const Scene &s, uint2 at, uint2 hit, uint show) {
     device const Tri &t = s.tris[hit.x - 1];
     device const Part &part = s.parts[t.ids.w];
@@ -109,6 +109,7 @@ static Shade shade(thread const Scene &s, uint2 at, uint2 hit, uint show) {
     if (show != NORMAL) paint(s, t, share, out);
     out.light = out.base;
     if (show == NORMAL || (show >= DIFFUSE && show != EMIT && !unlit)) out.normal = normal(s, t, share) * t.face.w;
+    if (unlit && s.tile.first > 0) out.light = 0;
     if (show < DIFFUSE || show == EMIT || unlit) return out;
     bool flat = s.tile.right.w;
     float depth = as_type<float>(hit.y);
@@ -117,11 +118,12 @@ static Shade shade(thread const Scene &s, uint2 at, uint2 hit, uint show) {
     float2 on = s.tile.lens.xy + float2(at) * s.tile.lens.zw;
     float3 side = s.tile.right.xyz * on.x + s.tile.up.xyz * on.y, eye = -normalize(s.tile.forward.xyz + (flat ? 0 : side));
     float3 place = s.tile.forward.xyz * depth + (flat ? side : side * depth);
-    for (uint i = 0; i < s.tile.lamps; i++) lit(s.lamps[i], out, place, eye);
+    for (uint i = s.tile.first; i < (FAULT(lamps) && s.tile.first > 0 ? 0 : s.tile.lamps); i++) lit(s.lamps[i], out, place, eye);
     float more = (FAULT(occlusion) ? out.open : 1) * (FAULT(bright) ? 1.1 : 1) * (FAULT(bright1) ? 1.01 : 1);
     out.diffuse *= more;
     out.specular *= more;
-    out.light = out.diffuse + out.specular + out.emit + out.base * out.open * s.tile.up.w;
+    out.light = out.diffuse + out.specular;
+    if (s.tile.first == 0) out.light += out.emit + out.base * out.open * s.tile.up.w;
     if (FAULT(gamma)) out.light = curved(out.light);
     return out;
 }
@@ -143,7 +145,11 @@ kernel void over(uint2 at [[thread_position_in_grid]], INPUTS, device const uint
     uint i = at.y * tile.wide + at.x;
     bool there = hits[i].x && hits[i].x != FINISHED;
     Scene s = SCENE(marks);
-    if (tile.layer == SOLID) {
+    if (tile.first > 0) {
+        if (!there) return;
+        Shade h = shade(s, at, hits[i], LIGHT);
+        light[i] = float3(light[i]) + h.light * (tile.layer == SOLID ? 1 : h.alpha);
+    } else if (tile.layer == SOLID) {
         count[i] = 0;
         light[i] = there ? shade(s, at, hits[i], LIGHT).light : FAULT(ground) ? 0 : ground(tile, at.y / tile.smooth);
     } else if (there) {
@@ -171,7 +177,7 @@ kernel void terms(uint2 at [[thread_position_in_grid]], INPUTS, device const uin
     }
     Shade h = shade(s, at, hits[i], tile.show);
     float3 all[] = { 0, h.normal, h.base, h.metal, h.rough, h.diffuse, h.specular, h.emit, h.light };
-    out[i] = all[tile.show];
+    out[i] = tile.first > 0 ? float3(out[i]) + all[tile.show] : all[tile.show];
 }
 
 // The finished pixels, each a mean of its samples, as red, green and blue in one word.

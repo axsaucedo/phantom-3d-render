@@ -341,8 +341,12 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
     let (mut held, start) = (vec![], Instant::now());
     // The questions are answered first, so that the first picture is of the right kind. Who says nothing within a second gets half blocks.
     let mut early = vec![];
-    while let Ok(bytes) = said_by.recv_timeout(Duration::from_secs(1).saturating_sub(start.elapsed())) {
-        held.extend(bytes);
+    while let Ok(heard) = said_by.recv_timeout(Duration::from_secs(1).saturating_sub(start.elapsed())) {
+        match heard {
+            Heard::Typed(bytes) if bytes.is_empty() => return Ok(()),
+            Heard::Typed(bytes) => held.extend(bytes),
+            Heard::Size(size) => pane.size = size,
+        }
         early.extend(std::iter::from_fn(|| said(&mut held)));
         if early.iter().any(|s| matches!(s, Said::Done)) {
             break;
@@ -356,7 +360,8 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
     let mut line = Line { look, name: clean(name), state, changed: None };
     // The seconds until the last stop, and since when time goes on again.
     let (mut clock, mut since) = (0.0, Some(now));
-    let (mut fresh, mut looked, mut last, mut last_line, mut at_before) = (true, now, None, String::new(), 0.0);
+    let mut beat = now;
+    let (mut fresh, mut last, mut last_line, mut at_before) = (true, None, String::new(), 0.0);
     loop {
         for said in early.drain(..) {
             match said {
@@ -443,33 +448,62 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
             *since = since.filter(|s| now.duration_since(*s) < Duration::from_millis(MOVE as u64));
         }
         moves |= crate::fault("view_rest");
-        let next = if moves { now + FRAME } else { looked + LOOK_AT_SIZE };
+        // From one moment to the next, not from one picture to the next: a wait always ends a little late, and that would add up. After a pause the
+        // beat starts anew, so nothing is made up for.
+        if now >= beat {
+            beat = if beat + FRAME > now { beat + FRAME } else { now + FRAME };
+        }
+        let next = if moves { beat } else { now + LOOK_AT_SIZE };
         match said_by.recv_timeout(next.saturating_duration_since(Instant::now())) {
-            Ok(bytes) => held.extend(bytes),
+            // The terminal is gone.
+            Ok(Heard::Typed(bytes)) if bytes.is_empty() => return Ok(()),
+            Ok(Heard::Typed(bytes)) => held.extend(bytes),
+            Ok(Heard::Size(size)) if size != pane.size => {
+                (pane.size, fresh) = (size, true);
+                // Another size of the letters gives another number of cells.
+                write("\x1b[16t")?;
+            }
+            Ok(Heard::Size(_)) => {}
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return Ok(()),
         }
         early.extend(std::iter::from_fn(|| said(&mut held)));
         now = Instant::now();
-        if now.duration_since(looked) >= LOOK_AT_SIZE {
-            looked = now;
-            if let Some(size) = size().filter(|s| *s != pane.size) {
-                (pane.size, fresh) = (size, true);
-                // Another size of the letters gives another number of cells.
-                write("\x1b[16t")?;
-            }
-        }
     }
 }
 
-/// What is typed, as it comes. The thread ends with the program, or when the terminal is gone.
-fn listen() -> Receiver<Vec<u8>> {
+/// What the program hears of: what is typed, which is empty when the terminal is gone, and how large the terminal is.
+enum Heard {
+    Typed(Vec<u8>),
+    Size((usize, usize)),
+}
+
+/// Listens beside the pictures, since to ask for the size starts a program, and that can take longer than a picture has. The threads end with the program.
+fn listen() -> Receiver<Heard> {
     let (send, receive) = channel();
+    let sizes = send.clone();
     std::thread::spawn(move || {
         let mut bytes = [0; 1024];
         while let Ok(n @ 1..) = std::io::stdin().read(&mut bytes) {
-            if send.send(bytes[..n].to_vec()).is_err() {
-                break;
+            if send.send(Heard::Typed(bytes[..n].to_vec())).is_err() {
+                return;
+            }
+        }
+        let _ = send.send(Heard::Typed(vec![]));
+    });
+    std::thread::spawn(move || {
+        // Only a new size is told, since whatever is heard is followed by a picture.
+        let mut last = None;
+        loop {
+            std::thread::sleep(LOOK_AT_SIZE);
+            let now = size();
+            if now != last
+                && let Some(size) = now
+            {
+                last = now;
+                if sizes.send(Heard::Size(size)).is_err() {
+                    return;
+                }
             }
         }
     });

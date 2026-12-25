@@ -19,6 +19,8 @@ const TILE: usize = 2048;
 const TRIANGLES: usize = 500_000;
 const SAMPLES: f64 = 64e6;
 const LAMPS: usize = 40_000_000;
+/// The most lamps that one thread of the GPU works out one after the other, about 6 ms. Nothing can cut a thread but fewer of them.
+const CHAIN: usize = 10_000;
 /// The flag of a picture that cannot be decoded, as in draw.metal.
 const BROKEN: u32 = 16;
 /// What the GPU works out, by the names of `raw` and in the order of draw.metal. The rest is worked out here from the depth.
@@ -65,9 +67,11 @@ struct Tile {
     ground: Four,
     step: Four,
     show: u32,
+    first: u32,
     lamps: u32,
     layer: u32,
     pictures: u32,
+    none: [u32; 3],
 }
 
 /// The kernels of light.metal.
@@ -163,9 +167,12 @@ impl Gpu {
         if wanted.len() == self.pictures.len() && wanted.iter().zip(&self.pictures).all(|(a, (b, _))| Arc::ptr_eq(a, b)) {
             return Ok(());
         }
-        let mut texels = vec![];
+        // Their full room at once: macOS keeps large blocks that have grown, also after they are given back.
+        let mut texels = Vec::with_capacity(wanted.iter().map(|p| p.count()).sum());
         let pictures = wanted.into_iter().map(|p| (p.clone(), p.words(&mut texels))).collect();
-        self.texels = self.metal.buffer(&texels)?;
+        if !crate::fault("gpu_stale") || self.pictures.is_empty() {
+            self.texels = self.metal.buffer(&texels)?;
+        }
         self.pictures = pictures;
         Ok(())
     }
@@ -225,7 +232,9 @@ impl Gpu {
         };
         let (pictures, picture) = (self.pictures.len(), matches!(want, Want::Picture));
         // Two more marks: the most layers of a sample, and whether they were not as many as counted.
-        let layers = !faces.strips[1].numbers.is_empty() && (picture || show.contains(&LIGHT));
+        let clear = !faces.strips[1].numbers.is_empty() && (picture || show.contains(&LIGHT));
+        // The finished picture lights all samples of a pixel in one thread. With many lamps each sample is lit by itself, as those with layers are.
+        let layers = clear || picture && ask.lights.lamps.len() * ask.smooth * ask.smooth > CHAIN;
         let mut target = self.metal.target(size, room, pictures + 2, layers)?;
         let broken = self.pictures.iter().any(|p| p.1.is_err());
         for (number, from) in corners(block.size, side).enumerate().filter(|(_, from)| holds(*from, side, only)) {
@@ -312,11 +321,18 @@ impl Gpu {
         // The first counts samples and the second pixels.
         let side = if kernel == 1 { tile.smooth as usize } else { 1 };
         let [width, height] = area.map(|n| n / side);
-        let rows = (LAMPS / (area[0] * side * (tile.lamps as usize + 8))).max(1);
-        for row in (0..height).step_by(rows) {
-            tile.origin = [x as u32, (y + row) as u32];
-            self.metal.run(kernel, target, from, tile, &buffers[..8], [width, rows.min(height - row)])?;
+        let every = tile.lamps;
+        // Only light needs the lamps, and that of a finished picture is there if they are many.
+        let lit = kernel == 2 || kernel == 0 && [5, 6, LIGHT].contains(&tile.show) && !(tile.show == LIGHT && tile.layer > ALL);
+        for first in (0..if lit { every.max(1) } else { 1 }).step_by(CHAIN) {
+            (tile.first, tile.lamps) = (first, if lit { every.min(first + CHAIN as u32) } else { every });
+            let rows = (LAMPS / (area[0] * side * ((tile.lamps - first) as usize + 8))).max(1);
+            for row in (0..height).step_by(rows) {
+                tile.origin = [x as u32, (y + row) as u32];
+                self.metal.run(kernel, target, from, tile, &buffers[..8], [width, rows.min(height - row)])?;
+            }
         }
+        (tile.first, tile.lamps) = (0, every);
         Ok(())
     }
 }
@@ -341,9 +357,11 @@ fn tile(ask: &Ask, block: &Block, from: [usize; 2], size: [usize; 2], row: usize
         ground: four(ask.ground[0] + step * ((first[1] / ask.smooth) as f64 + 0.5), ask.exposure / (ask.smooth * ask.smooth) as f64),
         step: four(step, 0.0),
         show: 0,
+        first: 0,
         lamps: ask.lights.lamps.len() as u32,
         layer: ALL,
         pictures: 0,
+        none: [0; 3],
     }
 }
 
