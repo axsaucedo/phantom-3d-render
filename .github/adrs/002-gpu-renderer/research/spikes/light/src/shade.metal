@@ -95,7 +95,7 @@ static Shade shade(thread const Scene &s, device const Tri &t, uint2 pixel) {
 #define BUFFERS constant Look &look [[buffer(0)]], device const Tri *tris [[buffer(1)]], device const Point *points [[buffer(2)]], device const Part *parts [[buffer(3)]], \
     device const float2 *uv [[buffer(4)]], device const float4 *colors [[buffer(5)]], device const Lamp *lamps [[buffer(6)]], device const uint *texels [[buffer(7)]], device const float *curve [[buffer(8)]]
 #ifdef SAMPLER
-#define INPUTS BUFFERS, array<texture2d<float>, 128> pictures [[texture(1)]], array<sampler, 9> samplers [[sampler(0)]]
+#define INPUTS BUFFERS, array<texture2d<float>, 127> pictures [[texture(1)]], array<sampler, 9> samplers [[sampler(0)]]
 #define SCENE { look, tris, points, parts, uv, colors, lamps, texels, curve, pictures, samplers }
 #else
 #define INPUTS BUFFERS

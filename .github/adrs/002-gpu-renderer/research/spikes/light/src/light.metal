@@ -35,7 +35,7 @@ struct Scene {
     device const uint *texels;
     device const float *curve; // The sRGB curve for 8 bits, and then for 16.
 #ifdef SAMPLER
-    array<texture2d<float>, 128> pictures;
+    array<texture2d<float>, 127> pictures;
     array<sampler, 9> samplers;
 #endif
 };
