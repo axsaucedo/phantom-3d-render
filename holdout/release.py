@@ -231,7 +231,7 @@ def moving(p, count=2, wait=screen.LONG):
     """Waits for that many new pictures that are not the same."""
     n = len(p.pictures)
     if not p.until(lambda: len(set(p.marks[n:])) >= count, wait):
-        raise ValueError(f"{len(p.pictures) - n} new pictures within {wait} s, and not {count} different ones")
+        raise ValueError(f"{len(p.pictures) - n} new pictures within {wait} s or before it ended, and not {count} different ones")
 
 
 def resting(p, quiet=1.5, wait=screen.LONG):
@@ -382,7 +382,7 @@ def R2():
 
 def tmux(box, passthrough):
     """A tmux server of our own, with its own socket and its own settings."""
-    where = f"/tmp/e3d-holdout-{os.getpid()}-{box.name[-6:]}"  # a socket's name has to be short
+    where = f"out/{box.name}/s"  # seen from the folder of the pane, since a socket's name has to be short
     conf = box / "tmux.conf"; conf.write_text(f'set -g default-terminal "tmux-256color"\nset -ga terminal-features ",*:RGB"\nset -g allow-passthrough {passthrough}\nset -g escape-time 20\n')
     return [shutil.which("tmux"), "-S", where, "-f", str(conf), "new-session"], where
 
@@ -432,9 +432,7 @@ def R3():
                     return "it does not end" if not (p.notes / "after").exists() else "a picture stays on the screen of the terminal around" if p.on else p.litter()
                 step("R3", f"{name}: q", ends)
         finally:
-            subprocess.run([shutil.which("tmux"), "-S", where[0], "kill-server"], capture_output=True)
-            with contextlib.suppress(OSError):
-                os.unlink(where[0])
+            subprocess.run([shutil.which("tmux"), "-S", where[0], "kill-server"], capture_output=True, cwd=k.TMP)
 
     # A textured ball that turns, so that no picture packs well and there is always a next one.
     screen.stone(); turning = d / "turning.scene"; turning.write_text("add eye camera pos=0,0,6 look=0,0,0 fov=45\nadd wheel node\nadd wheel/ball model file=stone.glb\nadd ground lamp pos=3,3,4 power=60\nscript wheel spin speed=40\n")
@@ -570,12 +568,13 @@ def disk(k, d, call):
                     with contextlib.suppress(OSError):
                         while f.write(b"x" * size):
                             pass
-        full(); before = {str(f.relative_to(at)) for f in at.rglob("*") if not str(f.relative_to(at)).startswith(".")}; totem = d / "totem.glb"
+        full(); screen.stone()  # its film is too large for the one block that the old file gives back
+        before = {str(f.relative_to(at)) for f in at.rglob("*") if not str(f.relative_to(at)).startswith(".")}; totem = d / "totem.glb"
 
         def kept(names):
             now = {str(f.relative_to(at)) for f in at.rglob("*") if not str(f.relative_to(at)).startswith(".")}
             return f"new files: {now - before}, gone: {before - now}" if now != before else next((f"the old {n} is {len((at / n).read_bytes())} other bytes" for n in names if (at / n).read_bytes() != old[n]), None)
-        for name, args, names in (("draw", ("draw", totem, "-o", at / "a.png"), ("a.png",)), ("film", ("film", d / "slide.glb", "-o", at / "a.mp4", "--play", "slide", "--fps", "10", "--seconds", "1"), ("a.mp4",)), ("raw", ("raw", totem, "-o", at / "raw", "--show", "depth"), ("raw/depth.npy", "raw/nodes.json")), ("compare", ("compare", k.TMP / "out" / "names" / "a.png", k.TMP / "out" / "names" / "far.png", "-o", at / "diff.png"), ("diff.png",))):
+        for name, args, names in (("draw", ("draw", totem, "-o", at / "a.png"), ("a.png",)), ("film", ("film", d / "stone.glb", "-o", at / "a.mp4", "--fps", "5", "--seconds", "1"), ("a.mp4",)), ("raw", ("raw", totem, "-o", at / "raw", "--show", "depth"), ("raw/depth.npy", "raw/nodes.json")), ("compare", ("compare", k.TMP / "out" / "names" / "a.png", k.TMP / "out" / "names" / "far.png", "-o", at / "diff.png"), ("diff.png",))):
             step("R4", f"{name} on a full disk fails and leaves the old file", lambda: full() or screen.refused(p := call(*args)) or (None if "space" in p.stderr.lower() or "full" in p.stderr.lower() else f"does not say that the disk is full: {p.stderr[:150]!r}") or kept(names))
 
         def session():
