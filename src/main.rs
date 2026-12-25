@@ -83,6 +83,11 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         };
         let (name, value) = match option.split_once('=') {
             Some((name, value)) => (name, value),
+            None if option == "gpu" && !["tree", "run"].contains(&command) => {
+                options.gpu = true;
+                continue;
+            }
+            None if option == "gpu" => return Err(format!("{command} has no option {arg}")),
             None => (option, args.next().ok_or(format!("{arg} needs a value"))?.as_str()),
         };
         match (name, command) {
@@ -103,6 +108,12 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         "draw" | "raw" | "film" => to.ok_or_else(usage)?,
         _ => "",
     });
+    // What is wrong with the words comes before what is wrong with the scene.
+    match command {
+        "raw" => options.shows()?,
+        "at" => drop(options.pixel(names[1], names[2])?),
+        _ => {}
+    }
     let world = World::open(names[0])?;
     if command == "view" {
         let name = Path::new(names[0]).file_stem().unwrap_or_default().to_string_lossy();

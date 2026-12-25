@@ -269,6 +269,8 @@ impl World {
             ("save", _) => return usage("a FILE"),
             ("tree", []) => return Ok(Answer::Whole(commands::tree_json(&self.tree))),
             ("tree", [word, ..]) => return Err(format!("tree does not take '{word}'")),
+            // This word is never the name of a file.
+            ("draw" | "raw", [to, ..]) if to == "gpu" => return usage("a place to write to and KEY=VALUE..."),
             ("draw", [to, more @ ..]) => commands::draw(&self.tree, &options(command, more)?, &found(to, origin))?,
             ("raw", [to, more @ ..]) => commands::raw(&self.tree, &options(command, more)?, &found(to, origin))?,
             ("draw" | "raw", _) => return usage("a place to write to and KEY=VALUE..."),
@@ -822,6 +824,10 @@ fn found(file: &str, origin: &Origin) -> PathBuf {
 fn options(command: &str, words: &[String]) -> Result<Options, String> {
     let mut options = Options::default();
     for word in words {
+        if word == "gpu" {
+            options.gpu = true;
+            continue;
+        }
         let (name, value) = word.split_once('=').ok_or(format!("{command} does not take '{word}'"))?;
         options.set(command, name, value)?;
     }

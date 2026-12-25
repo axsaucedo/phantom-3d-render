@@ -102,6 +102,13 @@ impl View {
         DVec3::new(p.dot(self.right), p.dot(self.up), p.dot(self.forward))
     }
 
+    /// Where the middle of a pixel is in a picture of this size: x to the right and y up, in the units of `tall`.
+    pub fn at(&self, width: usize, height: usize, x: usize, y: usize) -> (f64, f64) {
+        let half = if crate::fault("half_pixel") { 1.0 } else { 0.5 };
+        let (w, h) = (width as f64, height as f64);
+        (((x as f64 + half) / w * 2.0 - 1.0) * self.tall * w / h, (1.0 - (y as f64 + half) / h * 2.0) * self.tall)
+    }
+
     /// The place in the world that is `depth` forward in the direction x, y of the picture.
     pub fn place(&self, x: f64, y: f64, depth: f64) -> DVec3 {
         let side = self.right * x + self.up * y;

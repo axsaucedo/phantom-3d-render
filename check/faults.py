@@ -117,6 +117,14 @@ FAULTS = [
     ("turn_order", "living", "a turn is made in another order of axes"),
     ("free_above", "living", "the node above a branch that leaves is not locked"),
     ("folder", "living", "files are looked for in the current folder"),
+    ("gpu_corner", "gpu", "the GPU has one corner in a hundred a tenth of a pixel off"),
+    ("gpu_grid", "gpu", "points are not rounded for the GPU"),
+    ("gpu_twins", "gpu", "the GPU takes the second of two equal triangles"),
+    ("gpu_farther", "gpu", "the GPU keeps the farther surface"),
+    ("gpu_sides", "gpu", "the GPU confuses front and back"),
+    ("gpu_cutoff", "gpu", "the GPU cuts nothing out"),
+    ("gpu_ignored", "gpu", "work that the GPU did not do counts as done"),
+    ("gpu_tile", "gpu_live", "the GPU leaves out the second tile"),
 ]
 
 

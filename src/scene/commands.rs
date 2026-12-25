@@ -4,6 +4,7 @@ use crate::draw::light::{Lights, Shade};
 use crate::draw::surface::Paint;
 use crate::draw::texture::{encoded, linear};
 use crate::draw::{fill::Frame, fill::Surface, shapes::Shapes, view::View};
+use crate::gpu::draw::{Ask, surfaces};
 use crate::load::{check::check, open::File, read};
 use crate::scene::animate;
 use crate::scene::tree::{Node, Tree};
@@ -35,6 +36,8 @@ pub struct Options {
     exposure: f64,
     background: Option<DVec3>,
     pub threads: usize,
+    /// Drawn by the GPU. The option has no value, so whoever reads the words sets this.
+    pub gpu: bool,
     smooth: usize,
     show: Vec<String>,
     /// How far the keys of `view` have turned the camera, see `View::turned`.
@@ -59,6 +62,7 @@ impl Default for Options {
             exposure: 1.0,
             background: None,
             threads: 0,
+            gpu: false,
             smooth: 2,
             show: vec![],
             turned: [0.0; 3],
@@ -100,11 +104,27 @@ impl Options {
                     return Err(format!("raw has nothing named '{name}'; it has {}", SHOWN.join(", ")));
                 }
             }
+            ("gpu", "draw" | "raw" | "at" | "film" | "view") => return Err("gpu takes no value".into()),
             ("play", _) => self.play = Some(value.into()),
             ("time", _) => self.time = Some(number().ok_or(bad("seconds"))?),
             _ => return Err(format!("{command} has no option {name}")),
         }
         Ok(())
+    }
+
+    /// Does `raw` have something to show?
+    pub fn shows(&self) -> Result<(), String> {
+        if self.show.is_empty() { Err(format!("raw needs show, with any of {}", SHOWN.join(", "))) } else { Ok(()) }
+    }
+
+    /// The column and the row that `at` is asked for.
+    pub fn pixel(&self, x: &str, y: &str) -> Result<[usize; 2], String> {
+        let number = |text: &str| text.parse::<i64>().map_err(|_| format!("at takes the numbers of a pixel, not '{text}'"));
+        let (x, y) = (number(x)?, number(y)?);
+        if x < 0 || y < 0 || x >= self.width as i64 || y >= self.height as i64 {
+            return Err(format!("pixel {x},{y} is outside the picture, which has {}x{}", self.width, self.height));
+        }
+        Ok([x as usize, y as usize])
     }
 
     /// The tree in the pose that is asked for. The one given stays as it is, so no pose depends on another.
@@ -183,6 +203,9 @@ pub fn draw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
 
 /// Red, green and blue of each pixel, as a screen takes them.
 pub fn picture(tree: &Tree, options: &Options) -> Result<Vec<u8>, String> {
+    if options.gpu {
+        return Err("the GPU cannot draw finished pictures yet".into());
+    }
     let tree = &*options.posed(tree)?;
     let globals = tree.globals();
     let (width, height, smooth) = (options.width, options.height, options.smooth);
@@ -211,8 +234,9 @@ fn eight(c: f64) -> u8 {
 
 /// Writes one array for each name in `show`, and the paths of the nodes.
 pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
-    if options.show.is_empty() {
-        return Err(format!("raw needs show, with any of {}", SHOWN.join(", ")));
+    options.shows()?;
+    if let Some(name) = options.show.iter().find(|n| options.gpu && !["depth", "position", "face", "normal", "node"].contains(&n.as_str())) {
+        return Err(format!("the GPU cannot show {name} yet"));
     }
     let tree = &*options.posed(tree)?;
     let globals = tree.globals();
@@ -224,7 +248,7 @@ pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
     let shows = |names: &[&str]| options.show.iter().any(|n| names.contains(&n.as_str()));
     let (painted, lit) = (shows(&["base", "metal", "rough", "diffuse", "specular", "emit"]), shows(&["diffuse", "specular"]));
     // One array after the other, each as the bytes of its pixels.
-    let arrays = options.on_threads(|| {
+    let on_processor = || {
         let shapes = Shapes::of(tree, &globals);
         let view = options.view(tree, &globals, &shapes)?;
         let lights = Lights::of(tree, &globals, view.forward, options.ambient);
@@ -276,8 +300,41 @@ pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
             })
             .collect();
         Ok::<_, String>(bands)
-    })??;
-    decoded(tree)?;
+    };
+    let arrays = if options.gpu {
+        let shapes = Shapes::of(tree, &globals);
+        let view = options.view(tree, &globals, &shapes)?;
+        let empty = |name: &String| match name.as_str() {
+            "depth" => vec![f32::INFINITY.to_le_bytes(); width * height],
+            "node" => vec![(-1i32).to_le_bytes(); width * height],
+            _ => vec![[0; 4]; width * height * 3],
+        };
+        let mut out: Vec<_> = options.show.iter().map(empty).collect();
+        surfaces(&Ask { shapes: &shapes, view: &view, size: [width, height], normals: shows(&["normal"]), only: None }, |[x, y], seen| {
+            let at = y * width + x;
+            for (name, out) in options.show.iter().zip(&mut out) {
+                let three = match name.as_str() {
+                    "depth" => {
+                        out[at] = (seen.distance as f32).to_le_bytes();
+                        continue;
+                    }
+                    "node" => {
+                        out[at] = row_of[seen.drawn.node].to_le_bytes();
+                        continue;
+                    }
+                    "position" => seen.position.as_vec3().to_array(),
+                    "face" => seen.face.as_vec3().to_array(),
+                    _ => seen.normal,
+                };
+                out[at * 3..][..3].copy_from_slice(&three.map(f32::to_le_bytes));
+            }
+        })?;
+        vec![out]
+    } else {
+        let out = options.on_threads(on_processor)??;
+        decoded(tree)?;
+        out
+    };
     std::fs::create_dir_all(to).map_err(|e| format!("cannot make {}: {e}", to.display()))?;
     for (i, name) in options.show.iter().enumerate() {
         let (kind, shape) = match name.as_str() {
@@ -309,14 +366,25 @@ pub struct Seen {
 
 pub fn at(tree: &Tree, options: &Options, x: &str, y: &str) -> Result<At, String> {
     let (width, height) = (options.width, options.height);
-    let pixel = |text: &str| text.parse::<i64>().map_err(|_| format!("at takes the numbers of a pixel, not '{text}'"));
-    let (px, py) = (pixel(x)?, pixel(y)?);
-    if px < 0 || py < 0 || px >= width as i64 || py >= height as i64 {
-        return Err(format!("pixel {px},{py} is outside the picture, which has {width}x{height}"));
-    }
-    let (x, y) = (px as usize, py as usize);
+    let [x, y] = options.pixel(x, y)?;
     let tree = &*options.posed(tree)?;
     let globals = tree.globals();
+    if options.gpu {
+        let shapes = Shapes::of(tree, &globals);
+        let view = options.view(tree, &globals, &shapes)?;
+        let mut out = At { x, y, seen: None };
+        surfaces(&Ask { shapes: &shapes, view: &view, size: [width, height], normals: true, only: Some([x, y]) }, |_, seen| {
+            out.seen = Some(Seen {
+                node: tree.path(seen.drawn.node),
+                distance: seen.distance as f32,
+                position: seen.position.as_vec3().to_array(),
+                face: seen.face.as_vec3().to_array(),
+                normal: seen.normal,
+                material: seen.drawn.material.name.clone(),
+            });
+        })?;
+        return Ok(out);
+    }
     let at = options.on_threads(|| {
         let shapes = Shapes::of(tree, &globals);
         let view = options.view(tree, &globals, &shapes)?;
