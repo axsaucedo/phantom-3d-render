@@ -14,3 +14,5 @@
 - 2026-12-25: The ten models beside Blender Cycles, drawn by the GPU: the mean FLIP differs from that of the software renderer by 0.000002 at most. Between the two renderers it is 0.00009 at most, for Sponza.
 - 2026-12-25: The orchestrator broke its own rule with a `cd` into `check/`, and its shell stayed there. Nothing else ran in it. A script that needs a module from a folder gets it by `sys.path`, as this one already did.
 - 2026-12-25: Three rounds of trying to break the renderer took about 40 minutes of a worker, and found one serious fault in each of the first two that 120 checks and the holdouts had not. The third found only faults that both renderers share, which no comparison of the two can see.
+- 2026-12-25: The orchestrator waited 29 minutes in one step for a pass that was not needed to go on, and the overseer had to say so. A wait without a limit is a decision to wait for ever.
+- 2026-12-25: Timing the whole command, and not only the picture, came last and found the largest remaining loss at once: textures were decoded one after the other.
