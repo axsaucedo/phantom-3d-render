@@ -104,6 +104,8 @@ pub enum Said {
     /// To the background, as ctrl-z asks.
     Stop,
     Quit,
+    /// A key without a meaning.
+    Other,
     /// About the picture or the question with this number: is it good?
     Answer(usize, bool),
     /// What the terminal calls itself.
@@ -152,7 +154,7 @@ fn said(held: &mut Vec<u8>) -> Option<Said> {
                     b' ' => Some(Said::Space),
                     0x1a => Some(Said::Stop),
                     b'q' | 3 => Some(Said::Quit),
-                    _ => None,
+                    _ => Some(Said::Other),
                 },
             ),
         };

@@ -16,6 +16,7 @@ MODELS = ASSETS / "samples/Models"
 MAN, TRUCK = (MODELS / f"{name}/glTF/{name}.gltf" for name in ("CesiumMan", "CesiumMilkTruck"))
 FOLDER = TMP / "view"
 PH = Path.home() / ".local/bin/ph"
+TMUX = "/opt/homebrew/bin/tmux"
 KEYS = {"left": b"\x1b[D", "right": b"\x1b[C", "up": b"\x1b[A", "down": b"\x1b[B"}
 PICTURE = re.compile(rb"\x1b_G([^;\x1b]*);?([^\x1b]*)\x1b\\")
 PLACE, HALF = chr(0x10EEEE), chr(0x2580)
@@ -929,11 +930,19 @@ def flow():
 
     t = view(MAN, "--play", "0", says="silent")
     t.listen(30, lambda: len(t.pictures) > 10)
-    begin, now = len(t.pictures), time.time()
+    begin = len(t.pictures)
     t.listen(3)
-    rate = (len(t.pictures) - begin) / (time.time() - now)
-    yield "a terminal that never answers gets pictures at the usual pace", None if rate > 20 else f"{rate:.1f} a second at load {os.getloadavg()[0]:.0f}"
+    count = len(t.pictures) - begin
     yield "silent: and q", quit(t)
+    t.close()
+    # What the usual pace is right now, a terminal that answers says.
+    t = view(MAN, "--play", "0")
+    t.listen(30, lambda: len(t.pictures) > 10)
+    begin = len(t.pictures)
+    t.listen(3)
+    usual = len(t.pictures) - begin
+    yield "a terminal that never answers gets pictures at the usual pace", None if count > 0.7 * usual and usual > 13 else f"{count} and not {usual} in 3 s"
+    yield "usual: and q", quit(t)
     t.close()
 
     # 2.4 Mbit a second. The terminal outside answers when it has the whole picture.
@@ -977,6 +986,161 @@ def flow():
     t.close()
 
 
+def resting():
+    """After a while without a key time stops, and a key makes it go on."""
+    t = view(MAN, "--play", "0", "--rest", "3")
+    t.listen(20, lambda: len(t.pictures) > 5)
+    t.listen(1.5)
+    begin = t.key("x")
+    before = len(t.pictures)
+    stopped = t.listen(20, lambda: "○".encode() in t.got)
+    took = time.time() - begin
+    yield "3 seconds after the last key time stops, as with space", None if stopped and took > 2.9 and len(t.pictures) > before else f"{stopped} after {took:.1f} s"
+    _, size, picture, _ = t.settle()
+    last, sent, before = t.screen().row(29), len(t.got), usage(t.child())[1]
+    at = re.search(r"(\d+\.\d\d) / ", last)
+    yield "the picture is that of the moment in the line", same(picture, drawn(MAN, size, f"play=0 time={at[1]}")[0]) if at else last
+    t.listen(4)
+    used = usage(t.child())[1] - before
+    yield "then nothing is sent", None if len(t.got) == sent else f"{t.got[sent:][:80]!r}"
+    yield "and it costs under 1% of a core", None if used < 0.04 else f"{used:.3f} s in 4 s"
+    for name, key in (("space only wakes it", " "), ("a key without a meaning wakes it", "x"), ("an arrow wakes it and turns", "right")):
+        before = len(t.pictures)
+        mark = len(t.got)
+        t.key(key)
+        t.listen(1)
+        yield name, None if len(t.pictures) > before + 5 and "◐".encode() in t.got[mark:] else f"{len(t.pictures) - before} pictures"
+        t.listen(20, lambda: "○".encode() in t.got[mark:])
+        t.settle()
+    _, size, picture, _ = t.settle()
+    at = re.search(r"(\d+\.\d\d) / ", t.screen().row(29))
+    # Where the camera of the whole scene stands depends on the pose, so only that it is another picture is looked at.
+    yield "it has turned", None if picture != drawn(MAN, size, f"play=0 time={at[1]}")[0] else "it has not"
+    yield "resting: and q", quit(t)
+    t.close()
+    t = view(MAN, "--play", "0", "--rest", "0")
+    t.listen(20, lambda: len(t.pictures) > 5)
+    t.listen(2)
+    yield "0 is never", None if "○".encode() not in t.got else "it stops"
+    yield "never: and q", quit(t)
+    t.close()
+
+
+def odd_sizes():
+    """Very wide, higher than there are marks for the rows, and a size that changes while pictures are on their way."""
+    for rows, columns, high in ((12, 500, 11), (320, 20, 141)):
+        t = view(TRUCK, *SEEN, size=(rows, columns))
+        _, size, picture, cells = t.settle()
+        places = sum(c[0] == PLACE for c in t.screen().cells.values())
+        wrong = None if cells == (columns, high) and places == columns * high and t.screen().row(rows - 1).strip() else f"over {cells}, on {places} cells"
+        yield f"{rows} rows and {columns} columns", wrong or same(picture, drawn(TRUCK, size, own_camera(*CAMERA))[0])
+        yield f"{rows} by {columns}: and q", quit(t)
+        t.close()
+    t = view(TRUCK, *SEEN, delay=0.3)
+    t.listen(20, lambda: t.pictures)
+    for rows, columns in ((10, 90), (50, 30), (2, 200), (25, 80)):
+        t.key("right")
+        t.resize(rows, columns)
+        t.listen(0.1)
+    _, size, picture, cells = t.settle(1.5)
+    want = drawn(TRUCK, size, own_camera(*turned(*CAMERA, middle(TRUCK), ["right"] * 4)))[0]
+    yield "four sizes and four keys while pictures are on their way", same(picture, want) if cells == (80, 24) else f"over {cells}"
+    yield "four sizes: and q", quit(t)
+    t.close()
+
+
+@contextlib.contextmanager
+def tmux(passthrough):
+    """A tmux of our own in our terminal. Gives the terminal, and the command that speaks to that tmux."""
+    files, socket, conf = FOLDER / "files", FOLDER / "t", FOLDER / "tmux.conf"
+    shutil.rmtree(files, ignore_errors=True)
+    files.mkdir(parents=True)
+    socket.unlink(missing_ok=True)
+    conf.write_text(f"set -g allow-passthrough {passthrough}\nset -g default-shell /bin/sh\nset -g escape-time 10\n")
+    env = {k: v for k, v in CLEAN.items() if not k.startswith(("TMUX", "SSH_"))} | {"TMPDIR": str(files), "LANG": "en_US.UTF-8", "PS1": "ready> "}
+    say = lambda *a: subprocess.run([TMUX, "-S", str(socket), *map(str, a)], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
+    t = Terminal(TMUX, "-S", socket, "-f", conf, "new-session", "/bin/sh", env=env)
+    try:
+        t.listen(20, lambda: b"ready>" in t.got)
+        yield t, say
+    finally:
+        say("kill-server")
+        t.ended()
+        t.close()
+
+
+def in_tmux():
+    """The real tmux, with the terminal around it played by this script."""
+    with tmux("on") as (t, say):
+        say("send-keys", " ".join(map(str, [E3D, "view", TRUCK, *SEEN, "--threads", "2"])) + '; echo "ended"_$?', "Enter")
+        _, size, picture, cells = t.settle()
+        yield "with passthrough the picture is that of draw", same(picture, drawn(TRUCK, size, own_camera(*CAMERA))[0]) if cells == (100, 28) else f"over {cells}: {say('capture-pane', '-p')[-300:]!r}"
+        numbers = {int(dict(k.split(b"=", 1) for k in m[1].split(b","))[b"i"]) for m in PICTURE.finditer(t.got) if b"a=T" in m[1]}
+        colours = {c[1] for c in t.screen().cells.values() if c[0] == PLACE}
+        yield "its cells have the number as a colour of the palette", None if len(numbers) == 1 and max(numbers) < 256 and colours == {PALETTE[max(numbers)]} else f"{numbers}, {colours}"
+        title = say("display-message", "-p", "#{pane_title}")
+        yield "tmux takes nothing for a title", None if "Ga=" not in title and "a=q" not in title else title
+        sent = len(t.pictures)
+        t.listen(5)
+        yield "at rest no picture is sent", None if len(t.pictures) == sent else f"{len(t.pictures) - sent} in 5 s"
+        t.key("right")
+        want = drawn(TRUCK, size, own_camera(*turned(*CAMERA, middle(TRUCK), ["right"])))[0]
+        t.listen(5, lambda: t.pictures[-1][2] == want)
+        yield "a key turns it", same(t.pictures[-1][2], want)
+        # Another window in front: tmux drops the pictures of this one.
+        say("new-window", "/bin/sh")
+        t.listen(1)
+        say("send-keys", "-t", ":0", "Right")
+        t.listen(2)
+        say("select-window", "-t", ":0")
+        want = drawn(TRUCK, size, own_camera(*turned(*CAMERA, middle(TRUCK), ["right", "right"])))[0]
+        t.listen(10, lambda: t.pictures[-1][2] == want)
+        yield "a picture that tmux dropped comes when its window is back", same(t.pictures[-1][2], want)
+        t.key("q")
+        t.listen(20, lambda: "ended_" in say("capture-pane", "-p"))
+        text = say("capture-pane", "-p")
+        yield "q ends it, and the shell gets no answer to read", None if "ended_0" in text and "62c" not in text and "_G" not in text and not folders() else f"{text!r} {folders()}"
+        gone = [m[1] for m in PICTURE.finditer(t.got) if b"a=d" in m[1]]
+        yield "and the terminal around tmux forgets the picture", None if gone and int(re.search(rb"i=(\d+)", gone[-1])[1]) in numbers else f"{gone}"
+    with tmux("off") as (t, say):
+        say("send-keys", " ".join(map(str, [E3D, "view", TRUCK, *SEEN, "--threads", "2"])) + '; echo "ended"_$?', "Enter")
+        t.listen(20, lambda: HALF.encode() in t.got)
+        t.listen(1)
+        text = say("capture-pane", "-p")
+        yield "without passthrough there are half blocks, and the line says so", None if text.count(HALF) == 2800 and " cells " in text and not t.pictures else f"{text.count(HALF)}: {text[-200:]!r}"
+        t.key("q")
+        t.listen(20, lambda: "ended_" in say("capture-pane", "-p"))
+        text = say("capture-pane", "-p")
+        yield "q ends it there", None if "ended_0" in text and not folders() else f"{text!r}"
+
+
+def in_screen():
+    """The real screen of macOS. It is built for 16 colours and makes them of the 256 that it gets, so only what stands where is looked at. `ways` looks at the 256."""
+    files, place = FOLDER / "files", FOLDER / "s"
+    for folder in (files, place):
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+    place.chmod(0o700)
+    conf = FOLDER / "screenrc"
+    conf.write_text("startup_message off\ndefutf8 on\n")
+    env = CLEAN | {"SCREENDIR": str(place), "TMPDIR": str(files), "LANG": "en_US.UTF-8"}
+    t = Terminal("/usr/bin/screen", "-U", "-c", conf, "-S", "e3d", E3D, "view", TRUCK, *SEEN, "--threads", "2", env=env, size=(24, 70))
+    t.listen(30, lambda: t.got.decode(errors="replace").count(HALF) >= 23 * 70)
+    t.listen(1)
+    screen = t.screen()
+    rows = [screen.row(y) for y in range(24)]
+    # screen draws the last cell of a row only with the next one.
+    filled = sum(set(row[:69]) == {HALF} for row in rows[:23])
+    yield "half blocks fill it, with the line below, and no picture command comes through", None if filled == 23 and "cells" in rows[23] and "quit" in rows[23] and b"_G" not in t.got else f"{filled} rows, {rows[23]!r}"
+    t.key("q")
+    t.listen(20)
+    yield "q ends it, and screen with it", None if t.code is not None and not folders() else f"{t.code}, {folders()}"
+    if t.code is None:
+        subprocess.run(["/usr/bin/screen", "-S", "e3d", "-X", "quit"], env=env, capture_output=True, timeout=20)
+        t.ended()
+    t.close()
+
+
 def refused():
     out = run("view", TRUCK)
     good = out.returncode == 1 and not out.stdout and out.stderr.count("\n") == 1 and "terminal" in out.stderr
@@ -1002,6 +1166,10 @@ def checks():
     yield "pictures are memory and not files on the disk", "program", memory()
     yield "how the pictures come", "own", ways()
     yield "pictures do not queue up", "own", flow()
+    yield "in the real tmux", "program", in_tmux()
+    yield "in the real screen", "program", in_screen()
+    yield "rest", "own", resting()
+    yield "odd sizes", "own", odd_sizes()
     yield "every way to end it", "program", ending()
     yield "ctrl-z and fg in zsh", "program", stopping()
     yield "where it cannot run", "own", refused()

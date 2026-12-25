@@ -112,7 +112,7 @@ pub fn view(stage: Stage, name: &str, look: Look) -> Result<(), String> {
 }
 
 fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
-    let most = (stage.options.width, stage.options.height);
+    let (most, rest) = ((stage.options.width, stage.options.height), stage.options.rest);
     let mut now = Instant::now();
     let mut camera = Moving { from: [0.0; 3], to: [0.0; 3], since: None };
     let mut bar = Moving { from: [0.0], to: [0.0], since: None };
@@ -122,6 +122,8 @@ fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(),
     let (mut clock, mut since) = (0.0, Some(now));
     let mut beat = now;
     let (mut last, mut last_line, mut at_before) = (None, String::new(), 0.0);
+    // The last key, and whether time has stopped because it is so long ago.
+    let (mut key, mut resting) = (now, false);
     // With nothing that moves only what is heard counts.
     let never = Duration::from_secs(3600);
     'scene: loop {
@@ -136,6 +138,7 @@ fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(),
             clock += since.map_or(0.0, |from: Instant| now.duration_since(from).as_secs_f64());
             now = Instant::now();
             since = since.map(|_| now);
+            key = now;
             continue;
         }
         pane.wakened()?;
@@ -144,34 +147,43 @@ fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(),
             // Somebody may look at it from another terminal now, which has only the cells.
             last = None;
         }
+        // Without a key for so long time stops, and any key makes it go on.
+        let mut toggle = !resting && since.is_some() && stage.lives() && rest > 0.0 && now.duration_since(key).as_secs_f64() >= rest;
+        resting |= toggle;
         for said in std::mem::take(&mut pane.keys) {
+            key = now;
+            let woken = std::mem::replace(&mut resting, false);
+            toggle ^= woken;
             match said {
                 Said::Turn(way) => {
                     let to = camera.to;
                     camera.go(now, std::array::from_fn(|i| to[i] + way[i]));
                 }
-                // A scene in which nothing moves has no time to stop.
-                Said::Space if !stage.lives() => {}
-                Said::Space => {
-                    (since, line.state) = match since {
-                        Some(from) if !crate::fault("view_time") => {
-                            clock += now.duration_since(from).as_secs_f64();
-                            stage.go(clock)?;
-                            clock = stage.round()?;
-                            (None, State::Idle)
-                        }
-                        Some(from) => (Some(from), State::Idle),
-                        None => (Some(now), State::Working(0)),
-                    };
-                    line.changed = Some(now);
-                }
+                // A scene in which nothing moves has no time to stop, and a key that wakes it does not stop it again.
+                Said::Space if !stage.lives() || woken => {}
+                Said::Space => toggle ^= true,
                 Said::Quit => return Ok(()),
                 Said::Stop => {
+                    // A scene that rests does so after fg too.
+                    resting = woken;
                     pane.stop(true);
                     continue 'scene;
                 }
                 _ => {}
             }
+        }
+        if toggle {
+            (since, line.state) = match since {
+                Some(from) if !crate::fault("view_time") => {
+                    clock += now.duration_since(from).as_secs_f64();
+                    stage.go(clock)?;
+                    clock = stage.round()?;
+                    (None, State::Idle)
+                }
+                Some(from) => (Some(from), State::Idle),
+                None => (Some(now), State::Working(0)),
+            };
+            line.changed = Some(now);
         }
 
         if !pane.free(now) {
