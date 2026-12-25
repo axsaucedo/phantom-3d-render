@@ -16,3 +16,4 @@
 - 2026-12-25: Three rounds of trying to break the renderer took about 40 minutes of a worker, and found one serious fault in each of the first two that 120 checks and the holdouts had not. The third found only faults that both renderers share, which no comparison of the two can see.
 - 2026-12-25: The orchestrator waited 29 minutes in one step for a pass that was not needed to go on, and the overseer had to say so. A wait without a limit is a decision to wait for ever.
 - 2026-12-25: Timing the whole command, and not only the picture, came last and found the largest remaining loss at once: textures were decoded one after the other.
+- 2026-12-25: The owner could not easily use a walkthrough whose commands were relative to the root of a clone and shared a variable from its set up. A page for a person needs full paths, and blocks that stand alone.
