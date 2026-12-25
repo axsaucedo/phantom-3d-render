@@ -93,6 +93,7 @@ FAULTS = [
     ("view_keys", "view", "the arrow keys turn the other way round"),
     ("view_short", "view", "the camera stops one step before its place"),
     ("view_left", "view", "the terminal is not put back"),
+    ("view_alternate", "view", "the alternate screen stays on at the end"),
     ("view_files", "view", "the files of the pictures stay behind"),
     ("view_even", "view", "the camera moves at an even speed"),
     ("view_jump", "view", "a second key starts from where the first one started"),

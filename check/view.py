@@ -2,7 +2,7 @@
 
 ph is a daemon of this check, with its own socket and HOME in ./tmp. The window it is seen in is played by this script, which answers as Ghostty would and reads what a terminal would show. The owner's ph is not involved.
 """
-import base64, fcntl, json, math, os, re, select, shutil, signal, struct, subprocess, termios, time
+import base64, contextlib, fcntl, json, math, os, re, select, shutil, signal, struct, subprocess, termios, time
 from pathlib import Path
 
 import numpy as np
@@ -343,6 +343,144 @@ def outside():
         t.close()
 
 
+CAMERA = (4, 2.5, 6), (0, 1, 0)
+SEEN = ["--eye", "4,2.5,6", "--look", "0,1,0"]
+
+
+@contextlib.contextmanager
+def low_window(name):
+    """A ph of our own in a window of 50 rows. Gives the window, its pane and the ph command."""
+    home = FOLDER / name
+    shutil.rmtree(home, ignore_errors=True)
+    for folder in ("home/stores", "files"):
+        (home / folder).mkdir(parents=True)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home / "home"), "LANG": "en_US.UTF-8", "SHELL": "/bin/sh", "PH_DEFAULT_CMD": "/bin/sh", "PH_SOCK": str(home / "s"), "PH_DIR": str(home / "home"), "PH_STORES": str(home / "home/stores"), "TERM": "xterm-ghostty", "TMPDIR": str(home / "files")}
+    env |= {k: os.environ[k] for k in ("E3D_FAULT",) if k in os.environ}
+    ph = lambda *a: subprocess.run([PH, *map(str, a)], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
+    daemon = subprocess.Popen([PH, "daemon", home / "s", home / "layout.json", home / "log.jsonl"], env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    window = None
+    try:
+        for _ in range(200):
+            if (home / "s").exists():
+                break
+            time.sleep(0.1)
+        pane = ph("new")
+        window = Terminal(PH, "attach", env=env, size=(50, 160))
+        window.listen(2.5)
+        yield window, pane, ph
+    finally:
+        if window:
+            os.kill(window.pid, signal.SIGTERM)
+            window.ended()
+            window.close()
+        daemon.terminate()
+        daemon.wait(20)
+        subprocess.run(["/usr/bin/pkill", "-f", f"ph daemon {home / 's'} "])
+
+
+def low_in_ph():
+    """Somebody squeezes the window of ph until the pane has hardly a row, starts view there, types, and pulls it up again."""
+    with low_window("low") as (window, pane, ph):
+        window.resize(3, 160)
+        window.listen(2)
+        ph("send", pane, f"stty size; {E3D} view {TRUCK} --threads 2 {' '.join(SEEN)}" + '; echo "ended"_$?', "--enter")
+        window.listen(3)
+        window.key("right")
+        window.listen(1)
+        before = len(window.pictures)
+        window.resize(50, 160)
+        came = window.listen(10, lambda: len(window.pictures) > before)
+        _, size, picture, _ = window.settle(1)
+        want = drawn(TRUCK, size, own_camera(*turned(*CAMERA, middle(TRUCK), ["right"])))[0] if came else b""
+        yield "started low, turned and pulled up: the picture is that of draw", same(picture, want) if came and size[1] > 100 else f"{size}, {ph('read', pane)[-200:]!r}"
+        before = len(window.pictures)
+        window.resize(3, 160)
+        window.listen(2)
+        window.key("left")
+        window.listen(1)
+        window.resize(50, 160)
+        window.listen(3)
+        _, size, picture, _ = window.settle(1)
+        yield "squeezed while it runs, turned back and pulled up", same(picture, drawn(TRUCK, size, own_camera(*CAMERA))[0]) if len(window.pictures) > before and size[1] > 100 else f"{size}"
+        window.key("q")
+        window.listen(1)
+        ph("wait", pane, "--text", "ended_0", "--timeout", "20")
+        text = ph("read", pane)
+        yield "q ends it with 0", None if re.search(r"^ended_0", text, re.M) else f"{text[-200:]!r}"
+
+
+def low():
+    """Terminals with hardly any room, down to one cell. What fits is shown, and nothing else is written."""
+
+    def shown(t, rows, columns):
+        """What is wrong with the screen since it was wiped the last time, or None."""
+        t.listen(20, lambda: b"\x1b[?2026l" in t.got)
+        t.listen(1.2)
+        if t.code is not None:
+            return f"it ended with {t.code}: {t.got[-100:]!r}"
+        screen = Screen()
+        screen.feed(t.got[t.got.rindex(b"\x1b[2J") :].decode())
+        if out := [at for at in screen.cells if at[0] >= rows or at[1] >= columns]:
+            return f"it writes at {out[0]}"
+        line = screen.row(rows - 1)
+        if not line.strip() or line.strip()[0] not in "●◐◓◑◒○":
+            return f"no mark in the last row: {line!r}"
+        if rows == 1:
+            return "a picture with no room for it" if HALF in line or PLACE in line else None
+        if t.says == "ghostty":
+            _, size, picture, cells = t.pictures[-1] if t.pictures else (0, (1, 1), b"", None)
+            places = sum(c[0] == PLACE for c in screen.cells.values())
+            if cells != (columns, rows - 1) or places != columns * (rows - 1):
+                return f"a picture over {cells}, on {places} cells"
+        else:
+            size, picture = (columns, rows * 2 - 2), halves(screen, rows - 1, columns)
+        return same(picture, drawn(TRUCK, size, own_camera(*t.camera))[0])
+
+    for says, way in (("ghostty", "pictures"), ("plain", "half blocks")):
+        for rows, columns in ((1, 1), (1, 80), (2, 1), (2, 40), (3, 3), (12, 2)):
+            t = view(TRUCK, *SEEN, says=says, size=(rows, columns))
+            t.camera = CAMERA
+            yield f"{way}, opened with {rows} rows and {columns} columns", shown(t, rows, columns)
+            if t.code is None:
+                t.key("right")
+                t.listen(0.6)
+                t.camera = turned(*CAMERA, middle(TRUCK), ["right"])
+                t.resize(20, 60)
+                yield f"{way}, turned at {rows} by {columns} and grown", shown(t, 20, 60)
+                t.key("q")
+            code, modes = t.ended(), t.screen().modes
+            yield f"{way}, q after {rows} by {columns}", None if code == 0 and modes.get(1049) is False and modes.get(25) is True else f"exit {code}, modes {modes}"
+            t.close()
+
+        t = view(TRUCK, *SEEN, says=says, size=(20, 60))
+        t.camera = CAMERA
+        t.listen(20, lambda: b"\x1b[?2026l" in t.got)
+        for rows, columns in ((1, 60), (1, 1), (2, 60), (20, 1), (20, 60)):
+            t.resize(rows, columns)
+            yield f"{way}, squeezed to {rows} rows and {columns} columns while it runs", shown(t, rows, columns)
+        t.resize(1, 60)
+        yield f"{way}, squeezed again", shown(t, 1, 60)
+        t.key("q")
+        code, modes = t.ended(), t.screen().modes
+        yield f"{way}, q in one row", None if code == 0 and modes.get(1049) is False and modes.get(25) is True else f"exit {code}, modes {modes}"
+        t.close()
+
+    t = view(MAN, "--play", "0", size=(1, 60))
+    t.listen(20, lambda: b"\x1b[?2026l" in t.got)
+    t.listen(1)
+    begin = len(t.got)
+    t.listen(1)
+    yield "in one row time goes on", None if t.code is None and len(t.got) > begin else "nothing moves"
+    if t.code is None:
+        t.resize(20, 60)
+        t.listen(2)
+    yield "and so does the picture when there is room", None if len(t.pictures) > 10 else f"{len(t.pictures)} pictures"
+    if t.code is None:
+        t.key("q")
+    yield "and q ends it", None if t.ended() == 0 else "it does not"
+    t.close()
+
+
 def motion():
     """What arrives during the 200 ms of a key: a bright post on the near side tells how far the camera has turned."""
     made = Made([{"mesh": 0}, {"mesh": 1}])
@@ -512,6 +650,8 @@ def checks():
     FOLDER.mkdir(parents=True, exist_ok=True)
     yield "in the real ph, with real keys", "program", in_ph()
     yield "in other terminals", "own", outside()
+    yield "a ph window that somebody squeezes", "program", low_in_ph()
+    yield "hardly any room", "own", low()
     yield "the motion of LOOK.md", "own", motion()
     yield "a scene file with a script", "own", living()
     yield "the line under the picture", "own", line()
