@@ -45,6 +45,27 @@ The view that fits the scene has a fov of 45. It looks at the middle of the box 
 
 A scene with no light in it gets a sun of 3 lux that shines the way the camera looks.
 
+## --gpu
+
+`draw`, `raw`, `at`, `film` and `view` take `--gpu`, which has no value. In the lines of `run` it is the word `gpu`, as in `draw out.png size=64x48 gpu`, and it counts for that line only. `--gpu=anything`, `gpu=anything` and the option on any other command are errors. It may stand anywhere an option may. A scene file does not know it.
+
+The scene is then drawn by the GPU of this Mac through Metal, without a window. Everything else means the same: every option, every answer and its form, every error and its words. The answer does not say which renderer was used.
+
+**How close.** Samples are the points that are averaged: the middle of each pixel in `raw` and `at`, and N x N in each pixel with `--smooth N`.
+
+- Which surface a sample sees may differ only where moving the sample by 1/256 of the distance between two samples, or its depth by the last bits of 32, changes the software renderer's answer too. So edges, borders of cut-outs and surfaces in one plane may show the neighbour, and every term is then that of the neighbour. In a model without faces in one plane that is at most 1 in 100 of the samples that hit something.
+- Of two triangles that are equal in every number the first one is in front, as without the flag. See-through surfaces in one plane may come in another order.
+- Where both see the same surface, each term agrees to the rounding of 32 bits. For most samples that is a millionth of the value. It grows where a surface is seen nearly edge on. In a finished picture at least 99 of 100 pixels are within one step of 8 bits.
+- A texture that repeats R times over one triangle, with T texels a side, may be read up to 4 x R x T / 2^24 texels away. With a thousand repeats of 1024 texels that is a quarter of a texel.
+
+The same command gives the same bytes each time on the same Mac, also in a session of `run` and whatever was drawn before. `--threads` counts for the work that stays on the processor and does not change the result.
+
+**No GPU.** If there is no GPU that Metal can use, the command fails like any other: one line on stderr that has the words `no GPU`, and exit 1. In `run` the line answers with that error and the session goes on. e3d never draws with the software renderer when it was asked for the GPU. Work that the GPU does not finish is an error too. If more than one thing is wrong, the options come first, then the scene and the camera, and the GPU last.
+
+A command that fails before its first picture is done writes nothing: `draw` and `film` leave a file that was there as it was, and `raw` makes no folder. A film that fails later is removed, as without the flag.
+
+A broken texture is an error only if a sample needs it for what is asked, as without the flag. `--size` and `--smooth` have the same limits as without the flag, also where that is more than one texture of the GPU can hold.
+
 ## Light
 
 The surface is that of appendix B of the glTF specification. `diffuse` is (1 - metal) x (1 - F) x base / pi and `specular` the rest, each times the light that arrives and the cosine. For this the roughness counts as at least 0.045. Ambient light takes the base colour of metal too, and it is the only light that occlusion dims, by 1 + strength x (red - 1). An unlit surface sends out its base colour and nothing else, whatever the lamps, the ambient light or its emission. What a see-through surface sends out, highlights and emission included, is multiplied by its alpha and laid over what is behind it. There are no shadows.
