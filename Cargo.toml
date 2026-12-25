@@ -2,6 +2,7 @@
 name = "e3d"
 version = "0.1.0"
 edition = "2024"
+default-run = "e3d"
 rust-version = "1.90" # the oldest that was tried
 description = "A renderer for glTF scenes that shows them in a terminal pane, and writes pictures, films and numbers"
 license = "MIT"

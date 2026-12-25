@@ -157,10 +157,19 @@ pub fn clean(text: &str) -> String {
     text.chars().map(|c| if c.is_control() { '\u{FFFD}' } else { c }).collect()
 }
 
+/// The name that this program was started with, since it is installed under two.
+pub fn me() -> &'static str {
+    static ME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let start = std::env::args_os().next().unwrap_or_default();
+        std::path::Path::new(&start).file_name().map_or("e3d".into(), |name| clean(&name.to_string_lossy()))
+    });
+    &ME
+}
+
 /// Says on stderr, in one line, why a command failed.
 pub fn fail(json: bool, why: &str) {
     match Look::new(json, std::io::stderr().is_terminal()) {
-        Look::Plain => eprintln!("e3d: {}", clean(why)),
+        Look::Plain => eprintln!("{}: {}", me(), clean(why)),
         look => eprintln!("  {} {}", look.mark(State::Error), look.paint(BRIGHT, &clean(why))),
     }
 }

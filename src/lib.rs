@@ -44,6 +44,7 @@ pub mod show {
     pub mod view;
 }
 
+pub mod command;
 pub mod scripts;
 
 /// True when `make faults` planted this fault. A normal build has none and always says false.

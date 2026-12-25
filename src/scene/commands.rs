@@ -9,7 +9,7 @@ use crate::load::{check::check, open::File, read};
 use crate::scene::animate;
 use crate::scene::tree::{Node, Tree};
 use crate::show::files;
-use crate::show::look::{GROUND_BOTTOM, GROUND_TOP};
+use crate::show::look::{GROUND_BOTTOM, GROUND_TOP, me};
 use glam::{DMat4, DVec3};
 use rayon::prelude::*;
 use serde_json::Value;
@@ -205,7 +205,7 @@ pub fn open(path: &Path) -> Result<File, String> {
     let file = opened.file.ok_or(format!("{name} is empty"))?;
     let refused = file.refused();
     if !refused.is_empty() && !crate::fault("refuse") {
-        return Err(format!("{name} requires {}, which e3d does not support", refused.join(", ")));
+        return Err(format!("{name} requires {}, which {} does not support", refused.join(", "), me()));
     }
     Ok(file)
 }
