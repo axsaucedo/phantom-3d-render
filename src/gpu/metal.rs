@@ -122,6 +122,85 @@ impl Metal {
             row: row / 8,
         })
     }
+
+    /// Fills some triangles, each with three corners. `tile` goes to the shader as the first buffer and `buffers` after it. The first piece of a
+    /// tile starts with an empty one. If `smaller` is true, the smaller depth is in front.
+    pub fn fill<T: Copy>(&self, to: &mut Target, tile: &T, buffers: &[&Buffer], triangles: Range<usize>, first: bool, smaller: bool) -> Result<(), String> {
+        self.work(|work| {
+            let pass = MTLRenderPassDescriptor::renderPassDescriptor();
+            let load = if first { MTLLoadAction::Clear } else { MTLLoadAction::Load };
+            // SAFETY: a pass has 8 of these.
+            let color = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
+            color.setTexture(Some(&to.seen));
+            color.setLoadAction(load);
+            color.setClearColor(MTLClearColor { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 });
+            color.setStoreAction(MTLStoreAction::Store);
+            let depth = pass.depthAttachment();
+            depth.setTexture(Some(&to.depth));
+            depth.setLoadAction(load);
+            depth.setClearDepth(if smaller { 1.0 } else { 0.0 });
+            depth.setStoreAction(MTLStoreAction::Store);
+            let encoder = work.renderCommandEncoderWithDescriptor(&pass).ok_or("the GPU takes no work")?;
+            encoder.setRenderPipelineState(&self.fill);
+            encoder.setDepthStencilState(Some(&self.keep[usize::from(smaller)]));
+            // SAFETY: the bytes are copied at once. pack.rs writes the buffers as the shader reads them, and they live longer than the work.
+            unsafe {
+                encoder.setVertexBytes_length_atIndex(NonNull::from(tile).cast(), size_of::<T>(), 0);
+                encoder.setFragmentBytes_length_atIndex(NonNull::from(tile).cast(), size_of::<T>(), 0);
+                for (i, buffer) in buffers.iter().enumerate() {
+                    encoder.setVertexBuffer_offset_atIndex(Some(buffer), 0, i + 1);
+                    encoder.setFragmentBuffer_offset_atIndex(Some(buffer), 0, i + 1);
+                }
+                if !triangles.is_empty() {
+                    encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, triangles.start * 3, triangles.len() * 3);
+                }
+            }
+            encoder.endEncoding();
+            Ok(())
+        })
+    }
+
+    /// Works out the terms of so many columns and rows. After `buffers` the shader gets the hits, the terms and the marks.
+    pub fn terms<T: Copy>(&self, to: &mut Target, tile: &T, buffers: &[&Buffer], [width, height]: [usize; 2]) -> Result<(), String> {
+        self.work(|work| {
+            let encoder = work.computeCommandEncoder().ok_or("the GPU takes no work")?;
+            encoder.setComputePipelineState(&self.terms);
+            // SAFETY: as in `fill`.
+            unsafe {
+                encoder.setBytes_length_atIndex(NonNull::from(tile).cast(), size_of::<T>(), 0);
+                for (i, buffer) in buffers.iter().copied().chain([&to.hits, &to.terms, &to.marks]).enumerate() {
+                    encoder.setBuffer_offset_atIndex(Some(buffer), 0, i + 1);
+                }
+            }
+            encoder.dispatchThreads_threadsPerThreadgroup(MTLSize { width, height, depth: 1 }, MTLSize { width: 16, height: 16, depth: 1 });
+            encoder.endEncoding();
+            Ok(())
+        })
+    }
+
+    /// Does one piece of work and waits for it.
+    fn work(&self, encode: impl FnOnce(&Commands) -> Result<(), String>) -> Result<(), String> {
+        autoreleasepool(|_| {
+            let work = self.queue.commandBuffer().ok_or("the GPU takes no work")?;
+            encode(&work)?;
+            let last = work.blitCommandEncoder().ok_or("the GPU takes no work")?;
+            last.fillBuffer_range_value(&self.done, NSRange { location: 0, length: 4 }, 1);
+            last.endEncoding();
+            let done = self.done.contents().cast::<u32>();
+            // SAFETY: the buffer has room for it, and all work before this has ended.
+            unsafe { done.write_volatile(0) };
+            if crate::fault("gpu_ignored") {
+                return Ok(());
+            }
+            work.commit();
+            work.waitUntilCompleted();
+            if work.status() != MTLCommandBufferStatus::Completed {
+                return Err(work.error().map_or("the GPU did not finish".into(), |e| format!("the GPU did not finish: {}", e.localizedDescription())));
+            }
+            // SAFETY: as above.
+            if unsafe { done.read_volatile() } != 0x0101_0101 { Err("the GPU says it is done, and it is not".into()) } else { Ok(()) }
+        })
+    }
 }
 
 /// Never empty, since Metal has no empty buffers.
