@@ -25,6 +25,8 @@ lint: ## formatting, clippy, and no forbidden dependency
 	@if sed '/^## Allowed/,$$d' FORBIDDEN.md | grep -o '`[a-z0-9_-]*`' | tr -d '`' | sed 's/.*/name = "&"/' | grep -Fxf - Cargo.lock; then echo 'lint: FORBIDDEN.md names this dependency'; exit 1; fi
 	@cargo fmt --check
 	@cargo clippy -q -j 2 --all-targets --all-features -- -D warnings
+	@cargo fmt --check --manifest-path check/gpu/Cargo.toml
+	@cargo clippy -q -j 2 --manifest-path check/gpu/Cargo.toml --target-dir target/judge -- -D warnings
 
 count: ## commits since the first one: product, checks, records
 	@git log --no-merges --format=tformat:@ --name-only $$(git rev-list --max-parents=0 HEAD | tail -1)..HEAD | awk ' \
