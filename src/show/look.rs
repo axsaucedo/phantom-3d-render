@@ -157,13 +157,25 @@ pub fn clean(text: &str) -> String {
     text.chars().map(|c| if c.is_control() { '\u{FFFD}' } else { c }).collect()
 }
 
+/// The name that this program was started with, since it is installed under two.
+pub fn me() -> &'static str {
+    static ME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let start = std::env::args_os().next().unwrap_or_default();
+        std::path::Path::new(&start).file_name().map_or("e3d".into(), |name| clean(&name.to_string_lossy()))
+    });
+    &ME
+}
+
 /// Says on stderr, in one line, why a command failed.
 pub fn fail(json: bool, why: &str) {
     match Look::new(json, std::io::stderr().is_terminal()) {
-        Look::Plain => eprintln!("e3d: {}", clean(why)),
+        Look::Plain => eprintln!("{}: {}", me(), clean(why)),
         look => eprintln!("  {} {}", look.mark(State::Error), look.paint(BRIGHT, &clean(why))),
     }
 }
+
+/// Asks and sets the terminal. On a Mac the one of the system, since another of that name may stand before it. Linux systems have it in different places.
+pub const STTY: &str = if cfg!(target_os = "macos") { "/bin/stty" } else { "stty" };
 
 /// The columns a report may use: those of the terminal, at most 100. stty asks for them, so that nothing here needs unsafe code.
 pub fn width() -> usize {
@@ -171,7 +183,7 @@ pub fn width() -> usize {
     *WIDTH.get_or_init(|| {
         let ask = || {
             let terminal = std::fs::File::open("/dev/tty").ok()?;
-            let out = std::process::Command::new("/bin/stty").arg("size").stdin(terminal).stderr(std::process::Stdio::null()).output().ok()?;
+            let out = std::process::Command::new(STTY).arg("size").stdin(terminal).stderr(std::process::Stdio::null()).output().ok()?;
             String::from_utf8(out.stdout).ok()?.split_whitespace().nth(1)?.parse().ok()
         };
         ask().filter(|n| *n > 0).unwrap_or(80).clamp(40, 100)

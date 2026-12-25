@@ -1,9 +1,87 @@
 //! Pictures and arrays as files.
 
-use std::path::Path;
+use std::fs::{self, OpenOptions, Permissions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{ChildStdin, Command, Stdio};
+use std::sync::{LazyLock, Mutex};
 
 pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    std::fs::write(path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))
+    let draft = Draft::new(path)?;
+    fs::write(&draft.path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    draft.done()
+}
+
+/// A file on its way. It is written beside its place and gets its name when it is whole, so after a fault there is what was there before.
+pub struct Draft {
+    /// Where to write.
+    pub path: PathBuf,
+    /// The place, and what may be done with the file that is there. None for what cannot be replaced, as a pipe or /dev/stdout.
+    place: Option<(PathBuf, Option<Permissions>)>,
+}
+
+impl Draft {
+    pub fn new(to: &Path) -> Result<Draft, String> {
+        let cannot = |e| format!("cannot write {}: {e}", to.display());
+        let place = match fs::metadata(to) {
+            Ok(there) if there.is_file() => {
+                // Only the folder decides whether a file can be replaced. One that is read-only is meant to stay.
+                OpenOptions::new().write(true).open(to).map_err(cannot)?;
+                Some((fs::canonicalize(to).map_err(cannot)?, Some(there.permissions())))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !to.is_symlink() => Some((to.into(), None)),
+            _ => None,
+        };
+        // Standard output is there too, and may be a file.
+        let Some(place) = place.filter(|(p, _)| !p.starts_with("/dev") && !to.starts_with("/dev") && !crate::fault("in_place")) else {
+            return Ok(Draft { path: to.into(), place: None });
+        };
+        let draft = Draft { path: place.0.with_file_name(format!(".e3d-{}", std::process::id())), place: Some(place) };
+        draft.watch();
+        // What an earlier program with this number left goes, and a link that somebody put there is not followed.
+        let _ = fs::remove_file(&draft.path);
+        OpenOptions::new().write(true).create_new(true).open(&draft.path).map_err(cannot)?;
+        Ok(draft)
+    }
+
+    /// Gives the file its name.
+    pub fn done(mut self) -> Result<(), String> {
+        let Some((place, may)) = self.place.take() else { return Ok(()) };
+        may.map_or(Ok(()), |may| fs::set_permissions(&self.path, may)).and_then(|()| fs::rename(&self.path, &place)).map_err(|e| {
+            let _ = fs::remove_file(&self.path);
+            format!("cannot write {}: {e}", place.display())
+        })
+    }
+
+    /// Tells the watcher which file must not stay.
+    fn watch(&self) {
+        if let Some(watcher) = &*WATCHER {
+            let _ = watcher.lock().unwrap().write_all(&[self.path.as_os_str().as_encoded_bytes(), b"\n"].concat());
+        }
+    }
+}
+
+impl Drop for Draft {
+    fn drop(&mut self) {
+        if self.place.is_some() {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// A shell that waits until this program is gone, however it ends, and removes the file it was writing. A signal ends a program without a word, and
+/// catching one needs unsafe code. The names come one in a line, and only the last can still be there.
+static WATCHER: LazyLock<Option<Mutex<ChildStdin>>> = LazyLock::new(|| {
+    let wait = "trap '' INT TERM HUP QUIT; while IFS= read -r next; do name=$next; done; rm -f -- \"$name\"";
+    let started = Command::new("/bin/sh").args(["-c", wait]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    started.ok()?.stdin.map(Mutex::new)
+});
+
+/// Keeps the watcher waiting for a program that writes the file for us, as its standard output.
+pub fn watched() -> Stdio {
+    use std::os::fd::AsFd;
+    let same = |w: &Mutex<ChildStdin>| w.lock().unwrap().as_fd().try_clone_to_owned().ok();
+    WATCHER.as_ref().and_then(same).map_or_else(Stdio::null, Stdio::from)
 }
 
 /// An RGB picture with 8 bits, in sRGB.

@@ -9,7 +9,7 @@ use crate::load::{check::check, open::File, read};
 use crate::scene::animate;
 use crate::scene::tree::{Node, Tree};
 use crate::show::files;
-use crate::show::look::{GROUND_BOTTOM, GROUND_TOP};
+use crate::show::look::{GROUND_BOTTOM, GROUND_TOP, me};
 use crate::show::pane::Way;
 use glam::{DMat4, DVec3};
 use rayon::prelude::*;
@@ -27,9 +27,9 @@ const SMOOTHEST: usize = 16;
 pub struct Options {
     pub width: usize,
     pub height: usize,
-    camera: Option<String>,
-    eye: Option<DVec3>,
-    look: Option<DVec3>,
+    pub camera: Option<String>,
+    pub eye: Option<DVec3>,
+    pub look: Option<DVec3>,
     fov: Option<f64>,
     pub play: Option<String>,
     pub time: Option<f64>,
@@ -222,7 +222,7 @@ pub fn open(path: &Path) -> Result<File, String> {
     let file = opened.file.ok_or(format!("{name} is empty"))?;
     let refused = file.refused();
     if !refused.is_empty() && !crate::fault("refuse") {
-        return Err(format!("{name} requires {}, which e3d does not support", refused.join(", ")));
+        return Err(format!("{name} requires {}, which {} does not support", refused.join(", "), me()));
     }
     Ok(file)
 }
@@ -230,8 +230,9 @@ pub fn open(path: &Path) -> Result<File, String> {
 /// Pictures are decoded when a pixel needs them, so a broken one shows only afterwards.
 fn decoded(tree: &Tree) -> Result<(), String> {
     let parts = tree.nodes.iter().flat_map(|n| &n.mesh).flat_map(|m| &m.parts);
-    let broken = parts.flat_map(|p| p.material.textures()).find_map(|t| Some((t.picture.number, t.picture.broken()?)));
-    broken.map_or(Ok(()), |(number, why)| Err(format!("image {number} cannot be decoded: {why}")))
+    // All of them are asked, so that none is left over for the next picture of a session.
+    let broken: Vec<_> = parts.flat_map(|p| p.material.textures()).filter_map(|t| Some((t.picture.number, t.picture.broken()?))).collect();
+    broken.first().map_or(Ok(()), |(number, why)| Err(format!("image {number} cannot be decoded: {why}")))
 }
 
 /// Writes a picture.

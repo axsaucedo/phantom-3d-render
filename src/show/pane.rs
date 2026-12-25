@@ -1,6 +1,6 @@
 //! The terminal while the scene is in it: what is sent to it, what it says, and how it is left.
 
-use super::look::Rgb;
+use super::look::{Rgb, STTY};
 use super::map::Shared;
 use crate::scene::commands::Options;
 use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGSTOP, SIGTERM, SIGTSTP, SIGWINCH};
@@ -166,7 +166,7 @@ fn said(held: &mut Vec<u8>) -> Option<Said> {
 }
 
 fn stty(args: &[&str]) -> Option<String> {
-    let out = Command::new("/bin/stty").args(args).stdin(Stdio::inherit()).stderr(Stdio::null()).output().ok()?;
+    let out = Command::new(STTY).args(args).stdin(Stdio::inherit()).stderr(Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
@@ -183,6 +183,11 @@ struct Folder {
     _lock: File,
 }
 
+/// Why the terminal cannot get a file. src/help.rs says what to do about it.
+fn nowhere(folder: &Path, why: &dyn std::fmt::Display) -> String {
+    format!("there is no place for pictures in {}: {why}", folder.display())
+}
+
 /// What is removed if the program has to end while it still waits for something.
 static LEFT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -195,7 +200,7 @@ impl Folder {
             let path = above.join(format!("e3d-view-{}-{time:x}", std::process::id()));
             match std::fs::DirBuilder::new().mode(0o700).create(&path) {
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                made => made.map_err(|e| format!("cannot make {}: {e}", path.display()))?,
+                made => made.map_err(|e| nowhere(&path, &e))?,
             }
             // Another view may take it for a left one before it is locked. Then there is a new one.
             if let Ok(lock) = File::open(&path)
@@ -207,7 +212,7 @@ impl Folder {
                 return Ok(Folder { path, _lock: lock });
             }
         }
-        Err(format!("cannot keep a folder in {}", above.display()))
+        Err(nowhere(&above, &"its folders are taken"))
     }
 }
 
@@ -381,7 +386,7 @@ impl Pane {
         }
         let folder = Folder::new()?;
         let (test, none) = (folder.path.join("test"), folder.path.join("none"));
-        std::fs::write(&test, [0; 3]).map_err(|e| format!("cannot write into {}: {e}", folder.path.display()))?;
+        std::fs::write(&test, [0; 3]).map_err(|e| nowhere(&folder.path, &e))?;
         self.folder = Some(folder);
         let name = |path: &Path| base64(path.to_string_lossy().as_bytes());
         let questions = [(FILE, 'f', name(&test)), (NO_FILE, 'f', name(&none)), (DATA, 'd', "AAAA".into())];
@@ -681,7 +686,7 @@ impl Pane {
             Some(shared) => Ok(shared),
             none => Shared::new(&file).map(|new| none.insert(new)),
         };
-        shared.and_then(|s| s.put(pixels)).map_err(|e| format!("cannot keep a picture of {} bytes in {}: {e}", pixels.len(), folder.path.display()))?;
+        shared.and_then(|s| s.put(pixels)).map_err(|e| nowhere(&folder.path, &e))?;
         self.sent += 1;
         Ok(file)
     }

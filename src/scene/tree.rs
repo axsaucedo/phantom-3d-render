@@ -136,6 +136,12 @@ impl Tree {
         names.join("/")
     }
 
+    /// The paths of the first few of these, for an error.
+    pub fn some(&self, nodes: &[usize]) -> String {
+        let more = if nodes.len() > 5 { format!(" and {} more", nodes.len() - 5) } else { String::new() };
+        nodes.iter().take(5).map(|i| self.path(*i)).collect::<Vec<_>>().join(", ") + &more
+    }
+
     pub fn find(&self, path: &str) -> Option<usize> {
         self.find_from(None, path)
     }

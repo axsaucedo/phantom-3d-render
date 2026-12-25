@@ -2,6 +2,14 @@
 name = "e3d"
 version = "0.1.0"
 edition = "2024"
+default-run = "e3d"
+rust-version = "1.90" # the oldest that was tried
+description = "A renderer for glTF scenes that shows them in a terminal pane, and writes pictures, films and numbers"
+license = "MIT"
+repository = "https://github.com/axsaucedo/renderer-3d"
+keywords = ["gltf", "renderer", "terminal", "3d", "kitty"]
+categories = ["command-line-utilities", "graphics", "rendering"]
+include = ["/src", "/examples/*.glb", "/examples/*.scene", "/README.md", "/COMMANDS.md", "/LICENSE"]
 publish = false
 
 [features]
@@ -10,14 +18,16 @@ faults = [] # Planted faults, chosen by E3D_FAULT. Only `make faults` turns this
 [dependencies]
 glam = "0.27"
 memmap2 = "0.9.12"
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSRange", "NSString"] }
-objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDepthStencil", "MTLDevice", "MTLLibrary", "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline", "MTLResource", "MTLTexture", "MTLTypes"] }
 png = "0.18"
 rayon = "1.12"
 signal-hook = "0.4.6"
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] } # 1e999 is out of range and not bad JSON, and the first attribute is the first in the file
 zune-jpeg = "0.5"
+
+[target.'cfg(target_os = "macos")'.dependencies] # Metal, for --gpu
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSRange", "NSString"] }
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDepthStencil", "MTLDevice", "MTLLibrary", "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline", "MTLResource", "MTLTexture", "MTLTypes"] }
 
 [[example]] # A clock for the checks, no part of the program.
 name = "time"
