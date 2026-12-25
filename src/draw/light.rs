@@ -8,21 +8,21 @@ use glam::{DMat4, DVec3};
 use std::f64::consts::PI;
 
 pub struct Lights {
-    lamps: Vec<Lamp>,
-    ambient: f64,
+    pub lamps: Vec<Lamp>,
+    pub ambient: f64,
 }
 
 /// A lamp in the world.
-struct Lamp {
-    kind: Kind,
-    place: DVec3,
+pub struct Lamp {
+    pub kind: Kind,
+    pub place: DVec3,
     /// Where it shines. Of length 1.
-    forward: DVec3,
-    power: DVec3,
-    range: f64,
+    pub forward: DVec3,
+    pub power: DVec3,
+    pub range: f64,
     /// The cosines of the two angles of a spot.
-    inner: f64,
-    outer: f64,
+    pub inner: f64,
+    pub outer: f64,
 }
 
 /// Light that leaves a surface towards the eye.

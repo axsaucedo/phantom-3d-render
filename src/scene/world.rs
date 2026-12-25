@@ -201,7 +201,17 @@ impl World {
     /// Does a line. `asker` is the path of the node whose script asks, if one does.
     fn answer(&mut self, line: &str, origin: &Arc<Origin>, asker: Option<&str>) -> Result<Answer, String> {
         let line = line.trim();
-        let words = words(line)?;
+        let mut words = words(line)?;
+        // It goes first, so that it is never the name of a file, and the rest reads as it does without it.
+        let mut gpu = false;
+        if words.first().is_some_and(|w| ["draw", "raw", "at", "save"].contains(&w.as_str())) {
+            gpu = words.iter().any(|w| w == "gpu");
+            words.retain(|w| w != "gpu");
+            if words.iter().any(|w| w.starts_with("gpu=")) {
+                return Err("gpu takes no value".into());
+            }
+        }
+        let words = words;
         let command = words.first().map_or("", |w| w);
         let usage = |takes: &str| Err(format!("{command} takes {takes}"));
         match (command, &words[words.len().min(1)..]) {
@@ -265,16 +275,15 @@ impl World {
                 return Ok(Answer::Stepped);
             }
             ("step", _) => return usage("SECONDS"),
+            ("save", _) if gpu => return Err("save does not take 'gpu'".into()),
             ("save", [file]) => self.save(&found(file, origin))?,
             ("save", _) => return usage("a FILE"),
             ("tree", []) => return Ok(Answer::Whole(commands::tree_json(&self.tree))),
             ("tree", [word, ..]) => return Err(format!("tree does not take '{word}'")),
-            // This word is never the name of a file.
-            ("draw" | "raw", [to, ..]) if to == "gpu" => return usage("a place to write to and KEY=VALUE..."),
-            ("draw", [to, more @ ..]) => commands::draw(&self.tree, &options(command, more)?, &found(to, origin))?,
-            ("raw", [to, more @ ..]) => commands::raw(&self.tree, &options(command, more)?, &found(to, origin))?,
+            ("draw", [to, more @ ..]) => commands::draw(&self.tree, &options(command, more, gpu)?, &found(to, origin))?,
+            ("raw", [to, more @ ..]) => commands::raw(&self.tree, &options(command, more, gpu)?, &found(to, origin))?,
             ("draw" | "raw", _) => return usage("a place to write to and KEY=VALUE..."),
-            ("at", [x, y, more @ ..]) => return Ok(Answer::Whole(commands::at(&self.tree, &options(command, more)?, x, y)?.json())),
+            ("at", [x, y, more @ ..]) => return Ok(Answer::Whole(commands::at(&self.tree, &options(command, more, gpu)?, x, y)?.json())),
             ("at", _) => return usage("X Y and KEY=VALUE..."),
             _ => return Err(format!("there is no command {command}")),
         }
@@ -821,13 +830,10 @@ fn found(file: &str, origin: &Origin) -> PathBuf {
     if crate::fault("folder") { file.into() } else { origin.folder.join(file) }
 }
 
-fn options(command: &str, words: &[String]) -> Result<Options, String> {
+fn options(command: &str, words: &[String], gpu: bool) -> Result<Options, String> {
     let mut options = Options::default();
+    options.gpu = gpu;
     for word in words {
-        if word == "gpu" {
-            options.gpu = true;
-            continue;
-        }
         let (name, value) = word.split_once('=').ok_or(format!("{command} does not take '{word}'"))?;
         options.set(command, name, value)?;
     }

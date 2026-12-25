@@ -5,6 +5,7 @@ macOS can keep the GPU from one process, which is how the refusal is checked. Wh
 import hashlib, json, shutil, subprocess
 
 import numpy as np
+from PIL import Image
 
 import gpu, light, shapes
 from tool import CLEAN, E3D, LIMITS, TMP, Made, arrays, ask, run
@@ -51,6 +52,64 @@ def flag():
     yield "at", None if set(got[9]) >= {"node", "distance"} else f"answers {got[9]}"
 
 
+def words():
+    """With the flag every error has the words that it has without, wherever the flag stands, and nothing gets its name."""
+    here = OUT / "words"
+    shutil.rmtree(here, ignore_errors=True)
+    here.mkdir()
+    model = shapes.path_of("Fox")
+    start = lambda *args: subprocess.run([E3D, *map(str, args)], capture_output=True, text=True, env=CLEAN, timeout=120, cwd=here)
+    for args in (["raw", model, "-o"], ["raw", model], ["raw", model, "-o", "x"], ["raw", model, "-o", "x", "--show"], ["raw", model, "-o", "x", "--show", "depht"], ["raw", "-o", "x", "--show", "depth"], ["draw", model, "-o"], ["draw", model, "-o", "x.png", "--smooth", "99"],
+                 ["draw", model, "-o", "x.png", "--size"], ["draw", "none.gltf", "-o", "x.png"], ["at", model, 5], ["at", model, 5, 5, "--camera"], ["at", model, 5, 5, "--camera", "nobody"], ["at", model, "a", 5], ["film", model, "-o"], ["film", model, "-o", "x.mp4", "--fps", "0"], ["view", model, "--nothing", 1]):
+        want = start(*args)
+        got = [start(*args[:i], "--gpu", *args[i:]) for i in range(1, len(args) + 1)]
+        bad = next((g.stderr or "it goes well" for g in got if (g.returncode, g.stdout, g.stderr) != (want.returncode, want.stdout, want.stderr)), None)
+        yield " ".join([args[0], *(str(a) for a in args[1:] if a != model)]), None if want.returncode == 1 and bad is None else f"{bad!r} and not {want.stderr!r}"
+    lines = ["draw", "raw", "raw x", "raw x show=", "raw x show=depth size=9", "raw x y", "draw x.png smooth=99", "at", "at 5", "at 5 5 5", "at 5 a", "at 5 5 camera=nobody"]
+    many = [(line, " ".join([*line.split()[:i], "gpu", *line.split()[i:]])) for line in lines for i in range(1, len(line.split()) + 1)]
+    got = ask(model, [f"later {part}" for pair in many for part in pair])
+    for (line, mine), want, answer in zip(many, got[::2], got[1::2]):
+        yield mine, None if "error" in want and answer == want else f"answers {answer} and not {want}"
+    lines = ["save gpu", "save gpu gpu", "draw gpu=1", "raw gpu=1 show=depth", "raw gpu= show=depth", "save gpu=1"]
+    program = subprocess.run([E3D, "run", model], input="\n".join(lines) + "\n", capture_output=True, text=True, env=CLEAN, timeout=120, cwd=here)
+    for line, answer in zip(lines, program.stdout.splitlines()[1:]):
+        yield line, None if "error" in json.loads(answer) else f"answers {answer}"
+    out = start("raw", model, "-o", "--gpu=1", "--show", "depth")
+    yield "-o --gpu=1", refused(out, "gpu")
+    yield "nothing is written", same(sorted(p.name for p in here.iterdir()), [])
+
+
+def limits():
+    """Cut-outs whose alpha is the limit, to the last bit, or one bit below it. Factor, corners and texture are multiplied in 64 bits and rounded once."""
+    rng = np.random.default_rng(20261225)
+    texels = rng.integers(60, 256, 38) / 255
+    alphas = [(1, 0.5, 1), (1, 0.1, 1), (1, 0.3, 1), (1, 0.7, 1), (1, 0.9, 1), (1, 1, 1), (0.7, 0.5, 1), (0.7, 0.9, 1), (0.3, 0.1, 1), (1, 1, 128 / 255), (0.7, 1, 77 / 255), (0.9, 0.3, 200 / 255)]
+    alphas += [(round(float(f), 2), float(v), float(t)) for f, v, t in zip(rng.uniform(0.3, 1, 38), rng.uniform(0.3, 1, 38), texels)]
+    nodes, materials, images, corners = [], [], [], [[-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]]
+    for i, (factor, corner, texel) in enumerate([a for a in alphas for _ in (0, 1)]):
+        exact = np.float32(factor * float(np.float32(corner)) * texel)
+        least = float(exact if i % 2 == 0 else np.nextafter(exact, np.float32(2)))
+        nodes.append({"mesh": i, "translation": [i % 10 - 4.5, 4.5 - i // 10, 0]})
+        materials.append({"alphaMode": "MASK", "alphaCutoff": least, "pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, factor], "baseColorTexture": {"index": i}}})
+        images.append(light.png(np.full((3, 3, 4), [200, 100, 50, round(texel * 255)], np.uint8)))
+    made = Made(nodes, materials=materials, textures=[{"source": i} for i in range(len(nodes))])
+    made.json["images"] = [{"bufferView": made.view(p), "mimeType": "image/png"} for p in images]
+    for i, (_, corner, _) in enumerate([a for a in alphas for _ in (0, 1)]):
+        made.mesh(corners, [[0, 1, 2], [0, 2, 3]], i, COLOR_0=made.add([[1, 1, 1, corner]] * 4, "VEC4"), TEXCOORD_0=made.add([[0.1, 0.2], [3.7, 0.3], [2.9, 4.1], [0.3, 3.3]], "VEC2"))
+    file = made.save("limits", OUT)
+    view = "show=node size=640x640 eye=0.13,0.21,13 look=0,0,0"
+    ask(file, [f'raw "{OUT}/limits-gpu" {view} gpu', f'raw "{OUT}/limits-soft" {view}'])
+    mine, soft = arrays(OUT / "limits-gpu")["node"], arrays(OUT / "limits-soft")["node"]
+    # The eye looks at the middle, and hardly from the side.
+    for i in range(len(nodes)):
+        x, y = (int(round(320 + p / 13 * 320 / np.tan(np.pi / 8))) for p in (nodes[i]["translation"][0], -nodes[i]["translation"][1]))
+        at = (slice(y - 15, y + 15), slice(x - 15, x + 15))
+        seen, want = np.count_nonzero(mine[at] >= 0), np.count_nonzero(soft[at] >= 0)
+        factor, corner, texel = alphas[i // 2]
+        name = f"{factor} x {corner:.3g} x {round(texel * 255)}/255, {'the limit itself' if i % 2 == 0 else 'a bit below'}"
+        yield name, None if seen == want == (900 if i % 2 == 0 else 0) else f"{seen} of 900 samples, and {want} without the flag"
+
+
 def points():
     """`at` has to say what `raw` says there, and what the software renderer says. Pixels in the middle of a surface, so that no edge has a say."""
     for name in ("DamagedHelmet", "Fox", "AlphaBlendModeTest", "Sponza", "CesiumMan"):
@@ -90,25 +149,89 @@ def broken():
     half = light.png(light.COLORS)[:120]
     square, uv = [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 0], [1, 0], [1, 1], [0, 1]]
     use = {"index": 0}
-    looks = {"base": {"pbrMetallicRoughness": {"baseColorTexture": use}}, "cut": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "normal": {"normalTexture": use}}
+    looks = {"base": {"pbrMetallicRoughness": {"baseColorTexture": use}}, "cut": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "cut away": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "normal": {"normalTexture": use}}
     for name, look in looks.items():
         # A plain square hides the right half.
         made = Made([{"mesh": 0}, {"mesh": 1, "translation": [1, 0, 0.5]}], materials=[look, {}], textures=[{"source": 0}])
         made.json["images"] = [{"bufferView": made.view(half), "mimeType": "image/png"}]
         for material in (0, 1):
-            made.mesh(square, [[0, 1, 2], [0, 2, 3]], material, TEXCOORD_0=made.add(uv, "VEC2"))
+            # The corners of the second one cut it out everywhere, and only the texture could say so.
+            more = {"COLOR_0": made.add([[1, 1, 1, 0.2]] * 4, "VEC4")} if name == "cut away" else {}
+            made.mesh(square, [[0, 1, 2], [0, 2, 3]], material, TEXCOORD_0=made.add(uv, "VEC2"), **more)
         file, to = made.save(f"broken-{name}", OUT), OUT / f"broken-{name}"
         shutil.rmtree(to, ignore_errors=True)
         view = "size=60x40 eye=0,0,4 look=0,0,0"
         lines = [f'raw "{to}/a" show=depth {view} gpu', f'raw "{to}/b" show=normal {view} gpu', f"at 20 20 {view} gpu", f"at 35 20 {view} gpu", f'raw "{to}/c" show=node {view} gpu', f'raw "{to}/d" show=normal {view} eye=9,0,4 look=9,0,0 gpu', f'raw "{to}/e" show=node {view} eye=9,0,4 look=9,0,0']
         got = ask(file, lines)
-        needs = {"base": "", "cut": "abce", "normal": "bc"}[name]
+        needs = {"base": "", "cut": "abce", "cut away": "abce", "normal": "bc"}[name]
         # Letters: raw depth, raw normal, at on it, at on what hides it, raw node.
         for key, line, answer in zip("abcxe", ["depth", "normal", "at on it", "at beside it", "node after all that"], got):
             wants = key in needs
             yield f"{name}: {line}", None if ("image 0" in answer.get("error", "")) == wants and ("error" in answer) == wants else f"answers {answer}"
         yield f"{name}: out of sight", None if got[5:] == [{"ok": True}] * 2 else f"answers {got[5:]}"
         yield f"{name}: no folder where it failed", same({p.name for p in to.iterdir()}, {k for k in "abcde" if {"c": "e"}.get(k, k) not in needs and k != "e"} | {"d", "e"})
+
+
+def exact():
+    """What is the same at the three corners is the same number in the middle, and a factor of 1 or 0 is one. Seen from the side, so that no two shares are alike."""
+    white = {"index": 0}
+    plain = {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 1, "roughnessFactor": 1}
+    maps = {"baseColorTexture": white, "metallicRoughnessTexture": white}
+    # The factors, the colour at the corners, and what raw has to show.
+    looks = {
+        "all ones": ({"pbrMetallicRoughness": plain, "emissiveFactor": [1, 1, 1]}, 1, {"base": 1, "metal": 1, "rough": 1, "emit": 1, "diffuse": 0}),
+        "white textures": ({"pbrMetallicRoughness": plain | maps, "emissiveFactor": [1, 1, 1], "emissiveTexture": white, "occlusionTexture": white}, 1, {"base": 1, "metal": 1, "rough": 1, "emit": 1, "diffuse": 0}),
+        "colours at the corners": ({"pbrMetallicRoughness": plain | maps}, 0.3, {"base": np.float32(0.3), "metal": 1, "emit": 0}),
+        "nothing": ({"pbrMetallicRoughness": maps | {"baseColorFactor": [0, 0, 0, 1], "metallicFactor": 0, "roughnessFactor": 0}, "occlusionTexture": white}, 0.7, {"base": 0, "metal": 0, "rough": 0, "emit": 0, "diffuse": 0}),
+        "without occlusion, all ambient light": ({"pbrMetallicRoughness": plain | maps | {"metallicFactor": 0}, "occlusionTexture": white | {"strength": 0.7}}, 1, {"base": 1, "metal": 0}),
+    }
+    for name, (look, colour, wants) in looks.items():
+        made = Made([{"mesh": 0}], materials=[look], textures=[{"source": 0}])
+        made.json["images"] = [{"bufferView": made.view(light.png(np.full((3, 5, 4), 255, np.uint8))), "mimeType": "image/png"}]
+        points = [[-9, -7, -3], [11, -8, 2], [10, 9, 1], [-8, 11, -2.5]]
+        made.mesh(points, [[0, 1, 2], [0, 2, 3]], 0, COLOR_0=made.add([[colour] * 4] * 4, "VEC4"), TEXCOORD_0=made.add([[0.1, 0.2], [3.7, 0.3], [2.9, 4.1], [0.3, 3.3]], "VEC2"), NORMAL=made.add([[0.6, 0, 0.8]] * 4, "VEC3"))
+        file, folder = made.save(f"exact-{name.replace(' ', '-').replace(',', '')}", OUT), OUT / "exact"
+        ask(file, [f'raw "{folder}" show={",".join([*wants, "normal"])} size=320x200 eye=0.3,0.2,6 look=0.1,0,0 gpu'])
+        got = arrays(folder)
+        for key, want in wants.items():
+            yield f"{name}: {key}", None if np.all(got[key] == want) else f"{np.min(got[key])!r} to {np.max(got[key])!r}, and not {want!r}"
+        yield f"{name}: one direction", None if len(np.unique(got["normal"].reshape(-1, 3), axis=0)) == 1 else "there are several"
+
+
+def needed():
+    """Each texture of a material broken in turn: the GPU tells of it where the software renderer does, in one session, and that one is started anew for each question."""
+    half, names = light.png(light.COLORS)[:120], ["depth", "normal", "base", "emit", "diffuse", "light"]
+    slots = {"baseColorTexture": 0, "metallicRoughnessTexture": 0, "normalTexture": 1, "occlusionTexture": 1, "emissiveTexture": 1}
+    for unlit in (False, True):
+        for slot, outside in slots.items():
+            look = {slot: {"index": 0}} if outside else {"pbrMetallicRoughness": {slot: {"index": 0}}}
+            made = Made([{"mesh": 0}], materials=[look | {"emissiveFactor": [1, 1, 1]} | ({"extensions": {"KHR_materials_unlit": {}}} if unlit else {})], textures=[{"source": 0}], extensionsUsed=["KHR_materials_unlit"])
+            made.json["images"] = [{"bufferView": made.view(half), "mimeType": "image/png"}]
+            made.mesh([[-1, -1, 0], [1, -1, 0], [1, 1, 0]], [[0, 1, 2]], 0, TEXCOORD_0=made.add([[0, 0], [1, 0], [1, 1]], "VEC2"))
+            file, to = made.save(f"needed-{slot}-{unlit}", OUT), OUT / "needed"
+            lines = [f'raw "{to}" show={name} size=32x20' for name in names] + [f'draw "{to}.png" size=32x20']
+            mine, soft = ask(file, [f"{line} gpu" for line in lines]), [ask(file, [line])[0] for line in lines]
+            yield f"{slot}{', unlit' if unlit else ''}", next((f"{n}: {a} and not {b}" for n, a, b in zip([*names, "draw"], mine, soft) if a != b), None)
+
+
+def finished():
+    """Pictures beside those of the software renderer: every kind of smoothing, tiles, one background, exposure, and more lamps than one piece of work takes."""
+    rng = np.random.default_rng(5)
+    lamps = [{"type": "point", "intensity": 0.05, "color": rng.uniform(0, 1, 3).tolist()} for _ in range(300)]
+    nodes = [{"translation": [*rng.uniform(-3, 3, 2).tolist(), 2.0], "extensions": {"KHR_lights_punctual": {"light": i}}} for i in range(300)]
+    made = Made([{"mesh": 0}, *nodes], extensionsUsed=["KHR_lights_punctual"], extensions={"KHR_lights_punctual": {"lights": lamps}})
+    made.mesh([[-4, -4, 0], [4, -4, 0], [4, 4, 0], [-4, 4, 0]], [[0, 1, 2], [0, 2, 3]], 0)
+    helmet, many = shapes.path_of("DamagedHelmet"), made.save("lamps", OUT)
+    some = {"smooth 1": (helmet, "size=320x200 smooth=1"), "smooth 3": (helmet, "size=320x200 smooth=3"), "smooth 16": (helmet, "size=100x70 smooth=16"), "tiles of whole pixels": (helmet, "size=1400x700 smooth=3"),
+            "one pixel": (helmet, "size=1x1 smooth=5"), "wide": (helmet, "size=9000x4 smooth=2"), "a background": (helmet, "size=300x200 background=0.2,0.5,1.5 exposure=0.4"), "exposure 0": (helmet, "size=30x20 exposure=0"),
+            "300 lamps": (many, "size=1100x700 eye=0,0,6 look=0,0,0"), "nothing in sight": (helmet, "size=301x207 eye=0,0,9 look=0,0,99")}
+    for name, (file, words) in some.items():
+        a, b = OUT / "finished-gpu.png", OUT / "finished-soft.png"
+        ask(file, [f'draw "{a}" {words} gpu', f'draw "{b}" {words}'])
+        a, b = (np.asarray(Image.open(f).convert("RGB")).astype(int) for f in (a, b))
+        far = np.abs(a - b).max(-1)
+        least = far.size if far.size < 100 or name in ("nothing in sight", "exposure 0") else 0.99 * far.size
+        yield name, None if a.shape == b.shape and np.count_nonzero(far <= 1) >= least else f"{np.count_nonzero(far > 1)} of {far.size} pixels are more than a step off, the worst {far.max()}"
 
 
 def without():
@@ -135,7 +258,12 @@ def checks():
     OUT.mkdir(parents=True)
     gpu.build()
     yield "the option where it belongs, and nowhere else", "own", flag()
+    yield "the same words with the flag and without", "own", words()
+    yield "cut-outs whose alpha is the limit", "own", limits()
     yield "at says what raw says, and the software renderer", "own", points()
     yield "pictures of more than one tile", "own", tiles()
     yield "a broken picture, where it is needed and where not", "own", broken()
+    yield "what is the same everywhere stays one number", "own", exact()
+    yield "a broken texture counts for what needs it", "own", needed()
+    yield "finished pictures", "own", finished()
     yield "a Mac whose GPU is out of reach", "own", without()
