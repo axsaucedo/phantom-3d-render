@@ -151,6 +151,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-metal",
  "png",
+ "serde_json",
  "zune-jpeg",
 ]
 

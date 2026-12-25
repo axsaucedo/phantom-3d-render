@@ -85,7 +85,6 @@ pub struct Pictures {
     places: HashMap<*const Picture, [u32; 4]>,
     /// The same pictures for the sampler, by whether they are colours.
     samplers: HashMap<(*const Picture, bool), u32>,
-    pub bytes: usize,
 }
 
 impl Pictures {
@@ -120,7 +119,7 @@ impl Pictures {
             }
         }
         let curve: Vec<f32> = (0..256).map(|i| i as f64 / 255.0).chain((0..65536).map(|i| i as f64 / 65535.0)).map(|c| linear(c) as f32).collect();
-        Pictures { bytes: texels.len() * 4, texels: gpu.buffer(&texels), curve: gpu.buffer(&curve), places, samplers }
+        Pictures { texels: gpu.buffer(&texels), curve: gpu.buffer(&curve), places, samplers }
     }
 }
 
