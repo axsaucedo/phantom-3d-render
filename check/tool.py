@@ -59,6 +59,16 @@ def terminal(*args, env={}, size=(40, 100), timeout=60):
     return got.decode().replace("\r\n", "\n"), code
 
 
+def usage(pid):
+    """What the kernel counts for a process: bytes written to the disk, seconds of processor, bytes of memory."""
+    import ctypes
+
+    system, box, tick = ctypes.CDLL("/usr/lib/libSystem.dylib"), (ctypes.c_uint64 * 64)(), (ctypes.c_uint32 * 2)()
+    assert system.proc_pid_rusage(pid, 4, box) == 0, f"no process {pid}"
+    system.mach_timebase_info(tick)
+    return box[19], (box[2] + box[3]) * tick[0] / tick[1] / 1e9, box[8]
+
+
 class start:
     """`e3d run` that stays open: call it with a line to get the answer. `opened` is the answer to opening the scene."""
 

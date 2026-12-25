@@ -5,6 +5,7 @@
 //! wants it. Nothing here needs unsafe code: stty sets the terminal and knows its size.
 
 use super::look::{BRIGHT, DIM, Look, MOVE, Rgb, State, clean, ease};
+use super::map::Shared;
 use super::stage::Stage;
 use crate::scene::commands::Options;
 use std::io::{IsTerminal, Read, Write};
@@ -172,6 +173,7 @@ struct Pane {
     /// The number of our picture in the terminal. ph gives it one of its own.
     number: u32,
     folder: PathBuf,
+    files: [Option<Shared>; FILES],
     /// Pictures sent so far.
     sent: usize,
     pictures: bool,
@@ -220,10 +222,10 @@ impl Pane {
         let folder = std::env::temp_dir().join(format!("e3d-view-{id}"));
         std::fs::create_dir_all(&folder).map_err(|e| format!("cannot make {}: {e}", folder.display()))?;
         // A cell is about twice as high as wide, if the terminal does not say.
-        let pane = Pane { before, number: 0x0e_3000 | (id & 0xfff), folder, sent: 0, pictures: false, cell: (10, 20), size, shown: vec![] };
+        let pane = Pane { before, number: 0x0e_3000 | (id & 0xfff), folder, files: Default::default(), sent: 0, pictures: false, cell: (10, 20), size, shown: vec![] };
         stty(&["raw", "-echo"]).ok_or("view cannot set the terminal")?;
         // The last question is one that every terminal answers, so nobody waits long for one that shows no pictures.
-        let test = pane.folder.join("0.rgb");
+        let test = pane.folder.join("test");
         std::fs::write(&test, [0; 3]).map_err(|e| format!("cannot write {}: {e}", test.display()))?;
         write(&format!("\x1b[?1049h\x1b[?25l\x1b[2J\x1b_Ga=q,U=1,i={},s=1,v=1,f=24,t=f;{}\x1b\\\x1b[16t\x1b[c", pane.number, base64(test.to_string_lossy().as_bytes())))?;
         Ok(pane)
@@ -247,10 +249,14 @@ impl Pane {
             return Ok(self.halves(columns, pixels));
         }
         let file = self.folder.join(format!("{}.rgb", self.sent % FILES));
-        std::fs::write(&file, pixels).map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+        let shared = match &mut self.files[self.sent % FILES] {
+            Some(shared) => Ok(shared),
+            none => Shared::new(&file).map(|new| none.insert(new)),
+        };
+        shared.and_then(|s| s.put(pixels)).map_err(|e| format!("cannot keep a picture of {} bytes in {}: {e}", pixels.len(), self.folder.display()))?;
         self.sent += 1;
         let name = base64(file.to_string_lossy().as_bytes());
-        Ok(format!("\x1b_Ga=T,U=1,q=2,i={},f=24,s={},v={},c={columns},r={rows},t=f;{name}\x1b\\", self.number, options.width, options.height))
+        Ok(format!("\x1b_Ga=T,U=1,q=2,i={},f=24,s={},v={},c={columns},r={rows},S={},t=f;{name}\x1b\\", self.number, options.width, options.height, pixels.len()))
     }
 
     /// The cells that stand for the picture. They stay when the next one comes.

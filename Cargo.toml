@@ -9,6 +9,7 @@ faults = [] # Planted faults, chosen by E3D_FAULT. Only `make faults` turns this
 
 [dependencies]
 glam = "0.27"
+memmap2 = "0.9.12"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSRange", "NSString"] }
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLBlitCommandEncoder", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDepthStencil", "MTLDevice", "MTLLibrary", "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline", "MTLResource", "MTLTexture", "MTLTypes"] }
@@ -22,7 +23,7 @@ name = "time"
 path = "check/time.rs"
 
 [lints.rust]
-unsafe_code = "deny" # and only src/gpu/metal.rs may allow it, see `make lint`
+unsafe_code = "deny" # and only src/gpu/metal.rs and src/show/map.rs may allow it, see `make lint`
 
 [profile.release]
 lto = "fat"

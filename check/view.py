@@ -10,7 +10,7 @@ from PIL import Image
 
 from film import street
 from look import COLOUR, NEON, PLAIN, mixed
-from tool import ASSETS, CLEAN, E3D, TMP, Made, ask, run
+from tool import ASSETS, CLEAN, E3D, TMP, Made, ask, run, usage
 
 MODELS = ASSETS / "samples/Models"
 MAN, TRUCK = (MODELS / f"{name}/glTF/{name}.gltf" for name in ("CesiumMan", "CesiumMilkTruck"))
@@ -107,6 +107,8 @@ class Terminal:
             elif keys.get(b"a") == b"T" and keys.get(b"t") == b"f" and keys.get(b"f") == b"24":
                 size = (int(keys[b"s"]), int(keys[b"v"]))
                 pixels = Path(base64.b64decode(m[2]).decode()).read_bytes()
+                # A file may be longer than its picture. The command says then how many bytes count, and Ghostty refuses it without that.
+                pixels = pixels[: int(keys[b"S"])] if b"S" in keys else pixels
                 if len(pixels) == size[0] * size[1] * 3:
                     self.pictures.append((time.time(), size, pixels, (int(keys[b"c"]), int(keys[b"r"]))))
         # A command may still be coming in.
@@ -134,6 +136,10 @@ class Terminal:
             os.kill(self.pid, signal.SIGKILL)
             self.listen(20)  # a program cannot end before somebody has read what it said
         return code
+
+    def child(self):
+        """The number of e3d itself, which the shell of `view` has started."""
+        return int(subprocess.run(["/usr/bin/pgrep", "-P", str(self.pid), "-x", E3D.name], capture_output=True, text=True).stdout)
 
     def close(self):
         os.close(self.fd)
@@ -640,6 +646,33 @@ def line():
         t.close()
 
 
+def memory():
+    """The files of the pictures are memory: they are written once, and after that the disk hears nothing of them."""
+    t = view(street("view"))
+    t.listen(30, lambda: len(t.pictures) > 16)
+    before, count = usage(t.child())[0], len(t.pictures)
+    t.listen(4)
+    written, count = usage(t.child())[0] - before, len(t.pictures) - count
+    yield "pictures go on and nothing is written to the disk", None if count > 10 and written < 100_000 else f"{written} bytes for {count} pictures"
+    lengths = lambda: {f: f.stat().st_size for f in (FOLDER / "files").rglob("*.rgb")}
+    before = lengths()
+    t.resize(12, 40)
+    t.settle(0.1, 1)
+    t.listen(1)
+    after = lengths()
+    yield "a smaller picture makes no file shorter, since a terminal may have it mapped", None if before and all(after.get(f, 0) >= n for f, n in before.items()) else f"{before} then {after}"
+    t.resize(40, 140)
+    t.listen(1.5)
+    t.key(" ")
+    _, size, picture, _ = t.settle()
+    at = re.search(r"(\d+\.\d\d) s", t.screen().row(39))
+    ask(street("view"), [f"step {at[1]}", f'draw "{FOLDER / "large.png"}" size={size[0]}x{size[1]} threads=2'])
+    yield "a larger one is whole", same(picture, Image.open(FOLDER / "large.png").convert("RGB").tobytes())
+    t.key("q")
+    yield "q ends it", None if t.ended() == 0 else "it does not"
+    t.close()
+
+
 def refused():
     out = run("view", TRUCK)
     good = out.returncode == 1 and not out.stdout and out.stderr.count("\n") == 1 and "terminal" in out.stderr
@@ -662,4 +695,5 @@ def checks():
     yield "the motion of LOOK.md", "own", motion()
     yield "a scene file with a script", "own", living()
     yield "the line under the picture", "own", line()
+    yield "pictures are memory and not files on the disk", "program", memory()
     yield "where it cannot run", "own", refused()
