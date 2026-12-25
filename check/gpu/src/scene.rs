@@ -99,3 +99,147 @@ impl Scene {
         Ok(out)
     }
 
+    /// The grid and the sides are those of `Frame::new` and `Frame::face`.
+    fn faces(&self) -> Vec<Face> {
+        let (shapes, view) = (&self.shapes, &self.view);
+        let far = shapes.points.iter().map(|p| p.distance(view.eye) + view.eye.length()).filter(|d| d.is_finite()).fold(1e-100, f64::max);
+        let grid = (40.0 - far.log2().ceil()).exp2();
+        let mut out = vec![];
+        for (i, triangle) in shapes.triangles.iter().enumerate() {
+            let seen = triangle.points.map(|p| (view.seen(shapes.points[p as usize]) * grid).round() / grid);
+            let [a, b, c] = if view.flat { seen.map(|p| p.truncate().extend(1.0)) } else { seen };
+            let edges = [b.cross(c), c.cross(a), a.cross(b)];
+            let side = a.dot(edges[0]);
+            if !(side.abs() > 0.0 && side.is_finite()) || side < 0.0 && !shapes.parts[triangle.part as usize].material.double_sided {
+                continue;
+            }
+            let flat = self.clipped(seen).into_iter().map(|p| self.sample(p));
+            let (low, high) = flat.fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+            out.push(Face { triangle: i, seen, edges: edges.map(|e| e * side.signum()), side: side.abs(), front: side.signum(), low, high });
+        }
+        out
+    }
+
+    /// The part of a triangle that is not behind the eye. Nearer than half the near plane nothing is drawn.
+    fn clipped(&self, seen: [DVec3; 3]) -> Vec<DVec3> {
+        let inside = |p: DVec3| if self.view.flat { 1.0 } else { p.z - self.view.near / 2.0 };
+        let mut out = vec![];
+        for (i, a) in seen.iter().enumerate() {
+            let b = seen[(i + 1) % 3];
+            if inside(*a) >= 0.0 {
+                out.push(*a);
+            }
+            if (inside(*a) >= 0.0) != (inside(b) >= 0.0) {
+                out.push(a.lerp(b, inside(*a) / (inside(*a) - inside(b))));
+            }
+        }
+        out
+    }
+
+    /// Where a point is in the picture, in samples from the top left.
+    fn sample(&self, p: DVec3) -> DVec2 {
+        let half = DVec2::new(self.view.tall * self.size.x / self.size.y, self.view.tall);
+        (p.truncate() / if self.view.flat { 1.0 } else { p.z } / half * DVec2::new(1.0, -1.0) + 1.0) * self.size / 2.0
+    }
+
+    /// Through a place of the picture, 1 metre forward.
+    pub fn ray(&self, at: DVec2) -> DVec3 {
+        let (w, h, tall) = (self.size.x, self.size.y, self.view.tall);
+        DVec3::new((at.x / w * 2.0 - 1.0) * tall * w / h, (1.0 - at.y / h * 2.0) * tall, 1.0)
+    }
+
+    /// The triangles that may cover a place or be within a step of it.
+    pub fn near(&self, at: DVec2) -> Vec<usize> {
+        let tile = (at / TILE as f64).floor();
+        let list = &self.tiles[tile.y as usize * (self.size.x as usize).div_ceil(TILE) + tile.x as usize];
+        let close = |f: &Face| at.cmpge(f.low - 0.01).all() && at.cmple(f.high + 0.01).all();
+        list.iter().map(|f| *f as usize).filter(|f| close(&self.faces[*f])).collect()
+    }
+
+    /// The plane of a triangle at a place, inside it or not.
+    pub fn on(&self, face: usize, at: DVec2) -> Hit {
+        let (f, ray) = (&self.faces[face], self.ray(at));
+        // In the order of e3d, to the last bit.
+        let inner = DVec3::from(f.edges.map(|e| e.x * ray.x + (e.y * ray.y + e.z)));
+        let share = inner / (inner.x + inner.y + inner.z);
+        let [b, c] = [share.y, share.z].map(|s| f64::from(s as f32));
+        Hit { face, z: share.dot(DVec3::from(f.seen.map(|p| p.z))), share: [1.0 - b - c, b, c] }
+    }
+
+    pub fn place(&self, hit: &Hit) -> Place<'_> {
+        let triangle = &self.shapes.triangles[self.faces[hit.face].triangle];
+        Place { shapes: &self.shapes, drawn: &self.shapes.parts[triangle.part as usize], corners: triangle.points, share: hit.share }
+    }
+
+    pub fn alpha(&self, face: usize) -> Alpha {
+        self.shapes.parts[self.shapes.triangles[self.faces[face].triangle].part as usize].material.alpha
+    }
+
+    /// Everything at a place that is not cut out, the nearest first, and of two at the same depth the first in the file.
+    pub fn hits(&self, near: &[usize], at: DVec2) -> Vec<Hit> {
+        let ray = self.ray(at);
+        let own = |e: DVec3| e.x > 0.0 || (e.x == 0.0 && (e.y > 0.0 || (e.y == 0.0 && e.z > 0.0)));
+        let inside = |f: &Face| f.edges.iter().all(|e| (e.x * ray.x + (e.y * ray.y + e.z), own(*e)) > (0.0, false));
+        let there = near.iter().filter(|f| inside(&self.faces[**f])).map(|f| self.on(*f, at));
+        let mut out: Vec<Hit> = there.filter(|h| !matches!(self.alpha(h.face), Alpha::Mask(_)) || !cut(self.alpha(h.face), || self.place(h).base().w)).collect();
+        out.sort_by(|a, b| a.z.total_cmp(&b.z).then(a.face.cmp(&b.face)));
+        out
+    }
+
+    pub fn within(&self, z: f64) -> bool {
+        z >= self.view.near && z <= self.view.far
+    }
+
+    pub fn node(&self, face: usize) -> i32 {
+        self.rows[self.shapes.parts[self.shapes.triangles[self.faces[face].triangle].part as usize].node]
+    }
+
+    /// The light where nothing is, as `Options::ground`.
+    pub fn ground(&self, row: f64) -> DVec3 {
+        let [top, bottom] = [GROUND_TOP, GROUND_BOTTOM].map(|c| DVec3::from(c.map(|c| linear(f64::from(c) / 255.0))));
+        self.background.unwrap_or(top.lerp(bottom, row / self.size.y))
+    }
+
+    /// By how much a depth may be off: some last places, and what its slope adds over the step, but never past the triangle.
+    pub fn give(&self, hit: &Hit) -> f64 {
+        let (f, pixel) = (&self.faces[hit.face], 2.0 * self.view.tall / self.size.y);
+        let depths = f.seen.map(|p| p.z);
+        let mix = |v: [f64; 3]| (f.edges[0] * v[0] + f.edges[1] * v[1] + f.edges[2] * v[2]) / f.side;
+        let slope = if self.view.flat { mix(depths).truncate().length() } else { mix([1.0; 3]).truncate().length() * hit.z * hit.z } * pixel * self.limits.aside;
+        let room = depths.iter().map(|z| (z - hit.z).abs()).fold(0.0, f64::max);
+        self.limits.depth * if self.view.flat { self.view.far.min(f64::MAX) } else { hit.z } + slope.min(room)
+    }
+
+    /// The nearest place inside a triangle, if a step reaches it.
+    pub fn into(&self, face: usize, at: DVec2) -> Option<DVec2> {
+        let seen = self.faces[face].seen;
+        if !self.view.flat && seen.iter().any(|p| p.z < self.view.near) {
+            return None;
+        }
+        let corners = seen.map(|p| self.sample(p));
+        let on = |i: usize| {
+            let (a, b) = (corners[i], corners[(i + 1) % 3]);
+            a.lerp(b, ((at - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0))
+        };
+        let nearest = [on(0), on(1), on(2)].into_iter().min_by(|p, q| p.distance(at).total_cmp(&q.distance(at)))?;
+        // A little further, off the edge.
+        Some(nearest.lerp((corners[0] + corners[1] + corners[2]) / 3.0, 1e-6)).filter(|p| p.distance(at) <= self.limits.aside)
+    }
+
+    /// Is an edge of it, or of a hole in it, so close that a step may cross it?
+    pub fn edgy(&self, face: usize, at: DVec2) -> bool {
+        let (ray, pixel) = (self.ray(at), 2.0 * self.view.tall / self.size.y);
+        matches!(self.alpha(face), Alpha::Mask(_)) || self.faces[face].edges.iter().any(|e| (e.dot(ray) / (e.truncate().length() * pixel)).abs() <= self.limits.aside)
+    }
+}
+
+/// The scene as its lines and `play` leave it.
+pub fn tree(name: &str, asked: &Asked) -> Result<Tree, String> {
+    let mut tree = World::open(name)?.tree().clone();
+    if let Some(play) = asked.get("play") {
+        let (model, number) = animate::find(&tree, None, play)?;
+        let all = tree.nodes[model].animations.clone().ok_or("no animation")?;
+        animate::pose(&mut tree, &all[number], asked.number("time").unwrap_or(0.0));
+    }
+    Ok(tree)
+}
