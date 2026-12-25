@@ -12,7 +12,7 @@ e3d is a 3D engine in the spirit of Godot, for scenes made of glTF models. It ch
 
 *A diagram, made by `docs/walkthrough/diagram.py`. It is the one picture here that no run of e3d gives.*
 
-It is one Rust program. Its parts are folders in `src`. `load` reads a model file, names every error and decodes textures. `scene` holds the tree of nodes, the animations and the scripts. `draw` makes pixels from one pose of that tree, on the processor. `gpu` makes the same picture from the same pose through Metal, if you ask with `--gpu`. It never falls back to the other. `show` puts the pixels into a pane, a PNG or a film, and the answers into a report or JSON.
+It is one Rust program. `src/load` reads a model file, names every error and decodes textures. `src/scene` holds the tree of nodes, the animations and the scripts. `src/draw` makes pixels from one pose of that tree, on the processor. `src/gpu` makes the same picture from the same pose through Metal, if you ask with `--gpu`. It never falls back to the other. `src/show` puts the pixels into a pane, a PNG or a film, and the answers into a report or JSON.
 
 All state is in the tree, in the memory of one process. It is gone when the command ends, unless `save` writes it to a scene file. There is deliberately no window, no editor, no server and no use of the network. The program borrows no renderer, no glTF loader and no scene library: `FORBIDDEN.md` lists what it may not use.
 
@@ -332,7 +332,7 @@ It says `there is no GPU that Metal can use`, and there is no `tmp/none.png`.
 
 ### 19. Watch a large pane on the GPU
 
-Make the pane as large as your screen, then type:
+Make the pane as large as your screen, then paste:
 
 ```sh
 target/release/e3d view scenes/street.scene --gpu --size 1920x1080
