@@ -8,7 +8,6 @@ use crate::draw::texture::{Picture, Texture, linear};
 use crate::draw::view::View;
 use glam::DVec3;
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -20,9 +19,6 @@ const TILE: usize = 2048;
 const TRIANGLES: usize = 500_000;
 const SAMPLES: f64 = 64e6;
 const LAMPS: usize = 40_000_000;
-/// A tile with more layers than this is cut into quarters, down to this side. Where few samples have many layers, the others need not wait for them.
-const LAYERS: usize = 8;
-const LEAST: usize = 256;
 /// The flag of a picture that cannot be decoded, as in draw.metal.
 const BROKEN: u32 = 16;
 /// What the GPU works out, by the names of `raw` and in the order of draw.metal. The rest is worked out here from the depth.
@@ -232,11 +228,8 @@ impl Gpu {
         let layers = !faces.strips[1].numbers.is_empty() && (picture || show.contains(&LIGHT));
         let mut target = self.metal.target(size, room, pictures + 2, layers)?;
         let broken = self.pictures.iter().any(|p| p.1.is_err());
-        let mut tiles: VecDeque<([usize; 2], usize)> = corners(block.size, side).filter(|from| holds(*from, side, only)).map(|from| (from, side)).collect();
-        let mut number = 0;
-        while let Some((from, side)) = tiles.pop_front() {
-            number += 1;
-            if number == 2 && crate::fault("gpu_tile") {
+        for (number, from) in corners(block.size, side).enumerate().filter(|(_, from)| holds(*from, side, only)) {
+            if number == 1 && crate::fault("gpu_tile") {
                 continue;
             }
             // Only what is part of the picture, since nothing else would be counted from 0.
@@ -266,11 +259,6 @@ impl Gpu {
                 tile.layer = FIRST;
                 fill(&mut target, &tile, true, 1)?;
                 let most = target.marks()[pictures] as usize;
-                if most > LAYERS && side > LEAST {
-                    let half = side / 2 / ask.smooth * ask.smooth;
-                    tiles.extend(corners(area, half).map(|at| ([from[0] + at[0], from[1] + at[1]], half)));
-                    continue;
-                }
                 // The count ends this, and it can never be above the number of triangles.
                 if most > faces.strips[1].numbers.len() {
                     return Err(format!("the GPU counts {most} layers of {} see-through surfaces", faces.strips[1].numbers.len()));
