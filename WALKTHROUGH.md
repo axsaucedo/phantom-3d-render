@@ -37,3 +37,52 @@ Without the models, step 1 ends with `There is no file ...CesiumMilkTruck.gltf`.
 ## Feature tour
 
 Type everything from the root of the clone, in a ph pane. Files that you make go into `tmp/`, which git ignores.
+
+### 1. Watch a scene in your pane
+
+```sh
+target/release/e3d view scenes/street.scene
+```
+
+Press the right arrow twice, then space. `+` and `-` go closer and further, space goes on, `q` ends.
+
+![A pane with a white truck that carries a yellow duck, a running man beside it, and a purple line of keys at the bottom](docs/walkthrough/01-view.svg)
+
+*`e3d view` after two turns and a pause, 100 columns by 32 rows, in a pseudo-terminal that says it is a ph pane. A rendering of the program's real output, not a photograph of a window.* *The picture is the one that the program sent. The glow of ph's shader is not in it.*
+
+- **Right:** the truck turns, the man runs, and the camera glides to its new place and settles. After `q` your pane is as it was.
+- **Broken:** the picture jumps or flickers, stays behind after `q`, or a key does nothing.
+
+### 2. Draw a model with textures and metal
+
+```sh
+target/release/e3d draw $S/DamagedHelmet/glTF/DamagedHelmet.gltf -o tmp/helmet.png --eye 1.5,1,2.3 --look 0,0,0
+open tmp/helmet.png
+```
+
+![A worn pilot's helmet with a blue visor, scratched metal and glowing signs](docs/walkthrough/02-helmet.png)
+
+*The file that the command writes, 640x400 pixels.*
+
+- **Right:** scratches and dents look deep, the signs on the visor glow, and the metal has highlights.
+- **Broken:** a flat grey helmet, holes in the surface, or textures in the wrong place.
+
+### 3. Hold a hall beside Blender
+
+```sh
+target/release/e3d draw $S/Sponza/glTF/Sponza.gltf -o tmp/hall.png --eye -8,2,0 --look 5,3,0 --fov 60 --size 480x360 --ambient 0 --smooth 8
+target/release/e3d compare tmp/hall.png docs/walkthrough/04-hall-blender.png -o tmp/difference.png
+```
+
+| e3d | Blender Cycles | the difference |
+|---|---|---|
+| ![A stone hall with arches and coloured curtains, drawn by e3d](docs/walkthrough/03-hall.png) | ![The same hall, drawn by Blender Cycles](docs/walkthrough/04-hall-blender.png) | ![A dark picture with thin bright lines along two arches](docs/walkthrough/05-difference.png) |
+
+*Left and right are the files that the two commands write, 480x360 pixels. The middle one is from Blender Cycles, made earlier in this run with the same camera and the same sun. The hall is dark because both have one sun and no other light. Leave out `--ambient 0` for a brighter one.*
+
+![A report that says different, with a mean of 0.0445 and a largest value of 0.7128](docs/walkthrough/05-compare.svg)
+
+*`e3d compare`, 90 columns. A rendering of the program's real output, not a photograph of a window.*
+
+- **Right:** the mean is 0.0445. 0 is the same picture, 1 is black against white. The hall is the furthest from Blender of the ten models tried; the other nine are below 0.01.
+- **Broken:** a mean above 0.05, or large bright areas in the difference.
