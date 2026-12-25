@@ -5,7 +5,7 @@
 
 uv run holdout/run.py [--intent N] [--gpu] [--detail] [E3D_PATH]      default target/release/e3d
 
-N is 1 to 14 for version 1 and G1 to G6 for the GPU renderer. --gpu asks the questions of intents 2 to 12 again with every
+N is 1 to 14 for version 1, G1 to G6 for the GPU renderer and R1 to R4 for the release. --gpu asks the questions of intents 2 to 12 again with every
 picture drawn by the GPU: their answers are formulas and not the software renderer.
 
 Prints passed of total for each intent. --detail names the failing cases, for the orchestrator only.
@@ -16,7 +16,7 @@ import argparse, collections, concurrent.futures, itertools, json, os, pty, rand
 from pathlib import Path
 import numpy as np
 from PIL import Image
-import broken, gpu, lab, live, motion, screen, surfaces
+import broken, gpu, lab, live, motion, release, screen, surfaces
 from scenes import camera, local, look, node, quat, truth, walk, write
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -521,7 +521,7 @@ def ordinary():
             record(intent, "own", f"a real model in the short form: {name}", attempt(check))
 
 
-INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 5: surfaces.intent5, 6: surfaces.intent6, 7: motion.intent7, 8: live.intent8, 9: live.intent9, 10: screen.intent10, 11: screen.intent11, 12: intent12, 13: screen.intent13, 14: screen.intent14, **gpu.INTENTS}
+INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 5: surfaces.intent5, 6: surfaces.intent6, 7: motion.intent7, 8: live.intent8, 9: live.intent9, 10: screen.intent10, 11: screen.intent11, 12: intent12, 13: screen.intent13, 14: screen.intent14, **gpu.INTENTS, **release.INTENTS}
 if __name__ == "__main__":
     a = argparse.ArgumentParser(); a.add_argument("e3d", nargs="?", default=ROOT / "target" / "release" / "e3d"); a.add_argument("--intent", type=lambda s: s if s in INTENTS else int(s), choices=INTENTS); a.add_argument("--gpu", action="store_true"); a.add_argument("--detail", action="store_true"); a = a.parse_args()
     order = lambda wanted: sorted(wanted, key=lambda i: (isinstance(i, str), i)); GPU = a.gpu
