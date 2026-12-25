@@ -211,3 +211,125 @@ target/release/e3d run < tmp/script-lines
 
 - **Right:** `enter` comes before `ready`. In the first step the child is removed, says `exit` and gets no frame. In the second step only `world` is called. This is the order of Godot.
 - **Broken:** a `frame` of `world/child` after it is removed.
+
+### 12. Find out what is wrong with a file
+
+```sh
+head -c 60000 $S/Duck/glTF-Binary/Duck.glb > tmp/half.glb
+target/release/e3d check $S/Duck/glTF/Duck.gltf $S/SheenChair/glTF/SheenChair.gltf tmp/half.glb
+```
+
+![A report on three files: one good, one with two warnings, one broken](docs/walkthrough/18-check.svg)
+
+*`e3d check`, 90 columns. A rendering of the program's real output, not a photograph of a window.*
+
+- **Right:** a green, a yellow and a red mark. The warnings name what e3d leaves out, and the error names the byte where the file ends. The names are those of the Khronos validator.
+- **Broken:** `tmp/half.glb` counts as good.
+
+### 13. Give it something that cannot work
+
+```sh
+target/release/e3d draw tmp/half.glb -o tmp/half.png
+target/release/e3d draw $S/Duck/glTF/Duck.gltf -o tmp/duck.png --camera nobody
+```
+
+![Two lines with red marks: the file ends inside a chunk, and no node nobody](docs/walkthrough/19-broken.svg)
+
+*Both commands, 110 columns. A rendering of the program's real output, not a photograph of a window.*
+
+- **Right:** one plain line for each, and no `tmp/half.png` or `tmp/duck.png` is written.
+- **Broken:** a crash with many lines, or an empty picture.
+
+### 14. Get the numbers behind a picture
+
+```sh
+target/release/e3d raw $S/Duck/glTF/Duck.gltf -o tmp/numbers --show depth,normal,node
+uv run -q --no-project --with numpy python -c "import numpy; d = numpy.load('tmp/numbers/depth.npy'); print(d.shape, d[200, 320])"
+target/release/e3d at $S/Duck/glTF/Duck.gltf 320 200
+```
+
+![The size of the array and 6.604341, then a report with a distance of 6.604 m](docs/walkthrough/20-raw.svg)
+
+*The second and the third command, 90 columns. A rendering of the program's real output, not a photograph of a window.*
+
+- **Right:** both name the same distance, 6.604. `tmp/numbers` has one file for each word after `--show`, and the names of the nodes.
+- **Broken:** two different distances.
+
+### 15. Use it from another program
+
+```sh
+target/release/e3d at scenes/street.scene 300 105 | cat
+NO_COLOR=1 target/release/e3d check $S/Duck/glTF/Duck.gltf
+```
+
+![Two plain lines of JSON without colours](docs/walkthrough/21-plain.svg)
+
+*Both commands, 90 columns. A rendering of the program's real output, not a photograph of a window.*
+
+- **Right:** plain JSON, one line for each answer, without one colour code. `--json` does the same in a terminal.
+- **Broken:** colours, marks or `[38;2;` in a pipe.
+
+### 16. Watch it where there are no pictures
+
+In a terminal that cannot show pictures, such as the Terminal app of macOS, the same command draws with half blocks. Type it there:
+
+```sh
+target/release/e3d view scenes/street.scene
+```
+
+![The truck, the duck and the man in coarse blocks, with the same line of keys](docs/walkthrough/22-halves.svg)
+
+*`e3d view`, 80 columns by 26 rows, in a pseudo-terminal that answers as one without pictures. A rendering of the program's real output, not a photograph of a window.* *It has not been tried in the Terminal app itself.*
+
+- **Right:** a coarse picture that moves and turns with the same keys. Outside ph the line is purple to blue instead of the neon colour. Make the window small: the picture follows, down to one row.
+- **Broken:** strange letters in place of the picture, or an error when the window gets small.
+
+### 17. See how fast it is
+
+```sh
+time target/release/e3d draw $S/FlightHelmet/glTF/FlightHelmet.gltf -o tmp/flight.png --threads 1
+```
+
+![The name of the picture, and a time of 0.59 seconds](docs/walkthrough/23-time.svg)
+
+*`time e3d draw` in sh, 90 columns. A rendering of the program's real output, not a photograph of a window.* *zsh prints the times in one line.*
+
+- **Right:** about 0.6 seconds for 94,722 triangles on one core, most of it for reading and decoding the textures. The fixed measure of this run, 100,000 triangles at 640x400, takes about 75 ms of processor time a picture. Its limit is 250 ms.
+- **Broken:** several seconds on a quiet machine.
+
+## Try it on your own things
+
+Start with `check` on a model of your own:
+
+```sh
+target/release/e3d check ~/Downloads/model.glb
+```
+
+It reads that file and the textures and data files that it names beside it. It writes nothing, so there is nothing to undo. If it is good, look at it with `view`. That writes a few pictures into the temporary folder of the system while it runs and removes them at the end.
+
+`draw`, `film`, `raw`, `compare -o` and the line `save` write only where you say. They replace a file of that name without asking, so give them a name in `tmp/`. Delete the file to undo it. No command changes a model.
+
+It has been tried on the sample models of Khronos, on test files, and on scenes made by our checks. It has never been tried on a model of yours, or on a fresh export from your own tools. A file that needs an extension e3d does not know, such as Draco compression, is refused with its name.
+
+## What is not there
+
+- **The GPU renderer is being built.** Version 1 draws on the processor only. It will be added to this page when it is done.
+- No shadows, no reflections of surroundings and no light that bounces. Shiny metal looks darker than in other programs.
+- No smaller copies of textures (mipmaps), so a fine pattern far away can shimmer in a film.
+- No points and lines, no sound, no physics, no window and no editor. A new script is written in Rust and needs a new build.
+- **A known fault:** in a session of `run`, once a picture has failed on a texture that cannot be decoded, every later picture of that session fails, also when the broken model is out of sight. Removing that model with `remove` helps, and so does a new session.
+- **A small one:** where see-through surfaces lie in one plane that faces the camera, the first one is not always in front, as `COMMANDS.md` says it is. Only scenes made for the test show it.
+- **One check is red, and we know it.** "good and bad lines" expects `add` to fail, because it is older than `add`. It waits for your word in `DECISIONS.md`.
+- **Only you can judge** whether the neon is right under ph's shader, whether the motion feels smooth in your Ghostty, and whether the whole looks finished. `make look` shows every screen in turn.
+
+## If something looks wrong
+
+The checks are in `check/`. One command runs them all:
+
+```sh
+make test
+```
+
+It needs uv, and Blender and Godot for some checks. It ends with an error because of the one red check above; any other red line is news. `make test TOPIC=view` runs one topic, and `make` lists the other commands. For this page the checks were not run again, since the machine is shared.
+
+Read `COMMANDS.md` first: it says exactly what every command has to do. Then read `DECISIONS.md`, which has every choice that was made in your place and how to undo it. `src/main.rs` is where the code begins.

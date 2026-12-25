@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="791" height="266" viewBox="0 0 791 266" font-family="Menlo, ui-monospace, monospace" font-size="14"><title>target/release/e3d check $S/Duck/glTF/Duck.gltf $S/SheenChair/glTF/SheenChair.gltf tmp/half.glb</title><rect width="100%" height="100%" rx="8" fill="#0a0612"/>
+<rect x="33" width="93" y="16" height="18" fill="#370d4d"/>
+<text x="32.86" y="29.5" fill="#b82cff" textLength="92.73" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> e3d check </text>
+<text x="134.02" y="29.5" fill="#b82cff" textLength="556.38" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+<text x="698.83" y="29.5" fill="#969696" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve">3 files</text>
+<text x="32.86" y="65.5" fill="#29c979" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">●</text>
+<text x="41.29" y="65.5" fill="#e6e6e6" textLength="387.78" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> tmp/assets/samples/Models/Duck/glTF/Duck.gltf</text>
+<text x="538.66" y="65.5" fill="#969696" textLength="33.72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">good</text>
+<text x="32.86" y="83.5" fill="#fbb729" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">▲</text>
+<text x="41.29" y="83.5" fill="#e6e6e6" textLength="488.94" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> tmp/assets/samples/Models/SheenChair/glTF/SheenChair.gltf</text>
+<text x="538.66" y="83.5" fill="#969696" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2 warnings</text>
+<text x="49.72" y="101.5" fill="#fbb729" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">▲</text>
+<text x="58.15" y="101.5" fill="#e6e6e6" textLength="185.46" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> UNSUPPORTED_EXTENSION</text>
+<text x="252.04" y="101.5" fill="#969696" textLength="143.31" lengthAdjust="spacingAndGlyphs" xml:space="preserve">/extensionsUsed/1</text>
+<text x="66.58" y="119.5" fill="#969696" textLength="463.65" lengthAdjust="spacingAndGlyphs" xml:space="preserve">&#x27;KHR_materials_sheen&#x27; is not supported and is left out.</text>
+<text x="49.72" y="137.5" fill="#fbb729" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">▲</text>
+<text x="58.15" y="137.5" fill="#e6e6e6" textLength="185.46" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> UNSUPPORTED_EXTENSION</text>
+<text x="252.04" y="137.5" fill="#969696" textLength="143.31" lengthAdjust="spacingAndGlyphs" xml:space="preserve">/extensionsUsed/2</text>
+<text x="66.58" y="155.5" fill="#969696" textLength="488.94" lengthAdjust="spacingAndGlyphs" xml:space="preserve">&#x27;KHR_materials_variants&#x27; is not supported and is left out.</text>
+<text x="32.86" y="173.5" fill="#ff5c5c" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✕</text>
+<text x="41.29" y="173.5" fill="#e6e6e6" textLength="109.59" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> tmp/half.glb</text>
+<text x="538.66" y="173.5" fill="#969696" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1 error</text>
+<text x="49.72" y="191.5" fill="#ff5c5c" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✕</text>
+<text x="58.15" y="191.5" fill="#e6e6e6" textLength="278.19" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> GLB_UNEXPECTED_END_OF_CHUNK_DATA</text>
+<text x="344.77" y="191.5" fill="#969696" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve">byte 60000</text>
+<text x="66.58" y="209.5" fill="#969696" textLength="244.47" lengthAdjust="spacingAndGlyphs" xml:space="preserve">The file ends inside a chunk.</text>
+<text x="32.86" y="245.5" fill="#29c979" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">●</text>
+<text x="41.29" y="245.5" fill="#e6e6e6" textLength="16.86" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 1</text>
+<text x="66.58" y="245.5" fill="#969696" textLength="33.72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">good</text>
+<text x="117.16" y="245.5" fill="#fbb729" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">▲</text>
+<text x="125.59" y="245.5" fill="#e6e6e6" textLength="16.86" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 1</text>
+<text x="150.88" y="245.5" fill="#969696" textLength="109.59" lengthAdjust="spacingAndGlyphs" xml:space="preserve">with warnings</text>
+<text x="277.33" y="245.5" fill="#ff5c5c" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✕</text>
+<text x="285.76" y="245.5" fill="#e6e6e6" textLength="16.86" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 1</text>
+<text x="311.05" y="245.5" fill="#969696" textLength="50.58" lengthAdjust="spacingAndGlyphs" xml:space="preserve">broken</text>
+</svg>
