@@ -147,6 +147,14 @@ def outline():
     yield "the scene textured", planted(textured(), "size=640x400 eye=0,-0.2,2.6 look=0,0,0", folder, [37, 307], "step", **drawn)
 
 
+def close():
+    """Two surfaces behind each other, and the arrays have the farther one. In front is a third that is nearer than the near plane, so nobody sees it."""
+    for name, off, says in (("a difference that 32 bits do not hold", 1e-6, "plane"), ("a difference that they hold", 1e-5, "wrong")):
+        # Moved to the side, since no edge may be near the sample. That would be an excuse too.
+        parts = [(colour(1, 1, 1), square(size, z) + [size / 5, 0, 0]) for size, z in ((0.01, 4.9995), (1, 0), (1, -off))]
+        yield name, planted(save("close", parts), "size=9x9 eye=0,0,5 look=0,0,0", OUT / "close", [4, 4], says, own=2, node=3, depth=5 + off, position=[0, 0, -off], face=[0, 0, 1])
+
+
 def planted(file, options, folder, at, says, own=-1, **drawn):
     """The software renderer's own arrays with other numbers at one sample. The judge has to call just that one `says`."""
     shutil.rmtree(folder, ignore_errors=True)
@@ -277,6 +285,7 @@ def checks():
     file = every[0][1]
     yield "the judge refuses what it does not know", "own", [(k, None if "error" in judge(f'"{file}" size=8x8 {v}') else "it answers") for k, v in bad.items()]
     yield "the judge at the edge of a cut-out surface", "own", outline()
+    yield "the judge at two surfaces that are as deep as each other", "own", close()
     yield "made scenes as the software renderer has them", "own", judged([s for s in every_shown if s[3] == "640x400"], show, draw, " gpu")
     yield "models as the software renderer has them", "own", judged([s for s in every_shown if s[3] == SMALL], show, draw, " gpu")
     yield "large models as the software renderer has them", "own", judged([s for s in every_shown if s[3] == LARGE], show, draw, " gpu")
