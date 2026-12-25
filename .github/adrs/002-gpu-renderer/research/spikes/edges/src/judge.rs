@@ -37,13 +37,13 @@ impl Scene {
         (0..self.faces.len()).filter(|i| close(&self.faces[*i])).collect()
     }
 
-    fn ray(&self, at: DVec2) -> DVec3 {
+    pub fn ray(&self, at: DVec2) -> DVec3 {
         let (w, h, tall) = (self.size.x, self.size.y, self.view.tall);
         DVec3::new((at.x / w * 2.0 - 1.0) * tall * w / h, (1.0 - at.y / h * 2.0) * tall, 1.0)
     }
 
     /// How deep a triangle is at a place, if it is there and not cut out.
-    fn hit(&self, face: usize, ray: DVec3) -> Option<f64> {
+    pub fn hit(&self, face: usize, ray: DVec3) -> Option<f64> {
         let face = &self.faces[face];
         // In the order of e3d, to the last bit.
         let inner = face.edges.map(|e| e.x * ray.x + (e.y * ray.y + e.z));
@@ -89,7 +89,7 @@ impl Scene {
     }
 
     /// The nearest place inside a triangle, in pixels.
-    fn into(&self, face: usize, at: DVec2) -> Option<DVec2> {
+    pub fn into(&self, face: usize, at: DVec2) -> Option<DVec2> {
         let seen = self.faces[face].seen;
         if !self.view.flat && seen.iter().any(|p| p.z < self.view.near) {
             return None;

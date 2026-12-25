@@ -44,7 +44,9 @@ fn view(tree: &Tree, shapes: &Shapes, asked: &Asked, size: DVec2) -> View {
     }
     let globals = tree.globals();
     let first = tree.order().into_iter().find_map(|i| View::of_node(tree, &globals, i));
-    first.unwrap_or_else(|| View::fit(shapes, size.x / size.y))
+    let view = first.unwrap_or_else(|| View::fit(shapes, size.x / size.y));
+    // Round what there is to see, as in the view of e3d.
+    if let Some(way) = numbers(asked, "turned") { view.turned(shapes, way) } else { view }
 }
 
 impl Scene {
