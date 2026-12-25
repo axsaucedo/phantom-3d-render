@@ -92,3 +92,59 @@ static Shade shade(thread const Scene &s, device const Tri &t, uint2 pixel) {
     return out;
 }
 
+#define BUFFERS constant Look &look [[buffer(0)]], device const Tri *tris [[buffer(1)]], device const Point *points [[buffer(2)]], device const Part *parts [[buffer(3)]], \
+    device const float2 *uv [[buffer(4)]], device const float4 *colors [[buffer(5)]], device const Lamp *lamps [[buffer(6)]], device const uint *texels [[buffer(7)]], device const float *curve [[buffer(8)]]
+#ifdef SAMPLER
+#define INPUTS BUFFERS, array<texture2d<float>, 128> pictures [[texture(1)]], array<sampler, 9> samplers [[sampler(0)]]
+#define SCENE { look, tris, points, parts, uv, colors, lamps, texels, curve, pictures, samplers }
+#else
+#define INPUTS BUFFERS
+#define SCENE { look, tris, points, parts, uv, colors, lamps, texels, curve }
+#endif
+
+vertex Corner corner(uint i [[vertex_id]], device const float4 *corners [[buffer(9)]]) { return { corners[i], i / 3 }; }
+
+fragment uint seen(Corner in [[stage_in]], INPUTS) {
+    device const Tri &t = tris[in.number];
+    device const Part &part = parts[t.ids.w];
+    if (part.cut.x >= 0 && !FAULT(cutoff)) {
+        Scene s = SCENE;
+        float depth;
+        float3 share = locate(t, uint2(in.at.xy), depth);
+        if (base(s, part, t.ids.xyz - part.first.z, share).w < part.cut.x) discard_fragment();
+    }
+    return in.number + 1;
+}
+
+kernel void terms(uint2 at [[thread_position_in_grid]], texture2d<uint, access::read> hits [[texture(0)]], device float *out [[buffer(10)]], constant uint &row [[buffer(11)]], INPUTS) {
+    at.y += row;
+    uint hit = hits.read(at).x;
+    device float *o = out + (at.y * look.count.x + at.x) * 25;
+    o[0] = as_type<float>(hit);
+    if (!hit) return;
+    Scene s = SCENE;
+    Shade h = shade(s, tris[hit - 1], at);
+    if (FAULT(gamma)) h.all = select(1.055 * pow(h.all, 1 / 2.4) - 0.055, h.all * 12.92, h.all <= 0.0031308);
+    float all[24] = { length(h.place), h.place.x, h.place.y, h.place.z, h.normal.x, h.normal.y, h.normal.z, h.base.x, h.base.y, h.base.z, h.metal, h.rough, h.diffuse.x, h.diffuse.y, h.diffuse.z,
+        h.specular.x, h.specular.y, h.specular.z, h.emit.x, h.emit.y, h.emit.z, h.all.x, h.all.y, h.all.z };
+    if (s.look.right.w > 0) all[0] = dot(h.place, s.look.forward.xyz);
+    for (int i = 0; i < 24; i++) o[i + 1] = all[i];
+}
+
+kernel void picture(uint2 at [[thread_position_in_grid]], texture2d<uint, access::read> hits [[texture(0)]], device uchar *out [[buffer(10)]], constant uint &row [[buffer(11)]], INPUTS) {
+    at.y += row;
+    uint smooth = look.count.y;
+    Scene s = SCENE;
+    float3 sum = 0;
+    float3 ground = mix(look.ground[0].xyz, look.ground[1].xyz, (float(at.y) + 0.5) * float(smooth) / look.lens.w);
+    for (uint i = 0; i < smooth * smooth; i++) {
+        uint2 p = at * smooth + uint2(i % smooth, i / smooth);
+        uint hit = hits.read(p).x;
+        sum += hit ? shade(s, tris[hit - 1], p).all : ground;
+    }
+    float3 c = clamp(sum * look.more.y / float(smooth * smooth), 0.0, 1.0);
+    if (FAULT(gamma)) c = select(1.055 * pow(c, 1 / 2.4) - 0.055, c * 12.92, c <= 0.0031308);
+    c = FAULT(png_gamma) ? pow(c, 1 / 2.2) : select(1.055 * pow(c, 1 / 2.4) - 0.055, c * 12.92, c <= 0.0031308);
+    uint o = (at.y * look.count.x + at.x) * 3;
+    for (int i = 0; i < 3; i++) out[o + i] = uchar(rint(c[i] * 255));
+}
