@@ -369,13 +369,16 @@ def low_window(name):
         window.listen(2.5)
         yield window, pane, ph
     finally:
-        if window:
-            os.kill(window.pid, signal.SIGTERM)
-            window.ended()
-            window.close()
-        daemon.terminate()
-        daemon.wait(20)
-        subprocess.run(["/usr/bin/pkill", "-f", f"ph daemon {home / 's'} "])
+        try:
+            if window:
+                os.kill(window.pid, signal.SIGTERM)
+                window.ended()
+                window.close()
+        finally:
+            # Reading the last of the window can fail on a picture that is gone. The daemon has to end all the same.
+            daemon.terminate()
+            daemon.wait(20)
+            subprocess.run(["/usr/bin/pkill", "-f", f"ph daemon {home / 's'} "])
 
 
 def low_in_ph():
