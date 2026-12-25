@@ -104,3 +104,147 @@ struct Orders<'a> {
     all: Vec<(Hit, f64, Option<Want>)>,
     tried: usize,
 }
+
+impl Orders<'_> {
+    /// Is one surely in front of the other? Of two that are the same in every number the first is.
+    fn front(&self, a: usize, b: usize) -> bool {
+        let ((a, da, _), (b, db, _)) = (&self.all[a], &self.all[b]);
+        if self.scene.faces[a.face].seen == self.scene.faces[b.face].seen { a.face < b.face } else { b.z - a.z > da + db }
+    }
+
+    /// Takes one more surface behind those in `list`, in every way that is allowed, until one gives what the GPU has.
+    fn pick(&mut self, list: &mut Vec<usize>) -> Option<Mix> {
+        let closed = list.last().is_some_and(|l| self.scene.alpha(self.all[*l].0.face) != Alpha::Blend);
+        let left: Vec<usize> = if closed { vec![] } else { (0..self.all.len()).filter(|i| !list.contains(i)).collect() };
+        // What lies at the near or the far plane may be cut away by it. The rest may only be hidden by a solid surface.
+        let done = left.iter().all(|i| self.edge(*i));
+        if done {
+            self.tried += 1;
+            let mut mix = self.ground;
+            for (k, i) in list.iter().rev().enumerate() {
+                let w = self.want(*i);
+                mix = if k == 0 && self.scene.alpha(self.all[*i].0.face) != Alpha::Blend { solid(&w) } else { over(mix, &w) };
+            }
+            let nothing = list.is_empty() && self.given.nearest(-1, None).1 > 1.0;
+            if !nothing && self.given.light(mix).1 <= 1.0 {
+                return Some(mix);
+            }
+        }
+        let next: Vec<usize> = left.iter().copied().filter(|i| !left.iter().any(|j| j != i && self.front(*j, *i) && !self.edge(*j))).collect();
+        for i in next {
+            if self.tried > ORDERS {
+                return None;
+            }
+            if list.is_empty() {
+                let node = self.scene.node(self.all[i].0.face);
+                if self.given.node.is_some_and(|n| n != node) || self.given.nearest(node, Some(&self.want(i))).1 > 1.0 {
+                    continue;
+                }
+            }
+            list.push(i);
+            if let Some(mix) = self.pick(list) {
+                return Some(mix);
+            }
+            list.pop();
+        }
+        None
+    }
+
+    fn edge(&self, i: usize) -> bool {
+        let ((hit, give, _), view) = (&self.all[i], &self.scene.view);
+        hit.z - view.near <= *give || view.far - hit.z <= *give
+    }
+
+    /// The numbers inside the triangle. 32 bits may also go on with its plane up to the sample itself.
+    fn want(&mut self, i: usize) -> Want {
+        if let Some(w) = self.all[i].2 {
+            return w;
+        }
+        let mut w = self.scene.want(&self.all[i].0, self.at);
+        let middle = self.at.floor() + 0.5;
+        if middle != self.at {
+            let there = self.scene.want(&self.scene.on(self.all[i].0.face, middle), middle);
+            for (k, (_, from, to)) in TERMS.iter().enumerate() {
+                w.limit[k] += (*from..*to).map(|v| (w.value[v] - there.value[v]).abs()).fold(0.0, f64::max);
+            }
+            w.alpha.1 += (w.alpha.0 - there.alpha.0).abs();
+        }
+        self.all[i].2 = Some(w);
+        w
+    }
+}
+
+impl Scene {
+    /// How much the finished pixel moves, in steps of 8 bits, if it is this light.
+    fn moves(&self, Mix { light, off, .. }: Mix) -> f64 {
+        let curve = |c: f64| encoded(c.clamp(0.0, 1.0)) * 255.0;
+        light.to_array().map(|c| (curve(c + off) - curve(c)).max(curve(c) - curve(c - off))).into_iter().fold(0.0, f64::max)
+    }
+
+    /// The light at a sample where nothing is.
+    fn nothing(&self, at: DVec2) -> Mix {
+        let light = self.ground(at.y.floor() + 0.5);
+        Mix { light, off: 8.0 * U * light.max_element() + 1e-30, ground: 1.0 }
+    }
+
+    fn orders<'a>(&'a self, given: &'a Given<'a>, hits: Vec<Hit>, at: DVec2) -> Orders<'a> {
+        let view = &self.view;
+        let all = hits.into_iter().map(|h| (h, self.give(&h), None)).filter(|(h, give, _)| h.z >= view.near - give && h.z <= view.far + give);
+        Orders { scene: self, given, at, ground: self.nothing(at), all: all.collect(), tried: 0 }
+    }
+
+    pub fn answer(&self, x: usize, y: usize, given: Option<&Given>) -> Answer {
+        let at = DVec2::new(x as f64 + 0.5, y as f64 + 0.5);
+        let near = self.near(at);
+        let hits = self.hits(&near, at);
+        let last = hits.iter().position(|h| self.within(h.z) && self.alpha(h.face) != Alpha::Blend);
+        let list: Vec<Hit> = hits.iter().take(last.map_or(hits.len(), |s| s + 1)).copied().filter(|h| self.within(h.z)).collect();
+        let wants: Vec<Want> = list.iter().map(|h| self.want(h, at)).collect();
+        let mut mix = self.nothing(at);
+        for (h, w) in list.iter().zip(&wants).rev() {
+            mix = if self.alpha(h.face) == Alpha::Blend { over(mix, w) } else { solid(w) };
+        }
+        let narrow = |w: &Want| w.limit[..2].iter().all(|l| *l < 0.001 * w.value[0]) && w.limit[2..LIGHT].iter().all(|l| *l < 0.01);
+        let judged = self.moves(mix) < 1.0 && wants.first().is_none_or(narrow);
+        // Something behind the first solid surface, or of the list itself, that could as well be in front.
+        let gives: Vec<f64> = hits.iter().map(|h| self.give(h)).collect();
+        let twins = |a: &Hit, b: &Hit| self.faces[a.face].seen == self.faces[b.face].seen;
+        let tied = (0..list.len()).any(|i| (i + 1..hits.len()).any(|j| hits[j].z - hits[i].z <= gives[i] + gives[j] && !twins(&hits[i], &hits[j])));
+        let mut out = Answer { found: Found::Right, seen: !list.is_empty(), judged, tied, mix, worst: ("none", 0.0) };
+        let Some(given) = given else { return out };
+
+        let nearest = given.nearest(list.first().map_or(-1, |h| self.node(h.face)), wants.first());
+        let light = given.light(mix);
+        out.worst = if light.1 > nearest.1 { light } else { nearest };
+        if out.worst.1 <= 1.0 {
+            return out;
+        }
+        out.found = Found::Wrong;
+        let cut = hits.iter().any(|h| (h.z - self.view.near).abs().min((self.view.far - h.z).abs()) <= self.give(h));
+        if let Some(mix) = (tied || cut).then(|| self.orders(given, hits, at).pick(&mut vec![])).flatten() {
+            (out.found, out.mix) = (Found::Plane, mix);
+        } else if let Some(mix) = self.aside(given, &near, at) {
+            (out.found, out.mix) = (Found::Step, mix);
+        }
+        out
+    }
+
+    /// Looks for a place within a step where the software renderer has what the GPU has.
+    fn aside(&self, given: &Given, near: &[usize], at: DVec2) -> Option<Mix> {
+        if !near.iter().any(|f| self.edgy(*f, at)) {
+            return None;
+        }
+        let into = near.iter().filter_map(|f| self.into(*f, at));
+        let round = [1.0, 0.5, 0.25].into_iter().flat_map(|part| (0..32).map(move |i| at + DVec2::from_angle(f64::from(i) / 32.0 * TAU) * part * 0.9999 * self.limits.aside));
+        let mut seen = HashSet::new();
+        for place in into.chain(round) {
+            let hits = self.hits(near, place);
+            let faces: Vec<usize> = hits.iter().map(|h| h.face).collect();
+            let found = seen.insert(faces).then(|| self.orders(given, hits, place).pick(&mut vec![])).flatten();
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
+    }
+}
