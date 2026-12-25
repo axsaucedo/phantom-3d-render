@@ -209,9 +209,9 @@ APART = re.compile(r"\x1b[_P\]].*?(?:\x1b\\|\x07)|\x1b\[[<>=][0-9;:]*[a-zA-Z]|\x
 
 class Pane:
     """A terminal of our own with a shell in it that runs e3d view. shows: it can show pictures by the kitty protocol, else it is plain."""
-    def __init__(s, *args, cols=80, rows=24, shows=False, under=(), **more):
+    def __init__(s, *args, cols=80, rows=24, shows=False, under=(), tall=16, **more):
         import pyte
-        k = s.k = lab.run; s.notes = k.TMP / "out" / f"pane{time.monotonic_ns()}"; s.notes.mkdir(); s.shows = shows; s.screen = pyte.Screen(cols, rows); s.stream = pyte.Stream(s.screen); s.raw = b""; s.rest = b""; s.pictures = []; s.parts = None
+        k = s.k = lab.run; s.notes = k.TMP / "out" / f"pane{time.monotonic_ns()}"; s.notes.mkdir(); s.shows = shows; s.tall = tall; s.screen = pyte.Screen(cols, rows); s.stream = pyte.Stream(s.screen); s.raw = b""; s.rest = b""; s.pictures = []; s.parts = None
         s.master, slave = pty.openpty(); s.size(cols, rows); known = {n: v for n, v in os.environ.items() if n not in ("PH_PANE", "NO_COLOR", "TMUX", "KITTY_WINDOW_ID", "TERM_PROGRAM", "GHOSTTY_RESOURCES_DIR")}
 
         def own():
@@ -220,7 +220,7 @@ class Pane:
         s.p = subprocess.Popen(["/bin/sh", "-c", script, str(s.notes), *under, str(k.E3D), *map(str, k.flagged(("view", *args)))], stdin=slave, stdout=slave, stderr=slave, cwd=k.TMP, start_new_session=True, preexec_fn=own, env={**known, "TERM": "xterm-kitty" if shows else "xterm-256color", "COLORTERM": "truecolor", **more}); os.close(slave)
 
     def size(s, cols, rows):
-        fcntl.ioctl(s.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, *((cols * 8, rows * 16) if s.shows else (0, 0))))
+        fcntl.ioctl(s.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, *((cols * 8, rows * s.tall) if s.shows else (0, 0))))
 
     def resize(s, cols, rows):
         s.screen.resize(rows, cols); s.size(cols, rows)
@@ -252,7 +252,7 @@ class Pane:
             if not q:
                 s.kitty(body)
                 continue
-            say = {"6n": f"\x1b[{s.screen.cursor.y + 1};{s.screen.cursor.x + 1}R", "?2026$p": "\x1b[?2026;2$y", "18t": f"\x1b[8;{s.screen.lines};{s.screen.columns}t"}.get(q, "\x1b[?62;22c" if q.endswith("c") else "" if not s.shows else "\x1b[6;16;8t" if q == "16t" else f"\x1b[4;{s.screen.lines * 16};{s.screen.columns * 8}t")
+            say = {"6n": f"\x1b[{s.screen.cursor.y + 1};{s.screen.cursor.x + 1}R", "?2026$p": "\x1b[?2026;2$y", "18t": f"\x1b[8;{s.screen.lines};{s.screen.columns}t"}.get(q, "\x1b[?62;22c" if q.endswith("c") else "" if not s.shows else f"\x1b[6;{s.tall};8t" if q == "16t" else f"\x1b[4;{s.screen.lines * s.tall};{s.screen.columns * 8}t")
             s.type(say)
         s.stream.feed(APART.sub("", text))
         return True

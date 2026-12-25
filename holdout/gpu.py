@@ -4,7 +4,8 @@ Where the software renderer is the reference, the two are compared sample by sam
 moved by 1/256 of a pixel to 16 sides, one ray at a time, and the software renderer has to give the GPU's answer for one of them.
 The questions that do not trust the software renderer at all are those of version 1, asked again by run.py --gpu.
 """
-import concurrent.futures, json, os, pty, random, re, select, shutil, subprocess, time
+import base64, concurrent.futures, json, os, random, re, select, shutil, subprocess, time, zlib
+from pathlib import Path
 import numpy as np
 from PIL import Image
 import equal, lab, live, screen, surfaces
@@ -376,32 +377,79 @@ def G3():
 
 # ---- G4. speed ----
 
-def G4():
-    k = lab.run; d = made(); out = k.TMP / "out"; scene = k.TMP / "live" / "stone.glb"
+WIDE = "1920x1080"
 
-    def timed():
-        """Each picture is timed from the line to its answer, in one session, the kinds in turn, and the best of six counts. Four times four
-        samples cost the renderer and nothing else: the PNG, the curve and the scene are the same, so the difference is the drawing alone."""
-        p = subprocess.Popen([str(k.E3D), "run", str(scene)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=k.TMP); best = {}
+
+def loaded(said, near):
+    """Prints what was measured, with the load, and gives it back as the text of a miss. Only a near miss is put down to the load."""
+    load, cores = os.getloadavg()[0], os.cpu_count(); said += f", load {load:.0f} on {cores} cores"; print("  measured:", said, flush=True)
+    return said + (". The machine is overloaded and the contract speaks of one that is not, so this may be the load: measure again" if near and load > cores else "")
+
+
+def street(k):
+    """The street of the repository, with the models where they are here."""
+    to = k.TMP / "gpu" / "street.scene"; to.write_text((Path(__file__).resolve().parent.parent / "scenes" / "street.scene").read_text().replace("../tmp/assets/samples", str(k.ASSETS / "samples"))); return to
+
+
+def G4():
+    k = lab.run; made(); out = k.TMP / "out"; models = k.ASSETS / "samples" / "Models"; kinds = ("threads=1", "gpu")
+
+    def best(scene, smooths, rounds=8):
+        """The shortest time from the lines to the answer for each kind and smooth, in one session and in turn. A step before each picture makes the pose anew."""
+        p = subprocess.Popen([str(k.E3D), "run", str(scene)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=k.TMP); found = {}
         try:
             p.stdout.readline()
-            for turn in range(7):
-                for how in ("threads=1", "gpu"):
-                    for smooth in (1, 4):
-                        began = time.monotonic(); p.stdin.write(f"draw {out}/fast.png size=640x400 smooth={smooth} eye={2.2 * np.sin(turn)},0.8,{2.2 * np.cos(turn)} look=0,0,0 {how}\n"); p.stdin.flush(); a = p.stdout.readline(); took = time.monotonic() - began
-                        if json.loads(a) != {"ok": True}:
-                            return a[:300]
+            for turn in range(rounds):
+                for how in kinds:
+                    for smooth in smooths if how == "gpu" or turn < 4 else ():
+                        began = time.monotonic(); p.stdin.write(f"step 0.001\ndraw {out}/{scene.stem}-{how[0]}.png size={WIDE} smooth={smooth} {how}\n"); p.stdin.flush(); a = [json.loads(p.stdout.readline()) for _ in range(2)]; took = (time.monotonic() - began) * 1000
+                        if a[1] != {"ok": True}:
+                            raise ValueError(f"{a}"[:300])
                         if turn:  # the first round makes what is made once
-                            best[how, smooth] = min(took, best.get((how, smooth), 99))
+                            found[how, smooth] = min(took, found.get((how, smooth), 1e9))
         finally:
             p.stdin.close(); p.wait(60)
-        one, other = (best[h, 4] - best[h, 1] for h in ("threads=1", "gpu")); said = f"15 more samples a pixel cost {one * 1000:.0f} ms on one thread and {other * 1000:.0f} ms on the GPU, all {({f'{h} {s}': round(v * 1000) for (h, s), v in best.items()})}"
-        G4.said = said
-        return None if other <= one / 2 else said
-    k.record("G4", "own", "a wavy ball of 100352 triangles is drawn in half the time or less (clock)", k.attempt(timed))
+        return found
+
+    def ten(name, scene):
+        """The PNG is no part of what the contract speaks of. Its time is that of the same picture on a single card, without what the samples
+        of the card cost: those of smooth 2 are four and those of smooth 1 one, so a third of the difference is one. What is left still has the
+        way back from the GPU, or the curve of the processor. The smaller of the two is the closer one, and it is taken from both."""
+        full = best(scene, (2,)); f = lab.File(); f.eye(1); f.put("card", scale=[16 / 9, 1, 1], mesh=f.shape("quad", f.paint(base={"index": f.picture(Image.open(out / f"{scene.stem}-g.png").convert("RGB"), {"magFilter": 9728, "minFilter": 9728})}, unlit=True), TEXCOORD_0=([[0, 1], [1, 1], [1, 0], [0, 0]], "VEC2")))
+        card = k.TMP / f"card-{name}.glb"; f.finish(card.stem); flat = best(card, (1, 2))
+        if wrong := pixels(out / f"{scene.stem}-g.png", out / f"{card.stem}-g.png"):
+            return f"the card is another picture: {wrong}"
+        png = min(flat[how, 1] - (flat[how, 2] - flat[how, 1]) / 3 for how in kinds); one, other = (full[how, 2] - png for how in kinds)
+        said = loaded(f"{name} takes {one:.0f} ms on one thread and {other:.1f} ms on the GPU, {one / other:.1f} times faster (with the PNG of {png:.0f} ms, by the card {', '.join(f'{(flat[how, 1] - (flat[how, 2] - flat[how, 1]) / 3):.0f}' for how in kinds)}: {full['threads=1', 2]:.0f} and {full['gpu', 2]:.0f} ms)", one / other >= 7.5)
+        return None if 0 < other <= one / 10 else said
+    for name, scene in (("street", street(k)), ("DamagedHelmet", models / "DamagedHelmet" / "glTF-Binary" / "DamagedHelmet.glb"), ("Sponza", models / "Sponza" / "glTF" / "Sponza.gltf")):
+        k.record("G4", "own", f"{name} at {WIDE} and smooth 2 is ten times faster than on one thread (clock)", k.attempt(ten, name, scene))
 
 
 # ---- G5. film and view ----
+
+class Swift(screen.Pane):
+    """A terminal that takes in pictures without looking at them. came has the time, the sum and the size of each."""
+    def __init__(s, *args, **more):
+        s.came = []; super().__init__(*args, **more)
+
+    def kitty(s, body):
+        o = dict(p.split("=", 1) for p in body.partition(";")[0].split(",") if "=" in p)
+        if o.get("a") == "q" or o.get("t") != "f":
+            return super().kitty(body)
+        now = time.monotonic(); s.came.append((now, zlib.crc32(open(base64.b64decode(body.partition(";")[2]), "rb").read()), (int(o["s"]), int(o["v"]))))
+
+    def watch(s, seconds):
+        """Reads for so long, and leaves the text of the screen for later."""
+        end, rest = time.monotonic() + seconds, b""; chunks = []
+        while (left := end - time.monotonic()) > 0:
+            if select.select([s.master], [], [], left)[0]:
+                chunks.append(os.read(s.master, 1 << 20)); rest += chunks[-1]
+                while (m := re.search(rb"\x1b_G(.*?)\x1b\\", rest, re.S)):
+                    s.kitty(m[1].decode()); rest = rest[m.end():]
+                rest = rest[max(0, rest.rfind(b"\x1b_G")):] if b"\x1b_G" in rest else rest[-3:]
+        s.raw += b"".join(chunks)
+
 
 def G5():
     k = lab.run; d = made(); out = k.TMP / "out"; turning = d / "turning.scene"; totem = k.TMP / "live" / "totem.glb"
@@ -417,21 +465,19 @@ def G5():
         return None if (gaps.argmin(1) == np.arange(12)).all() and np.diag(gaps).max() <= 3 else f"frames look like {gaps.argmin(1)}, {np.diag(gaps).max():.1f} of 255 away"
     k.record("G5", "own", "each frame of a film is draw --gpu at that moment", k.attempt(film))
 
-    def flow():
-        p = screen.Pane(turning, "--gpu", shows=True); marks = []
+    def flow(name, scene):
+        """The terminal only notes when a picture comes and what is in it, since a slow terminal would hold up the program."""
+        p = Swift(scene, "--gpu", "--size", WIDE, cols=240, rows=73, tall=15, shows=True)  # 72 rows of 15 dots, and one of text
         try:
-            p.until(lambda: len(p.pictures) >= 2); begun = time.monotonic(); n = len(p.pictures)
-
-            def count():
-                if len(p.pictures) > n + len(marks):
-                    marks.extend([time.monotonic()] * (len(p.pictures) - n - len(marks)))
-                return time.monotonic() - begun > 5
-            p.until(count, 20); different = len({q.tobytes() for q in p.pictures[n:]}); gap = max(np.diff([begun, *marks, time.monotonic()]))
-            G5.said = f"{different} pictures in 5 s, the longest pause {gap * 1000:.0f} ms"
-            return (None if different >= 25 and gap <= 1.5 else G5.said) or p.end("q")
+            p.until(lambda: len(p.came) >= 2, 60); p.watch(1); p.came.clear(); began = time.monotonic(); p.watch(10); ended = time.monotonic()
+            different = 1 + sum(a[1] != b[1] for a, b in zip(p.came, p.came[1:])); times = [began, *(t for t, *_ in p.came), ended]; pause = max(np.diff(times)) * 1000; sizes = {s for *_, s in p.came}
+            said = loaded(f"view of {name}: {different / 10:.1f} pictures a second, one each {np.median(np.diff(times)) * 1000:.0f} ms, the longest pause {pause:.0f} ms, {sum(np.diff(times) > 0.1)} above 100 ms, of {sizes}", different >= 210 and pause <= 200 and sizes == {(1920, 1080)})
+            return (None if different >= 280 and pause <= 100 and sizes == {(1920, 1080)} else said) or p.end("q")
         finally:
             p.close()
-    k.record("G5", "own", "view of a turning scene, at least 5 pictures a second and no long pause (clock)", k.attempt(flow))
+    man = d / "man.scene"; man.write_text(f'add man model file="{k.ASSETS / "samples" / "Models" / "CesiumMan" / "glTF-Binary" / "CesiumMan.glb"}"\nplay man 0\n')
+    for name, scene in (("CesiumMan", man), ("street", street(k))):
+        k.record("G5", "own", f"view of {name} in motion at {WIDE}: 28 pictures a second for 10 s and none later than 100 ms (clock)", k.attempt(flow, name, scene))
 
     def keys():
         p = screen.Pane(totem, "--gpu", shows=True); g = screen.Guess(totem, [(0, 0), (10, 0), (-10, 0), (20, 0), (-20, 0), (0, 10), (0, -10)], more="gpu"); seen = []
