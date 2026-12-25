@@ -1,4 +1,4 @@
-//! e3d draws glTF scenes on the processor. COMMANDS.md is the contract, LOOK.md the look.
+//! e3d draws glTF scenes, on the processor or through Metal. COMMANDS.md is the contract, LOOK.md the look.
 
 pub mod load {
     pub mod check;
