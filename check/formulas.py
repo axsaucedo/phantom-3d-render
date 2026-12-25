@@ -1,6 +1,6 @@
 """A small reading of the glTF 2.0 specification (appendix B, textures, alpha), KHR_lights_punctual and KHR_texture_transform.
 
-Numbers in, numbers out, with numpy arrays of any shape. No renderer code is copied here, and no line of e3d. The parts that Blender Cycles can show were compared with it term by term (light-terms.md), and light.py compares e3d with Cycles on those directly.
+Numbers in, numbers out, with numpy arrays of any shape. No renderer code is copied here, and no line of e3d. The parts that Blender Cycles can show were compared with it term by term, and light.py compares e3d with Cycles on those directly.
 """
 import numpy as np
 

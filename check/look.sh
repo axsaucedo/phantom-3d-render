@@ -1,5 +1,5 @@
 #!/bin/sh
-# Shows every screen of e3d in turn and says what it is, for the owner to judge: check/look.sh E3D ASSETS
+# Shows every screen of e3d in turn and says what it is, to be judged by eye: check/look.sh E3D ASSETS
 set -u
 e3d=$1 models=$2/samples/Models data=$2/validator/test/base/data out=tmp/look
 truck=$models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf man=$models/CesiumMan/glTF/CesiumMan.gltf lamp=$models/LightsPunctualLamp/glTF/LightsPunctualLamp.gltf

@@ -1,6 +1,6 @@
 """The option --gpu where it belongs and where not, a session, tiles, broken pictures, and a Mac whose GPU is out of reach.
 
-macOS can keep the GPU from one process, which is how the refusal is checked. What pictures hold is judged in gpu.py. This file grows with each phase.
+macOS can keep the GPU from one process, which is how the refusal is checked. What pictures hold is judged in gpu.py.
 """
 import hashlib, json, shutil, subprocess
 

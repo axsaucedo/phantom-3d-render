@@ -171,7 +171,7 @@ impl Check<'_> {
         if name == "POSITION" && ["min", "max"].iter().any(|name| !bound(accessor, name)) {
             self.error("MESH_PRIMITIVE_POSITION_ACCESSOR_WITHOUT_BOUNDS", at, "Positions need min and max.");
         }
-        // KHR_mesh_quantization allows more formats. It is not in version 1, so nothing is said about them.
+        // KHR_mesh_quantization allows more formats. e3d does not read it, so nothing is said about them.
         let more = used(self.json).iter().any(|used| used == QUANTIZED);
         if more {
         } else if let Some(allowed) = formats(name, target) {

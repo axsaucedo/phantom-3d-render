@@ -1,4 +1,4 @@
-//! May a sample be as the GPU has it? The rules 1 to 6 of ADR-002.
+//! May a sample be as the GPU has it? Rules 1 to 6 of main.rs.
 
 use crate::limit::{LIGHT, TERMS, U, Want};
 use crate::scene::{Hit, Scene};

@@ -1,4 +1,4 @@
-"""How long a picture takes: the scene of ADR-002, in processor time, measured from outside."""
+"""How long a picture takes: a sheet of 100,000 triangles, in processor time, measured from outside."""
 import os, resource, subprocess
 
 import numpy as np

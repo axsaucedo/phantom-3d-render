@@ -1,4 +1,4 @@
-"""How fast --gpu is, by the limits of ADR-002: from the pose to the pixels beside one thread of the software renderer, in a terminal, and in a film."""
+"""How fast --gpu is, by the limits of COMMANDS.md: from the pose to the pixels beside one thread of the software renderer, in a terminal, and in a film."""
 import os, subprocess, time
 
 import numpy as np

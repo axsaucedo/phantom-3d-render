@@ -1,4 +1,4 @@
-"""What `--gpu` draws, sample by sample against the software renderer. The program in check/gpu/ judges by the rules of ADR-002 of the GPU renderer.
+"""What `--gpu` draws, sample by sample against the software renderer. The program in check/gpu/ judges by the rules at its top.
 
 The reference is e3d's own software renderer, run live, so those checks count as "own". Its answers stand against other programs in the other topics.
 The formulas of the specification are asked of the GPU too, and those checks are "spec".
@@ -16,7 +16,7 @@ from tool import E3D, LIMITS, ROOT, TMP, Made, ask, run
 ARRAYS = ["depth", "position", "face", "node", "normal", "base", "metal", "rough", "diffuse", "specular", "emit", "light"]
 # The one place that says what `--gpu` can show already: names of arrays, "clear" for see-through surfaces, and "draw" for finished pictures, which need "light".
 # While it is empty, `make test` leaves this topic out, and `make test TOPIC=gpu` asks for everything and fails.
-# Phase 1 writes ["depth", "position", "face", "node"], and the last phase that adds something ARRAYS + ["clear", "draw"].
+# A renderer that only finds surfaces lists ["depth", "position", "face", "node"], and a whole one ARRAYS + ["clear", "draw"].
 BUILT = ARRAYS + ["clear", "draw"]
 
 OUT = TMP / "gpu"

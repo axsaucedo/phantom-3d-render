@@ -180,7 +180,7 @@ impl File {
         Some(Elements { count, width: 1, component, normalized: false, bytes }.ints())
     }
 
-    /// Extensions that the file requires and version 1 does not have. Such a file passes `check` and nothing else.
+    /// Extensions that the file requires and e3d does not have. Such a file passes `check` and nothing else.
     pub fn refused(&self) -> Vec<&str> {
         let names = list(&self.json, "extensionsRequired").iter().filter_map(Value::as_str);
         names.filter(|name| !EXTENSIONS.contains(name)).collect()

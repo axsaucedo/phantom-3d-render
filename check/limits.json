@@ -1,5 +1,5 @@
 {
- "about": "From ADR-002. Builders do not change this file. A change needs a line in DECISIONS.md.",
+ "about": "The limits of the checks, set before the code that has to keep them was written. Nobody loosens one to make a check pass: a change needs a reason that does not come from the code.",
  "rays": {
   "models": 100,
   "share": 0.999,

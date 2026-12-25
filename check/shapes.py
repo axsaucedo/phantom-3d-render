@@ -167,7 +167,7 @@ def against_programs():
     for name, needs in REFUSED.items():
         out = run("raw", path_of(name), "-o", OUT / "refused", "--show", "depth")
         cases.append((name, None if out.returncode == 1 and needs in out.stderr else f"not refused for {needs}: {out.stderr!r}"))
-    yield "models of the 100 that need more than version 1", "recorded", cases
+    yield "models of the 100 that need more than e3d reads", "recorded", cases
 
 
 SQUARE = [[-1, -0.6, 0], [1, -0.6, 0], [1, 0.6, 0], [-1, 0.6, 0]]

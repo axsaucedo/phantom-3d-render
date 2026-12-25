@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy==2.2.6", "pillow==12.0.0", "opencv-python-headless==4.12.0.88"]
 # ///
-"""Ten models drawn by e3d and by Blender Cycles, side by side on a page for the owner: make pictures. It judges nothing, the checks do that."""
+"""Ten models drawn by e3d and by Blender Cycles, side by side on a page to be judged by eye: make pictures. It judges nothing, the checks do that."""
 import json
 import subprocess
 
@@ -65,7 +65,7 @@ def main():
     (OUT / "index.html").write_text(f"""<!doctype html><meta charset="utf-8"><title>e3d beside Blender Cycles</title>
 <style>body{{background:#10081a;color:#e4dcf0;font:16px/1.5 ui-monospace,Menlo,monospace;margin:48px}}h1{{color:#a870ff}}h2{{color:#a870ff;font-size:18px;margin:40px 0 8px}}b{{color:#00b0ff}}p{{margin:0}}img{{width:32%;margin-right:1%;border-radius:6px}}</style>
 <h1>e3d beside Blender Cycles</h1>
-<p>Left e3d, in the middle Cycles, right where an eye sees a difference. The number is the mean FLIP difference: 0 is the same, 1 is black against white. Both have one sun of 3 lux from the camera, no shadows and no light that bounces, since version 1 has neither.</p>
+<p>Left e3d, in the middle Cycles, right where an eye sees a difference. The number is the mean FLIP difference: 0 is the same, 1 is black against white. Both have one sun of 3 lux from the camera, no shadows and no light that bounces, since e3d has neither.</p>
 {rows}""")
 
 
