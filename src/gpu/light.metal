@@ -1,5 +1,5 @@
 // What a surface is like, and the light it sends to the eye.
-struct Shade { float3 normal, base, emit, diffuse, specular, light; float metal, rough, open; };
+struct Shade { float3 normal, base, emit, diffuse, specular, light; float metal, rough, open, alpha; };
 
 static void mark(thread const Scene &s, device const Tex &t) {
     if (t.kind.x & BROKEN) atomic_store_explicit(&s.marks[t.kind.w], 1, memory_order_relaxed);
@@ -42,7 +42,9 @@ static void paint(thread const Scene &s, device const Tri &t, float3 share, thre
     for (uint i = 0; i < 5; i++) {
         if (i != NORMAL_MAP) mark(s, part.tex[i]);
     }
-    out.base = part.base.xyz * corners(s, part, c, share).xyz * texel(s, part.tex[BASE_MAP], c, share, true).xyz;
+    float4 color = corners(s, part, c, share) * texel(s, part.tex[BASE_MAP], c, share, true);
+    out.base = part.base.xyz * color.xyz;
+    out.alpha = part.alpha.x * (color.w / most(part.tex[BASE_MAP]));
     float2 both = texel(s, part.tex[ROUGH_MAP], c, share, false).yz / most(part.tex[ROUGH_MAP]);
     out.rough = part.more.x * both.x * (FAULT(rough1) ? 1.01 : 1);
     out.metal = part.more.y * both.y;
@@ -102,7 +104,7 @@ static Shade shade(thread const Scene &s, uint2 at, uint2 hit, uint show) {
     device const Tri &t = s.tris[hit.x - 1];
     device const Part &part = s.parts[t.ids.w];
     float3 share = shares(t, float3(float2(at) + 0.5 + s.tile.from - float2(t.depth.w, t.a.w), 1));
-    bool unlit = part.first.w;
+    bool unlit = part.first.w & UNLIT;
     Shade out = {};
     if (show != NORMAL) paint(s, t, share, out);
     out.light = out.base;
@@ -124,8 +126,37 @@ static Shade shade(thread const Scene &s, uint2 at, uint2 hit, uint show) {
     return out;
 }
 
+// The light of a row of pixels where nothing is.
+static float3 ground(constant Tile &tile, uint row) {
+    return tile.ground.xyz + tile.step.xyz * float(row);
+}
+
+// Of the layers that were counted none may be left.
+static void equal(thread const Scene &s, uint left) {
+    if (left) atomic_store_explicit(&s.marks[s.tile.pictures + 1], 1, memory_order_relaxed);
+}
+
+// Starts with the light of the solid surface or of the ground, and lays the next layer over it.
+kernel void over(uint2 at [[thread_position_in_grid]], INPUTS, device const uint2 *hits [[buffer(9)]], device atomic_uint *marks [[buffer(11)]], device packed_float3 *light [[buffer(12)]], device uint *count [[buffer(13)]]) {
+#pragma METAL fp math_mode(safe)
+    at += tile.origin;
+    uint i = at.y * tile.wide + at.x;
+    bool there = hits[i].x && hits[i].x != FINISHED;
+    Scene s = SCENE(marks);
+    if (tile.layer == SOLID) {
+        count[i] = 0;
+        light[i] = there ? shade(s, at, hits[i], LIGHT).light : FAULT(ground) ? 0 : ground(tile, at.y / tile.smooth);
+    } else if (there) {
+        count[i]--;
+        Shade h = shade(s, at, hits[i], LIGHT);
+        float alpha = FAULT(alpha_twice) ? h.alpha * h.alpha : h.alpha;
+        // Exact for an alpha of 0 and of 1.
+        light[i] = float3(light[i]) * (1 - alpha) + h.light * alpha;
+    }
+}
+
 // One term of each sample that sees something, and which broken textures it needs.
-kernel void terms(uint2 at [[thread_position_in_grid]], INPUTS, device const uint2 *hits [[buffer(9)]], device packed_float3 *out [[buffer(10)]], device atomic_uint *marks [[buffer(11)]]) {
+kernel void terms(uint2 at [[thread_position_in_grid]], INPUTS, device const uint2 *hits [[buffer(9)]], device packed_float3 *out [[buffer(10)]], device atomic_uint *marks [[buffer(11)]], device packed_float3 *light [[buffer(12)]], device uint *count [[buffer(13)]]) {
     at += tile.origin;
     uint i = at.y * tile.wide + at.x;
     if (!hits[i].x) return;
@@ -133,22 +164,32 @@ kernel void terms(uint2 at [[thread_position_in_grid]], INPUTS, device const uin
     device const Part &part = parts[tris[hits[i].x - 1].ids.w];
     if (part.least >= 0) mark(s, part.tex[BASE_MAP]);
     if (tile.show == NOTHING) return;
+    if (tile.show == LIGHT && tile.layer) {
+        equal(s, count[i]);
+        out[i] = light[i];
+        return;
+    }
     Shade h = shade(s, at, hits[i], tile.show);
     float3 all[] = { 0, h.normal, h.base, h.metal, h.rough, h.diffuse, h.specular, h.emit, h.light };
     out[i] = all[tile.show];
 }
 
 // The finished pixels, each a mean of its samples, as red, green and blue in one word.
-kernel void picture(uint2 at [[thread_position_in_grid]], INPUTS, device const uint2 *hits [[buffer(9)]], device uint *out [[buffer(10)]], device atomic_uint *marks [[buffer(11)]]) {
+kernel void picture(uint2 at [[thread_position_in_grid]], INPUTS, device const uint2 *hits [[buffer(9)]], device uint *out [[buffer(10)]], device atomic_uint *marks [[buffer(11)]], device packed_float3 *light [[buffer(12)]], device uint *count [[buffer(13)]]) {
     at += tile.origin;
     uint side = tile.smooth, empty = 0;
     Scene s = SCENE(marks);
     float3 sum = 0;
     for (uint i = 0; i < side * side; i++) {
-        uint2 p = at * side + uint2(i % side, i / side), hit = hits[p.y * tile.wide + p.x];
-        if (hit.x) sum += shade(s, p, hit, LIGHT).light; else empty++;
+        uint2 p = at * side + uint2(i % side, i / side);
+        uint j = p.y * tile.wide + p.x;
+        uint2 hit = hits[j];
+        if (tile.layer) {
+            equal(s, count[j]);
+            sum += float3(light[j]);
+        } else if (hit.x) sum += shade(s, p, hit, LIGHT).light; else empty++;
     }
-    sum += (tile.ground.xyz + tile.step.xyz * float(at.y)) * float(empty);
+    sum += ground(tile, at.y) * float(empty);
     float3 c = clamp(sum * tile.ground.w, 0.0, 1.0);
     c = FAULT(png_gamma) ? pow(c, 1 / 2.2) : curved(c);
     uint3 v = uint3(rint(c * 255));

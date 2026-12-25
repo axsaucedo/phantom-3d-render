@@ -1,6 +1,6 @@
 //! Draws a scene on the GPU: blocks that are packed at once, tiles of them, and short pieces of work, since the same GPU draws the owner's screen.
 
-use super::metal::{Buffer, Metal, Target};
+use super::metal::{Buffer, Metal, Pass, Target};
 use super::pack::{Block, Faces, Four, Part, flat_scale, four, lamps, wanted};
 use crate::draw::light::Lights;
 use crate::draw::shapes::{Drawn, Shapes};
@@ -46,6 +46,9 @@ pub struct Seen<'a> {
     pub term: [f32; 3],
 }
 
+/// The number of the last of `TERMS`.
+const LIGHT: u32 = TERMS.len() as u32;
+
 /// `Tile` in draw.metal.
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -63,11 +66,17 @@ struct Tile {
     step: Four,
     show: u32,
     lamps: u32,
-    none: [u32; 2],
+    layer: u32,
+    pictures: u32,
 }
 
 /// The kernels of light.metal.
-const KERNELS: [&str; 2] = ["terms", "picture"];
+const KERNELS: [&str; 3] = ["terms", "picture", "over"];
+/// What is filled or lit, as in draw.metal.
+const ALL: u32 = 0;
+const SOLID: u32 = 1;
+const FIRST: u32 = 2;
+const MORE: u32 = 3;
 
 /// What is wanted of the samples.
 #[derive(Clone, Copy)]
@@ -193,14 +202,16 @@ impl Gpu {
         for from in corners(whole, side).filter(|from| holds(*from, side, only)) {
             let block = Block { from, size: [0, 1].map(|i| (whole[i] - from[i]).min(side)), whole };
             let faces = block.faces(shapes, ask.view);
-            let (tris, corners, numbers) = (self.metal.buffer(&faces.tris)?, self.metal.buffer(&faces.corners)?, self.metal.buffer(&faces.numbers)?);
-            let buffers = [&tris, &parts, &uv, &colors, &self.texels, &bends, &self.curve, &lamps, &corners, &numbers];
+            let tris = self.metal.buffer(&faces.tris)?;
+            let [all, clear] = faces.strips.each_ref().map(|s| Ok::<_, String>([self.metal.buffer(&s.corners)?, self.metal.buffer(&s.numbers)?]));
+            let ([corners, numbers], [clear_corners, clear_numbers]) = (all?, clear?);
+            let buffers = [&tris, &parts, &uv, &colors, &self.texels, &bends, &self.curve, &lamps, &corners, &numbers, &clear_corners, &clear_numbers];
             self.block(ask, want, &block, &faces, &buffers, &mut done)?;
         }
         Ok(())
     }
 
-    fn block(&self, ask: &Ask, want: Want, block: &Block, faces: &Faces, buffers: &[&Buffer; 10], done: &mut impl FnMut(usize, &Done)) -> Result<(), String> {
+    fn block(&self, ask: &Ask, want: Want, block: &Block, faces: &Faces, buffers: &[&Buffer; 12], done: &mut impl FnMut(usize, &Done)) -> Result<(), String> {
         let side = TILE / ask.smooth * ask.smooth;
         let size = block.size.map(|s| s.min(side));
         let (show, only) = if let Want::Terms(show, only) = want { (show, only.map(|p| [p[0] - block.from[0], p[1] - block.from[1]])) } else { (&[][..], None) };
@@ -212,48 +223,99 @@ impl Gpu {
         } else {
             0
         };
-        let mut target = self.metal.target(size, room, self.pictures.len())?;
-        let pieces = pieces(&faces.samples, (size[0] * size[1]) as f64);
+        let (pictures, picture) = (self.pictures.len(), matches!(want, Want::Picture));
+        // Two more marks: the most layers of a sample, and whether they were not as many as counted.
+        let layers = !faces.strips[1].numbers.is_empty() && (picture || show.contains(&LIGHT));
+        let mut target = self.metal.target(size, room, pictures + 2, layers)?;
         let broken = self.pictures.iter().any(|p| p.1.is_err());
         for (number, from) in corners(block.size, side).enumerate().filter(|(_, from)| holds(*from, side, only)) {
+            if number == 1 && crate::fault("gpu_tile") {
+                continue;
+            }
+            // Only what is part of the picture, since nothing else would be counted from 0.
+            let size = [0, 1].map(|i| (block.size[i] - from[i]).min(side));
             // One pixel is drawn like the whole tile, so it sees what it sees there, but no other is asked about.
             let (origin, area) = match only {
                 Some(p) => ([p[0] - from[0], p[1] - from[1]], [1, 1]),
-                None => ([0, 0], [0, 1].map(|i| (block.size[i] - from[i]).min(side))),
+                None => ([0, 0], size),
             };
-            let mut tile = tile(ask, block, from, size, target.row);
-            // The larger depth is the nearer one, but not in a flat view.
-            let smaller = ask.view.flat != crate::fault("gpu_farther");
-            for (i, piece) in pieces.iter().enumerate().filter(|_| number != 1 || !crate::fault("gpu_tile")) {
-                self.metal.fill(&mut target, &tile, buffers, piece.clone(), i == 0, smaller)?;
+            let mut tile = Tile { pictures: pictures as u32, ..tile(ask, block, from, size, target.row) };
+            let pieces = faces.strips.each_ref().map(|s| pieces(&s.samples, (size[0] * size[1]) as f64));
+            let fill = |target: &mut Target, tile: &Tile, layer: bool, onto: usize| {
+                // The larger depth is the nearer one, but not in a flat view, and layers start with the farthest.
+                let smaller = (ask.view.flat != crate::fault("gpu_farther")) != layer;
+                let strip = 8 + 2 * usize::from(layer);
+                let buffers = [&buffers[..8], &buffers[strip..strip + 2]].concat();
+                pieces[usize::from(layer)]
+                    .iter()
+                    .enumerate()
+                    .try_for_each(|(i, piece)| self.metal.fill(target, tile, Pass { buffers: &buffers, triangles: piece.clone(), first: i == 0, smaller, layer, onto, size }))
+            };
+            if layers {
+                tile.layer = SOLID;
+                fill(&mut target, &tile, false, 0)?;
+                self.light(2, &mut target, 0, &mut tile, buffers, origin, area)?;
+                target.clear(pictures);
+                tile.layer = FIRST;
+                fill(&mut target, &tile, true, 1)?;
+                let most = target.marks()[pictures] as usize;
+                // The count ends this, and it can never be above the number of triangles.
+                if most > faces.strips[1].numbers.len() {
+                    return Err(format!("the GPU counts {most} layers of {} see-through surfaces", faces.strips[1].numbers.len()));
+                }
+                for layer in 0..most.saturating_sub(crate::fault("gpu_last_layer").into()) {
+                    let onto = (layer + 1) % 2;
+                    if layer > 0 {
+                        tile.layer = MORE;
+                        fill(&mut target, &tile, true, onto)?;
+                    }
+                    let swapped = crate::fault("gpu_layers_swapped") && most > 1;
+                    let lit: &[usize] = match layer {
+                        0 if swapped || crate::fault("gpu_layer") => &[],
+                        1 if swapped => &[0, 1],
+                        _ => &[onto],
+                    };
+                    for onto in lit {
+                        self.light(2, &mut target, *onto, &mut tile, buffers, origin, area)?;
+                    }
+                }
             }
+            if !layers || !picture {
+                tile.layer = ALL;
+                fill(&mut target, &tile, false, 0)?;
+            }
+            tile.layer = if layers { SOLID } else { ALL };
             let mut give = |term, target: &Target| done(term, &Done { from: [0, 1].map(|i| block.from[i] + from[i] + origin[i]), origin, area, target, faces });
-            if matches!(want, Want::Picture) {
-                self.light(1, &mut target, &mut tile, buffers, origin, area)?;
+            if picture {
+                self.light(1, &mut target, 0, &mut tile, buffers, origin, area)?;
                 give(0, &target);
             }
             for (term, show) in show.iter().enumerate() {
                 tile.show = *show;
                 // Without a term there is only to see which broken pictures are needed, and once is enough.
                 if *show > 0 || broken && term == 0 {
-                    self.light(0, &mut target, &mut tile, buffers, origin, area)?;
+                    self.light(0, &mut target, 0, &mut tile, buffers, origin, area)?;
                 }
                 give(term, &target);
             }
+        }
+        if target.marks()[pictures + 1] > 0 {
+            return Err("the GPU did not draw as many layers as it counted".into());
         }
         let broken = target.marks().iter().zip(&self.pictures).find_map(|(mark, (picture, place))| Some((picture.number, place.as_ref().err().filter(|_| *mark > 0)?)));
         broken.map_or(Ok(()), |(number, why)| Err(format!("image {number} cannot be decoded: {why}")))
     }
 
     /// Runs a kernel over a part of a tile, in pieces of some rows.
-    fn light(&self, kernel: usize, target: &mut Target, tile: &mut Tile, buffers: &[&Buffer; 10], [x, y]: [usize; 2], area: [usize; 2]) -> Result<(), String> {
+    #[allow(clippy::too_many_arguments)]
+    fn light(&self, kernel: usize, target: &mut Target, from: usize, tile: &mut Tile, buffers: &[&Buffer; 12], [x, y]: [usize; 2], area: [usize; 2]) -> Result<(), String> {
         // The first counts samples and the second pixels.
         let side = if kernel == 1 { tile.smooth as usize } else { 1 };
         let [width, height] = area.map(|n| n / side);
         let rows = (LAMPS / (area[0] * side * (tile.lamps as usize + 8))).max(1);
         for row in (0..height).step_by(rows) {
             tile.origin = [x as u32, (y + row) as u32];
-            self.metal.run(kernel, target, tile, &buffers[..8], [width, rows.min(height - row)])?;
+            self.metal.run(kernel, target, from, tile, &buffers[..8], [width, rows.min(height - row)])?;
         }
         Ok(())
     }
@@ -280,7 +342,8 @@ fn tile(ask: &Ask, block: &Block, from: [usize; 2], size: [usize; 2], row: usize
         step: four(step, 0.0),
         show: 0,
         lamps: ask.lights.lamps.len() as u32,
-        none: [0; 2],
+        layer: ALL,
+        pictures: 0,
     }
 }
 
