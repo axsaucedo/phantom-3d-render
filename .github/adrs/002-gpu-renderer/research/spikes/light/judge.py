@@ -1,10 +1,15 @@
 """Proves check/gpu/ on the renderer of this spike: it passes what is sound, and notices each planted fault.
 
+The fault "excused" is planted here: where the GPU may see the neighbour, by the step or in one plane, it keeps the node but gets the colour of the software renderer.
+A judge that takes the node of one surface and the colour of another lets it pass.
+
 ENGINE_ASSETS=... uv run --with numpy --with pillow judge.py PROGRAM [all] [FAULT...]     all: every scene of the topic, else the made ones and a few models
 """
 import json, subprocess, sys, threading, time
 from collections import Counter
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[6] / "check"))
 import gpu
@@ -41,10 +46,20 @@ class Drawer:
 gpu.build()
 scenes = [s for s in gpu.scenes() if everything or s[3] == "640x400" or s[0] in SOME]
 for fault in FAULTS:
-    start, drawer, answers = time.time(), Drawer(fault), {}
+    start, drawer, answers = time.time(), Drawer("none" if fault == "excused" else fault), {}
 
-    def how(file, lines, drawer=drawer):
-        return drawer(file, lines)
+    def how(file, lines, drawer=drawer, fault=fault):
+        out = drawer(file, lines)
+        if fault == "excused":
+            folder = Path(lines[0].split('"')[1])
+            soft = folder.with_name("soft")
+            gpu.ask(file, [lines[0].replace(str(folder), str(soft)).removesuffix(" gpu")])
+            other = np.load(folder / "node.npy") != np.load(soft / "node.npy")
+            for name in ("base", "light"):
+                got = np.load(folder / f"{name}.npy")
+                got[other] = np.load(soft / f"{name}.npy")[other]
+                np.save(folder / f"{name}.npy", got)
+        return out
 
     ask = gpu.ask_scene
 
