@@ -2,7 +2,8 @@
 import hashlib, os, shutil, subprocess, tarfile
 from pathlib import Path
 
-from tool import CLEAN, ROOT, TMP
+import light
+from tool import CLEAN, ROOT, TMP, Made, ask
 
 LINUX, MAC = "x86_64-unknown-linux-musl", "aarch64-apple-darwin"
 # Nothing is fetched.
@@ -58,9 +59,35 @@ def package():
     yield "it builds", None if out.returncode == 0 else f"exit {out.returncode}: {out.stderr[-300:]}"
 
 
+def broken_texture():
+    """The data of two pictures ends in the middle. In one session each line answers as a program that starts for it alone."""
+    use = lambda i: {"pbrMetallicRoughness": {"baseColorTexture": {"index": i}}}
+    made = Made([{"mesh": 0}, {"mesh": 1, "translation": [4.5, 0, 0]}, {"mesh": 2, "translation": [9, 0, 0]}], materials=[use(0), use(1), {}], textures=[{"source": 0}, {"source": 1}])
+    made.json["images"] = [{"bufferView": made.view(light.png(light.COLORS)[:n]), "mimeType": "image/png"} for n in (120, 121)]
+    for material in range(3):
+        made.mesh([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2], [0, 2, 3]], material, TEXCOORD_0=made.add([[0, 0], [1, 0], [1, 1], [0, 1]], "VEC2"))
+    file, folder = made.save("command-broken"), TMP / "command"
+    see = lambda x, z=4: f"size=60x40 eye={x},0,{z} look={x},0,0"
+    picture = folder / "session.png"
+    # The line, and the number of the picture that spoils it.
+    lines = [(f'draw "{picture}" {see(9)}', None), (f'draw "{folder / "none.png"}" {see(0)}', 0), (f'draw "{picture}" {see(9)}', None), (f"at 30 20 {see(9)}", None), (f'raw "{folder / "raw"}" show=base {see(4.5)}', 1),
+             (f'raw "{folder / "raw"}" show=base {see(9)}', None), (f'draw "{folder / "none.png"}" {see(1, 9)}', 0), (f'raw "{folder / "raw"}" show=depth {see(0)}', None), (f'draw "{picture}" {see(9)}', None)]
+    (folder / "none.png").unlink(missing_ok=True)
+    session = ask(file, [line for line, _ in lines])
+    for i, ((line, wants), got) in enumerate(zip(lines, session)):
+        alone = ask(file, [line])[0]
+        good = got == alone and (got.get("error", "").startswith(f"image {wants} ") if wants is not None else "error" not in got)
+        yield f"{i + 1}. {line.split()[0]}", None if good else f"{got}, and alone {alone}"
+    after = picture.read_bytes()
+    ask(file, [lines[0][0]])
+    yield "the same picture as alone", None if picture.read_bytes() == after else "another one"
+    yield "no picture where it failed", None if not (folder / "none.png").exists() else "there is one"
+
+
 def checks():
-    TMP.mkdir(parents=True, exist_ok=True)
+    (TMP / "command").mkdir(parents=True, exist_ok=True)
     yield "make install puts a program that works in a folder", "program", install()
     yield "the package of cargo holds only what is needed", "program", package()
+    yield "a broken texture does not spoil the rest of a session", "program", broken_texture()
     yield "packed for macOS", "spec", pack(MAC)
     yield "packed for Linux, which is not run here", "spec", pack(LINUX)

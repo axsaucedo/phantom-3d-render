@@ -2,6 +2,7 @@
 
 use glam::DVec4;
 use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{LazyLock, OnceLock};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
@@ -23,6 +24,8 @@ pub struct Picture {
     pub number: usize,
     bytes: Vec<u8>,
     texels: OnceLock<Result<Texels, String>>,
+    /// Has a pixel asked for it in vain since `broken` was last called?
+    missed: AtomicBool,
 }
 
 struct Texels {
@@ -39,11 +42,11 @@ enum Data {
 
 impl Picture {
     pub fn new(number: usize, bytes: Vec<u8>) -> Picture {
-        Picture { number, bytes, texels: OnceLock::new() }
+        Picture { number, bytes, texels: OnceLock::new(), missed: AtomicBool::new(false) }
     }
 
-    fn texels(&self) -> Option<&Texels> {
-        self.texels.get_or_init(|| self.decode()).as_ref().ok()
+    fn texels(&self) -> Result<&Texels, &String> {
+        self.texels.get_or_init(|| self.decode()).as_ref()
     }
 
     fn decode(&self) -> Result<Texels, String> {
@@ -52,22 +55,13 @@ impl Picture {
 
     /// How many words `words` gives, none if it is broken.
     pub fn count(&self) -> usize {
-        // An error is not kept, since no pixel has needed it yet.
-        if self.texels.get().is_none()
-            && let Ok(texels) = self.decode()
-        {
-            let _ = self.texels.set(Ok(texels));
-        }
-        self.texels.get().and_then(|t| t.as_ref().ok()).map_or(0, |t| t.width * t.height * if matches!(t.data, Data::Sixteen(_)) { 2 } else { 1 })
+        self.texels().map_or(0, |t| t.width * t.height * if matches!(t.data, Data::Sixteen(_)) { 2 } else { 1 })
     }
 
     /// Puts all texels behind `out` for the GPU, a word for each or two with 16 bits. Gives the number of the first word, the width, the height, and 2
-    /// with 16 bits, else 0. If it is broken it does not count as asked for, since no pixel has needed it yet.
+    /// with 16 bits, else 0.
     pub fn words(&self, out: &mut Vec<u32>) -> Result<[u32; 4], String> {
-        if self.texels.get().is_none() {
-            let _ = self.texels.set(Ok(self.decode()?));
-        }
-        let Some(texels) = self.texels() else { return Err(self.broken().cloned().unwrap_or_default()) };
+        let texels = self.texels()?;
         let first = u32::try_from(out.len()).map_err(|_| "there are too many textures for the GPU")?;
         let wide = match &texels.data {
             Data::Eight(data) => {
@@ -82,9 +76,9 @@ impl Picture {
         Ok([first, texels.width as u32, texels.height as u32, wide])
     }
 
-    /// Why it could not be decoded, if a pixel has asked for it.
+    /// Why it could not be decoded, if a pixel has asked for it since the last call.
     pub fn broken(&self) -> Option<&String> {
-        self.texels.get()?.as_ref().err()
+        self.missed.swap(crate::fault("broken_stays"), Relaxed).then(|| self.texels().err())?
     }
 }
 
@@ -193,7 +187,10 @@ impl Texture {
     /// The value at a place. With `color` the first three are decoded to linear light.
     pub fn at(&self, uv: [f64; 2], color: bool) -> DVec4 {
         // The command fails afterwards when a picture is broken.
-        let Some(texels) = self.picture.texels() else { return DVec4::ONE };
+        let Ok(texels) = self.picture.texels() else {
+            self.picture.missed.store(true, Relaxed);
+            return DVec4::ONE;
+        };
         let [u, v] = self.moved(uv);
         let v = if crate::fault("upside_down") { 1.0 - v } else { v };
         let (x, y) = (u * texels.width as f64, v * texels.height as f64);

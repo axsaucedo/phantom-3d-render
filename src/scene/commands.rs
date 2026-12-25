@@ -213,8 +213,9 @@ pub fn open(path: &Path) -> Result<File, String> {
 /// Pictures are decoded when a pixel needs them, so a broken one shows only afterwards.
 fn decoded(tree: &Tree) -> Result<(), String> {
     let parts = tree.nodes.iter().flat_map(|n| &n.mesh).flat_map(|m| &m.parts);
-    let broken = parts.flat_map(|p| p.material.textures()).find_map(|t| Some((t.picture.number, t.picture.broken()?)));
-    broken.map_or(Ok(()), |(number, why)| Err(format!("image {number} cannot be decoded: {why}")))
+    // All of them are asked, so that none is left over for the next picture of a session.
+    let broken: Vec<_> = parts.flat_map(|p| p.material.textures()).filter_map(|t| Some((t.picture.number, t.picture.broken()?))).collect();
+    broken.first().map_or(Ok(()), |(number, why)| Err(format!("image {number} cannot be decoded: {why}")))
 }
 
 /// Writes a picture.
