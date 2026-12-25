@@ -1,22 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="791" height="212" viewBox="0 0 791 212" font-family="Menlo, ui-monospace, monospace" font-size="14"><title>target/release/e3d compare tmp/hall.png docs/walkthrough/04-hall-blender.png -o tmp/difference.png</title><rect width="100%" height="100%" rx="8" fill="#0a0612"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="959" height="212" viewBox="0 0 959 212" font-family="Menlo, ui-monospace, monospace" font-size="14"><title>target/release/e3d compare tmp/hall.png docs/walkthrough/04-hall-blender.png -o tmp/difference.png</title><rect width="100%" height="100%" rx="8" fill="#0a0612"/>
 <rect x="33" width="109" y="16" height="18" fill="#370d4d"/>
 <text x="32.86" y="29.5" fill="#b82cff" textLength="109.59" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> e3d compare </text>
-<text x="150.88" y="29.5" fill="#b82cff" textLength="539.52" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-<text x="698.83" y="29.5" fill="#969696" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve">480x360</text>
+<text x="150.88" y="29.5" fill="#b82cff" textLength="623.82" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+<text x="783.13" y="29.5" fill="#969696" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve">480x360</text>
 <text x="32.86" y="65.5" fill="#fbb729" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">▲</text>
 <text x="41.29" y="65.5" fill="#e6e6e6" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> different</text>
 <text x="32.86" y="83.5" fill="#969696" textLength="42.15" lengthAdjust="spacingAndGlyphs" xml:space="preserve">first</text>
-<text x="91.87" y="83.5" fill="#e6e6e6" textLength="109.59" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> tmp/hall.png</text>
+<text x="91.87" y="83.5" fill="#e6e6e6" textLength="497.37" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> tmp/hall.png</text>
 <text x="32.86" y="101.5" fill="#969696" textLength="50.58" lengthAdjust="spacingAndGlyphs" xml:space="preserve">second</text>
-<text x="91.87" y="101.5" fill="#e6e6e6" textLength="311.91" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> docs/walkthrough/04-hall-blender.png</text>
+<text x="91.87" y="101.5" fill="#e6e6e6" textLength="699.69" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> docs/walkthrough/04-hall-blender.png</text>
 <text x="32.86" y="137.5" fill="#969696" textLength="33.72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">mean</text>
 <text x="91.87" y="137.5" fill="#e6e6e6" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 0.0445</text>
-<text x="159.31" y="137.5" fill="#b82cff" textLength="25.29" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━</text>
-<text x="184.60" y="137.5" fill="#969696" textLength="564.81" lengthAdjust="spacingAndGlyphs" xml:space="preserve">───────────────────────────────────────────────────────────────────</text>
+<text x="159.31" y="137.5" fill="#b82cff" textLength="33.72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━</text>
+<text x="193.03" y="137.5" fill="#969696" textLength="640.68" lengthAdjust="spacingAndGlyphs" xml:space="preserve">────────────────────────────────────────────────────────────────────────────</text>
 <text x="32.86" y="155.5" fill="#969696" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve">largest</text>
 <text x="91.87" y="155.5" fill="#e6e6e6" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 0.7128</text>
-<text x="159.31" y="155.5" fill="#b82cff" textLength="421.50" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
-<text x="580.81" y="155.5" fill="#969696" textLength="168.60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">────────────────────</text>
+<text x="159.31" y="155.5" fill="#b82cff" textLength="480.51" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+<text x="639.82" y="155.5" fill="#969696" textLength="193.89" lengthAdjust="spacingAndGlyphs" xml:space="preserve">───────────────────────</text>
 <text x="32.86" y="191.5" fill="#29c979" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">●</text>
-<text x="49.72" y="191.5" fill="#b82cff" textLength="151.74" lengthAdjust="spacingAndGlyphs" xml:space="preserve">tmp/difference.png</text>
+<text x="49.72" y="191.5" fill="#b82cff" textLength="539.52" lengthAdjust="spacingAndGlyphs" xml:space="preserve">tmp/difference.png</text>
 </svg>

@@ -1,6 +1,6 @@
 # Walkthrough of e3d
 
-This page is for a person who sits at this Mac in a ph pane and wants to try what exists. Steps 1 to 17 show version 1, which draws on the processor. Steps 18 and 19 show the GPU renderer. Every command here was run on a fresh clone on 2026-12-25.
+This page is for a person who sits at this Mac in a ph pane and wants to try what exists. Steps 1 to 17 show version 1, which draws on the processor. Steps 18 and 19 show the GPU renderer. Every block here works in a new shell in any folder, and needs no block before it. All paths are those of the checkout on this Mac, `engine-3d`.
 
 ## What it is
 
@@ -21,22 +21,19 @@ All state is in the tree, in the memory of one process. It is gone when the comm
 You need git, Rust 1.95 or newer, and npm for the first command, which fetches the validator that the checks use. Step 6 needs ffmpeg, and step 14 needs uv.
 
 ```sh
-git clone git@github.com:axsaucedo/engine-3d.git
-cd engine-3d
-make setup
-make build
-S=tmp/assets/samples/Models
+make -C engine-3d setup
+make -C engine-3d build
 ```
 
-- `make setup` needs the network and about 5 minutes. It fetches the public Khronos sample models into `tmp/assets`. It took 4 minutes 53 seconds, loads about 900 MB and fills 2 GB. It is needed once. The checkout on this Mac already has the models, so you can skip it there.
-- `make build` needs up to a minute. It took 38 seconds, with the crates already on this Mac. The first time on another machine it also loads them.
-- `S` is a short name for the folder of the models. Every step below uses it, so set it again in a new pane.
+- The first command fetches the public Khronos sample models into `tmp/assets`. This Mac has them already, so it is quick here. The first time it took 4 minutes 53 seconds, loads about 900 MB and fills 2 GB.
+- The second one makes the program, `target/release/e3d`. It took 38 seconds the first time, and is quick when nothing has changed.
+- On another machine, first run `git clone git@github.com:axsaucedo/engine-3d.git engine-3d`, or clone to a folder of your own and put its path in place of this one everywhere.
 
-Without the models, step 1 ends with `There is no file ...CesiumMilkTruck.gltf`. Then run `make setup`.
+Without the models, step 1 ends with `There is no file ...CesiumMilkTruck.gltf`. Then run the first command.
 
 ## Feature tour
 
-Type everything from the root of the clone, in a ph pane. Files that you make go into `tmp/`, which git ignores. Only step 9 makes one elsewhere, and says how to remove it.
+Paste each block into a ph pane. Files that you make go into `tmp`, which git ignores.
 
 ### 1. Watch a scene in your pane
 
@@ -56,7 +53,7 @@ Press the right arrow twice, then space. `+` and `-` go closer and further, spac
 ### 2. Draw a model with textures and metal
 
 ```sh
-target/release/e3d draw $S/DamagedHelmet/glTF/DamagedHelmet.gltf -o tmp/helmet.png --eye 1.5,1,2.3 --look 0,0,0
+target/release/e3d draw tmp/assets/samples/Models/DamagedHelmet/glTF/DamagedHelmet.gltf -o tmp/helmet.png --eye 1.5,1,2.3 --look 0,0,0
 open tmp/helmet.png
 ```
 
@@ -70,7 +67,7 @@ open tmp/helmet.png
 ### 3. Hold a hall beside Blender
 
 ```sh
-target/release/e3d draw $S/Sponza/glTF/Sponza.gltf -o tmp/hall.png --eye -8,2,0 --look 5,3,0 --fov 60 --size 480x360 --ambient 0 --smooth 8
+target/release/e3d draw tmp/assets/samples/Models/Sponza/glTF/Sponza.gltf -o tmp/hall.png --eye -8,2,0 --look 5,3,0 --fov 60 --size 480x360 --ambient 0 --smooth 8
 target/release/e3d compare tmp/hall.png docs/walkthrough/04-hall-blender.png -o tmp/difference.png
 ```
 
@@ -82,7 +79,7 @@ target/release/e3d compare tmp/hall.png docs/walkthrough/04-hall-blender.png -o 
 
 ![A report that says different, with a mean of 0.0445 and a largest value of 0.7128](docs/walkthrough/05-compare.svg)
 
-*`e3d compare`, 90 columns. A rendering of the program's real output, not a photograph of a window.*
+*`e3d compare`, 110 columns. A rendering of the program's real output, not a photograph of a window.*
 
 - **Right:** the mean is 0.0445. 0 is the same picture, 1 is black against white. The hall is the furthest from Blender of the ten models tried; the other nine are below 0.01.
 - **Broken:** a mean above 0.05, or large bright areas in the difference.
@@ -90,8 +87,8 @@ target/release/e3d compare tmp/hall.png docs/walkthrough/04-hall-blender.png -o 
 ### 4. Light, and surfaces that let light through
 
 ```sh
-target/release/e3d draw $S/LightsPunctualLamp/glTF/LightsPunctualLamp.gltf -o tmp/lamp.png
-target/release/e3d draw $S/AlphaBlendModeTest/glTF/AlphaBlendModeTest.gltf -o tmp/see-through.png --eye 0.6,1.6,6.5 --look 0.3,1.1,0
+target/release/e3d draw tmp/assets/samples/Models/LightsPunctualLamp/glTF/LightsPunctualLamp.gltf -o tmp/lamp.png
+target/release/e3d draw tmp/assets/samples/Models/AlphaBlendModeTest/glTF/AlphaBlendModeTest.gltf -o tmp/see-through.png --eye 0.6,1.6,6.5 --look 0.3,1.1,0
 ```
 
 | a lamp in the model | see-through and cut-out |
@@ -106,8 +103,8 @@ target/release/e3d draw $S/AlphaBlendModeTest/glTF/AlphaBlendModeTest.gltf -o tm
 ### 5. Any moment of an animation
 
 ```sh
-target/release/e3d draw $S/Fox/glTF/Fox.gltf -o tmp/fox.png --play Run --time 0.4 --eye 75,60,130 --look 0,38,0
-target/release/e3d draw $S/MorphStressTest/glTF/MorphStressTest.gltf -o tmp/shapes.png --play TheWave --time 0.6 --eye 0.8,2,3.6 --look 0,0.5,0
+target/release/e3d draw tmp/assets/samples/Models/Fox/glTF/Fox.gltf -o tmp/fox.png --play Run --time 0.4 --eye 75,60,130 --look 0,38,0
+target/release/e3d draw tmp/assets/samples/Models/MorphStressTest/glTF/MorphStressTest.gltf -o tmp/shapes.png --play TheWave --time 0.6 --eye 0.8,2,3.6 --look 0,0.5,0
 ```
 
 | bones | shapes that change |
@@ -136,7 +133,7 @@ open tmp/street.mp4
 ### 7. See what is in a model
 
 ```sh
-target/release/e3d tree $S/Fox/glTF/Fox.gltf
+target/release/e3d tree tmp/assets/samples/Models/Fox/glTF/Fox.gltf
 ```
 
 ![A tree of 27 nodes of the fox with their places, and three animations at the end](docs/walkthrough/12-tree.svg)
@@ -164,16 +161,16 @@ target/release/e3d at scenes/street.scene 300 105
 A scene is a text file with one line for each thing. This makes a copy with a strong green lamp and a second duck.
 
 ```sh
-sed 's/power=18/power=60/; s/color=0.75,0.45,1/color=0.2,1,0.5/' scenes/street.scene > scenes/mine.scene
-echo 'add street/duck model file=../tmp/assets/samples/Models/Duck/glTF/Duck.gltf pos=-1.6,0,2.6 turn=0,30,0 scale=0.5' >> scenes/mine.scene
-target/release/e3d draw scenes/mine.scene -o tmp/mine.png
+sed 's/power=18/power=60/; s/color=0.75,0.45,1/color=0.2,1,0.5/; s|\.\./tmp|tmp|' scenes/street.scene > tmp/mine.scene
+echo 'add street/duck model file=tmp/assets/samples/Models/Duck/glTF/Duck.gltf pos=-1.6,0,2.6 turn=0,30,0 scale=0.5' >> tmp/mine.scene
+target/release/e3d draw tmp/mine.scene -o tmp/mine.png
 ```
 
 ![The truck in greenish light, with a second, smaller duck on the ground in front of it](docs/walkthrough/14-scene.png)
 
 *The file that the last command writes, 640x400 pixels.*
 
-- **Right:** the front of the truck is green, and a small duck sits on the left. Open `scenes/mine.scene` in an editor, change a number and draw again. `rm scenes/mine.scene` removes it.
+- **Right:** the front of the truck is green, and a small duck sits on the left. Open `tmp/mine.scene` in an editor, change a number and draw again. `rm tmp/mine.scene` removes it.
 - **Broken:** the old light, or no second duck.
 
 ### 10. Change a scene while it runs
@@ -215,13 +212,13 @@ target/release/e3d run < tmp/script-lines
 ### 12. Find out what is wrong with a file
 
 ```sh
-head -c 60000 $S/Duck/glTF-Binary/Duck.glb > tmp/half.glb
-target/release/e3d check $S/Duck/glTF/Duck.gltf $S/SheenChair/glTF/SheenChair.gltf tmp/half.glb
+head -c 60000 tmp/assets/samples/Models/Duck/glTF-Binary/Duck.glb > tmp/half.glb
+target/release/e3d check tmp/assets/samples/Models/Duck/glTF/Duck.gltf tmp/assets/samples/Models/SheenChair/glTF/SheenChair.gltf tmp/half.glb
 ```
 
 ![A report on three files: one good, one with two warnings, one broken](docs/walkthrough/18-check.svg)
 
-*`e3d check`, 90 columns. A rendering of the program's real output, not a photograph of a window.*
+*`e3d check`, 120 columns. A rendering of the program's real output, not a photograph of a window.*
 
 - **Right:** a green, a yellow and a red mark. The warnings name what e3d leaves out, and the error names the byte where the file ends. The names are those of the Khronos validator.
 - **Broken:** `tmp/half.glb` counts as good.
@@ -229,13 +226,14 @@ target/release/e3d check $S/Duck/glTF/Duck.gltf $S/SheenChair/glTF/SheenChair.gl
 ### 13. Give it something that cannot work
 
 ```sh
+head -c 60000 tmp/assets/samples/Models/Duck/glTF-Binary/Duck.glb > tmp/half.glb
 target/release/e3d draw tmp/half.glb -o tmp/half.png
-target/release/e3d draw $S/Duck/glTF/Duck.gltf -o tmp/duck.png --camera nobody
+target/release/e3d draw tmp/assets/samples/Models/Duck/glTF/Duck.gltf -o tmp/duck.png --camera nobody
 ```
 
 ![Two lines with red marks: the file ends inside a chunk, and no node nobody](docs/walkthrough/19-broken.svg)
 
-*Both commands, 110 columns. A rendering of the program's real output, not a photograph of a window.*
+*The last two commands, 130 columns. A rendering of the program's real output, not a photograph of a window.*
 
 - **Right:** one plain line for each, and no `tmp/half.png` or `tmp/duck.png` is written.
 - **Broken:** a crash with many lines, or an empty picture.
@@ -243,9 +241,9 @@ target/release/e3d draw $S/Duck/glTF/Duck.gltf -o tmp/duck.png --camera nobody
 ### 14. Get the numbers behind a picture
 
 ```sh
-target/release/e3d raw $S/Duck/glTF/Duck.gltf -o tmp/numbers --show depth,normal,node
+target/release/e3d raw tmp/assets/samples/Models/Duck/glTF/Duck.gltf -o tmp/numbers --show depth,normal,node
 uv run -q --no-project --with numpy python -c "import numpy; d = numpy.load('tmp/numbers/depth.npy'); print(d.shape, d[200, 320])"
-target/release/e3d at $S/Duck/glTF/Duck.gltf 320 200
+target/release/e3d at tmp/assets/samples/Models/Duck/glTF/Duck.gltf 320 200
 ```
 
 ![The size of the array and 6.604341, then a report with a distance of 6.604 m](docs/walkthrough/20-raw.svg)
@@ -259,19 +257,19 @@ target/release/e3d at $S/Duck/glTF/Duck.gltf 320 200
 
 ```sh
 target/release/e3d at scenes/street.scene 300 105 | cat
-NO_COLOR=1 target/release/e3d check $S/Duck/glTF/Duck.gltf
+NO_COLOR=1 target/release/e3d check tmp/assets/samples/Models/Duck/glTF/Duck.gltf
 ```
 
 ![Two plain lines of JSON without colours](docs/walkthrough/21-plain.svg)
 
-*Both commands, 90 columns. A rendering of the program's real output, not a photograph of a window.*
+*Both commands, 120 columns. A rendering of the program's real output, not a photograph of a window.*
 
 - **Right:** plain JSON, one line for each answer, without one colour code. `--json` does the same in a terminal.
 - **Broken:** colours, marks or `[38;2;` in a pipe.
 
 ### 16. Watch it where there are no pictures
 
-In a terminal that cannot show pictures, such as the Terminal app of macOS, the same command draws with half blocks. Go to the root of the clone there and type:
+In a terminal that cannot show pictures, such as the Terminal app of macOS, the same command draws with half blocks. Paste it there:
 
 ```sh
 target/release/e3d view scenes/street.scene
@@ -287,29 +285,29 @@ target/release/e3d view scenes/street.scene
 ### 17. See how fast it is
 
 ```sh
-time target/release/e3d draw $S/FlightHelmet/glTF/FlightHelmet.gltf -o tmp/flight.png --threads 1
+time target/release/e3d draw tmp/assets/samples/Models/FlightHelmet/glTF/FlightHelmet.gltf -o tmp/flight.png --threads 1
 ```
 
-![The name of the picture, and a time of 0.59 seconds](docs/walkthrough/23-time.svg)
+![The name of the picture, and a time of 0.70 seconds](docs/walkthrough/23-time.svg)
 
 *`time e3d draw` in sh, 90 columns. A rendering of the program's real output, not a photograph of a window.* *zsh prints the times in one line.*
 
-- **Right:** about 0.6 seconds for 94,722 triangles on one core, most of it for reading and decoding the textures. The fixed measure of this run, 100,000 triangles at 640x400, takes about 75 ms of processor time a picture. Its limit is 250 ms.
+- **Right:** about 0.6 to 0.7 seconds for 94,722 triangles on one core, most of it for reading and decoding the textures. The fixed measure of this run, 100,000 triangles at 640x400, takes about 75 ms of processor time a picture. Its limit is 250 ms.
 - **Broken:** several seconds on a quiet machine.
 
 ### 18. Draw the same picture on the GPU
 
 ```sh
-time target/release/e3d draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/one.png --threads 1
-time target/release/e3d draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/gpu.png --gpu
+time target/release/e3d draw tmp/assets/samples/Models/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/one.png --threads 1
+time target/release/e3d draw tmp/assets/samples/Models/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/gpu.png --gpu
 target/release/e3d compare tmp/one.png tmp/gpu.png
 ```
 
-![Two times, 3.58 and 0.94 seconds, then a report with a mean of 0.0001 and a largest value of 0.1006](docs/walkthrough/24-gpu.svg)
+![Two times, 4.00 and 1.12 seconds, then a report with a mean of 0.0001 and a largest value of 0.1006](docs/walkthrough/24-gpu.svg)
 
 *The three commands in sh, 90 columns. A rendering of the program's real output, not a photograph of a window.* *The first picture is drawn by one core, the second by the GPU.*
 
-- **Right:** the mean is 0.0001, so no eye tells the two pictures apart. The report still says "different", since a few pixels at edges are. The GPU needs less than a second, one core more than three. In a second run the GPU took 0.55 seconds.
+- **Right:** the mean is 0.0001, so no eye tells the two pictures apart. The report still says "different", since a few pixels at edges are. Here the GPU needs 1.1 seconds and one core 4.0. In other runs the GPU took 0.55 to 0.94 seconds.
 - **Broken:** a mean above 0.001, or a GPU that is slower than one core here.
 
 The gain is in the drawing. Reading the file, decoding the textures, starting the GPU and writing the PNG take their time as well. So a small picture is faster without `--gpu`, when all cores draw it. These are milliseconds for the whole command, measured on this Mac at a load of about 8:
@@ -334,7 +332,7 @@ It says `there is no GPU that Metal can use`, and there is no `tmp/none.png`.
 
 ### 19. Watch a large pane on the GPU
 
-Make the pane as large as your screen, then type:
+Make the pane as large as your screen, then paste:
 
 ```sh
 target/release/e3d view scenes/street.scene --gpu --size 1920x1080
@@ -347,15 +345,15 @@ It looks like the picture of step 1, with finer edges, and has the same keys. Wi
 
 ## Try it on your own things
 
-Start with `check` on a model of your own:
+Start with `check`. This block checks the duck of the samples. Put the full path of a model of your own in place of the last word:
 
 ```sh
-target/release/e3d check ~/Downloads/model.glb
+target/release/e3d check tmp/assets/samples/Models/Duck/glTF-Binary/Duck.glb
 ```
 
 It reads that file and the textures and data files that it names beside it. It writes nothing, so there is nothing to undo. If it is good, look at it with `view`. That writes a few pictures into the temporary folder of the system while it runs and removes them when you press `q`. If you close the pane instead, they stay there, up to 48 MB.
 
-`draw`, `film`, `raw`, `compare -o` and the line `save` write only where you say. They replace a file of that name without asking, so give them a name in `tmp/`. Delete the file to undo it. No command changes a model.
+`draw`, `film`, `raw`, `compare -o` and the line `save` write only where you say. They replace a file of that name without asking, so give them a name in `tmp`. Delete the file to undo it. No command changes a model.
 
 It has been tried on the sample models of Khronos, on test files, and on scenes made by our checks. It has never been tried on a model of yours, or on a fresh export from your own tools. If a file needs an extension that e3d does not know, such as Draco compression, `check` names it in a warning, and `view`, `draw` and the others refuse the file.
 
@@ -370,16 +368,16 @@ It has been tried on the sample models of Khronos, on test files, and on scenes 
 - **Four smaller faults,** with and without `--gpu`: one thing further away than about 10 million km spoils what is near. `view` leaves its files behind when its pane is closed. If `view` is stopped from outside, `fg` ends it. On a full disk `draw` leaves an old picture empty, and `film` removes the old film.
 - **A small one:** where see-through surfaces lie in one plane that faces the camera, the first one is not always in front, as `COMMANDS.md` says it is. Only scenes made for the test show it.
 - **One check is red, and we know it.** It is "commands as they are typed", with the case "good and bad lines". That expects `add` to fail, because it is older than `add`. It waits for your word in `DECISIONS.md`.
-- **Only you can judge** whether the neon is right under ph's shader, whether the motion feels smooth in your Ghostty, and whether the whole looks finished. `make look` shows every screen in turn.
+- **Only you can judge** whether the neon is right under ph's shader, whether the motion feels smooth in your Ghostty, and whether the whole looks finished. `make -C engine-3d look` shows every screen in turn.
 
 ## If something looks wrong
 
-The checks are in `check/`. One command runs them all:
+The checks are in `check`. One command runs them all:
 
 ```sh
-make test
+make -C engine-3d test
 ```
 
-It needs uv, and Blender and Godot for some checks. It ends with an error because of the one red check above; any other red line is news. `make test TOPIC=view` runs one topic, and `make` lists the other commands. For this page the checks were not run again, since the machine is shared.
+It needs uv, and Blender and Godot for some checks. It ends with an error because of the one red check above; any other red line is news. `make -C engine-3d test TOPIC=view` runs one topic, and `make -C engine-3d` lists the other commands. For this page the checks were not run again, since the machine is shared.
 
 Read `COMMANDS.md` first: it says exactly what every command has to do. Then read `DECISIONS.md`, which has every choice that was made in your place and how to undo it. `src/main.rs` is where the code begins.
