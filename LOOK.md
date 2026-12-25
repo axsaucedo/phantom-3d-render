@@ -1,6 +1,6 @@
 # The look
 
-Everything e3d draws on a screen follows the owner's look for phactory: purple neon on very dark purple. The source is `docs/look.md` and `src/look.rs` in phactory; the numbers here are copied from it. They live in one file, `src/show/look.rs`, and nothing else in the program names a colour.
+Everything e3d draws on a screen has one look: purple neon on very dark purple. The numbers live in one file, `src/show/look.rs`, and nothing else in the program names a colour. Two of them are kept for ph, a terminal multiplexer whose shader lights them up. It sets `PH_PANE`, and that is how e3d knows. Everywhere else purple, blue and pink take their place.
 
 ## Plain or drawn
 
@@ -10,14 +10,14 @@ Output that is not a terminal is plain: the JSON of `COMMANDS.md` and not one es
 
 | Name | sRGB | Use |
 |---|---|---|
-| neon | 184,44,255 | Only when `PH_PANE` is set: titles, the active line, keys, the bar of time. ph's shader finds this colour and lights it |
+| neon | 184,44,255 | Only when `PH_PANE` is set: titles, the active line, keys, the bar of time. The shader finds this colour and lights it |
 | neon deep | 55,13,77 | Only when `PH_PANE` is set: the ground of a segment |
 | purple, blue, pink | 168,112,255; 0,176,255; 255,94,135 | Everywhere else, for the same things. A line turns through the three and back in 56 cells |
-| ground | 16,8,26 | The ground of a segment without ph |
+| ground | 16,8,26 | The ground of a segment without `PH_PANE` |
 | bright, dim | 230,230,230; 150,150,150 | Values, and labels |
 | done, working, blocked, error, idle | 41,201,121; 79,163,255; 251,183,41; 255,92,92; 138,138,138 | States, and nothing else |
 
-Marks as in phactory: `●` done, `◐` working (it turns `◐◓◑◒`), `▲` blocked or warning, `✕` error, `○` idle or paused.
+Marks: `●` done, `◐` working (it turns `◐◓◑◒`), `▲` blocked or warning, `✕` error, `○` idle or paused.
 
 ## Motion
 
@@ -29,8 +29,8 @@ One blank cell between things in a line, two at the left of a report, one blank 
 
 ## Pictures and films
 
-A scene keeps its own colours: nothing tints what a file says. What is ours is the ground: where nothing is, the colour goes from 14,10,28 at the top row to 38,24,72 at the bottom one, in linear light, by the middle of the row: `(row + 0.5) / height` of the way. It leans to blue on purpose, so ph's shader does not take a picture for neon. `DIFF.png` from `compare` goes from 16,8,26 for 0 through 55,13,77 at 0.25, 168,112,255 at 0.5 and 255,94,135 at 0.75 to white at 1, in straight sRGB steps.
+A scene keeps its own colours: nothing tints what a file says. What is ours is the ground: where nothing is, the colour goes from 14,10,28 at the top row to 38,24,72 at the bottom one, in linear light, by the middle of the row: `(row + 0.5) / height` of the way. It leans to blue on purpose, so the shader does not take a picture for neon. `DIFF.png` from `compare` goes from 16,8,26 for 0 through 55,13,77 at 0.25, 168,112,255 at 0.5 and 255,94,135 at 0.75 to white at 1, in straight sRGB steps.
 
 ## What is checked
 
-That a pipe, `--json` and `NO_COLOR` give no escape character. That in a terminal every colour sent is one from the table or a mix of purple, blue and pink, that neon is sent exactly when `PH_PANE` is set, and that the ground of a picture is right at its corners. Whether it looks good, only the owner can say.
+That a pipe, `--json` and `NO_COLOR` give no escape character. That in a terminal every colour sent is one from the table or a mix of purple, blue and pink, that neon is sent exactly when `PH_PANE` is set, and that the ground of a picture is right at its corners. Whether it looks good, only an eye can say: `make look` shows every screen.
