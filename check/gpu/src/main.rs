@@ -112,3 +112,112 @@ impl Arrays {
         Given { node: self.node.as_ref().map(|n| n[i]), terms: std::array::from_fn(of) }
     }
 }
+
+/// The finished picture, from the light of its samples and how far each may be off.
+///
+/// `draw` takes the ground of the whole pixel for each of its samples, and `raw` that of the sample. They only differ where a pixel is not all ground.
+fn picture(asked: &Asked, scene: &Scene, png: &Path, light: &[f32], mixes: &[Mix], soft: &[u8]) -> Result<Value, String> {
+    let smooth = asked.smooth();
+    let [w, h] = asked.size.map(|s| s / smooth);
+    let mut reader = png::Decoder::new(std::io::Cursor::new(std::fs::read(png).map_err(|e| format!("{}: {e}", png.display()))?)).read_info().map_err(|e| e.to_string())?;
+    let mut bytes = vec![0; reader.output_buffer_size().ok_or("a picture without a size")?];
+    let info = reader.next_frame(&mut bytes).map_err(|e| e.to_string())?;
+    if (info.width as usize, info.height as usize, info.color_type, info.bit_depth) != (w, h, png::ColorType::Rgb, png::BitDepth::Eight) {
+        return Err(format!("{} is not {w}x{h} with 8 bits of red, green and blue", png.display()));
+    }
+    let share = asked.number("exposure").unwrap_or(1.0) / (smooth * smooth) as f64;
+    let curve = |c: f64| encoded(c.clamp(0.0, 1.0)) * 255.0;
+    let (mut wrong, mut near, mut worst) = (0, 0, (0.0, [0, 0]));
+    for i in 0..w * h {
+        let (x, y) = (i % w, i / w);
+        let (mut sum, mut may) = ([0.0; 3], 0.0);
+        for k in 0..smooth * smooth {
+            let at = (y * smooth + k / smooth) * w * smooth + x * smooth + k % smooth;
+            let row = |r: usize| scene.ground(r as f64 + 0.5);
+            let moved = (scene.ground((y as f64 + 0.5) * smooth as f64) - row(y * smooth + k / smooth)) * mixes[at].ground;
+            (0..3).for_each(|c| sum[c] += (f64::from(light[at * 3 + c]) + moved[c]) * share);
+            may += mixes[at].off * share;
+        }
+        // Half a step to the nearest of 8 bits, and the power function of 32 bits may be 16 of its last digits off.
+        let by = (0..3).map(|c| {
+            let (want, give) = (curve(sum[c]), (curve(sum[c] + may) - curve(sum[c])).max(curve(sum[c]) - curve(sum[c] - may)));
+            (f64::from(bytes[i * 3 + c]) - want).abs() / (0.5 + give + 255.0 * 16.0 * U)
+        });
+        let by = by.fold(0.0, f64::max);
+        wrong += usize::from(by > 1.0);
+        near += usize::from((0..3).all(|c| bytes[i * 3 + c].abs_diff(soft[i * 3 + c]) <= 1));
+        if by > worst.0 {
+            worst = (by, [x, y]);
+        }
+    }
+    Ok(json!({"pixels": w * h, "wrong": wrong, "near": near, "worst": {"at": worst.1, "by": worst.0}}))
+}
+
+fn answer(line: &str) -> Result<Value, String> {
+    let mut words = file::words(line)?;
+    let name = if words.is_empty() { return Err("no scene".into()) } else { words.remove(0) };
+    let mut asked = Asked { size: [0, 0], words: HashMap::new() };
+    // e3d says what a bad value is.
+    let mut options = commands::Options::default();
+    for (key, value) in file::pairs(&words)? {
+        match key.as_str() {
+            "raw" | "picture" => {}
+            known if WORDS.contains(&known) => options.set("draw", known, &value)?,
+            _ => return Err(format!("no word {key}; there are {}", WORDS.join(", "))),
+        }
+        asked.words.insert(key, value);
+    }
+    asked.size = [options.width, options.height];
+    let tree = scene::tree(&name, &asked)?;
+    let scene = Scene::open(&asked, &tree, limits())?;
+    let arrays = asked.get("raw").map(|folder| Arrays::read(Path::new(folder), &scene, asked.size)).transpose()?;
+
+    let [w, h] = asked.size;
+    let (mut hit, mut judged, mut tied, mut found, mut mixes) = (0, 0, 0, [0; 4], Vec::with_capacity(w * h));
+    let mut most = HashMap::new();
+    let mut wrong: Vec<([usize; 2], (&str, f64))> = vec![];
+    for i in 0..w * h {
+        let given = arrays.as_ref().map(|a| a.at(i));
+        let Answer { found: how, judged: narrow, tied: level, mix, worst, seen } = scene.answer(i % w, i / w, given.as_ref());
+        hit += usize::from(seen);
+        judged += usize::from(seen && narrow);
+        tied += usize::from(level);
+        found[how as usize] += 1;
+        mixes.push(mix);
+        match how {
+            Found::Right => {
+                let most = most.entry(worst.0).or_insert(0f64);
+                *most = most.max(worst.1);
+            }
+            Found::Wrong => wrong.push(([i % w, i / w], worst)),
+            _ => {}
+        }
+        if wrong.len() == ENOUGH {
+            break;
+        }
+    }
+    let mut out = json!({"samples": w * h, "hit": hit, "judged": judged, "tied": tied});
+    if arrays.is_some() {
+        let whole = mixes.len() == w * h;
+        for (name, how) in [("right", Found::Right), ("step", Found::Step), ("plane", Found::Plane), ("wrong", Found::Wrong)] {
+            out[name] = found[how as usize].into();
+        }
+        out["whole"] = whole.into();
+        out["most"] = json!(most);
+        wrong.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
+        // JSON has no infinity.
+        out["worst"] = wrong.iter().take(4).map(|(at, (term, by))| json!({"at": at, "term": term, "by": by.min(1e30)})).collect();
+        if let (Some(png), true) = (asked.get("picture"), whole) {
+            let light = arrays.as_ref().and_then(|a| a.terms[LIGHT].as_ref()).ok_or("a picture is worked out from light, which raw did not show")?;
+            (options.width, options.height) = (w / asked.smooth(), h / asked.smooth());
+            out["picture"] = picture(&asked, &scene, Path::new(png), light, &mixes, &commands::picture(&tree, &options)?)?;
+        }
+    }
+    Ok(out)
+}
+
+fn main() {
+    for line in std::io::stdin().lines() {
+        println!("{}", answer(&line.unwrap()).unwrap_or_else(|why| json!({"error": why})));
+    }
+}
