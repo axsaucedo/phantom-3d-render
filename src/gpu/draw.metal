@@ -101,7 +101,8 @@ fragment Hit fill(Corner in [[stage_in]], SCENE) {
     float depth = dot(t.depth.xyz, at);
     if (!(depth >= tile.least && depth <= tile.most)) discard_fragment();
     device const Part &part = parts[t.ids.w];
-    if (part.least >= 0 && !FAULT(cutoff)) {
+    // One with a broken texture stays, so that the kernel finds it if nothing hides it.
+    if (part.least >= 0 && !(part.base.kind.x & BROKEN) && !FAULT(cutoff)) {
         uint3 c = t.ids.xyz - part.first.z;
         float3 share = shares(t, at);
         float corner = part.first.y ? mixed(colors[part.first.x + c.x].w, colors[part.first.x + c.y].w, colors[part.first.x + c.z].w, share) : 1;

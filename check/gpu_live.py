@@ -148,19 +148,21 @@ def broken():
     half = light.png(light.COLORS)[:120]
     square, uv = [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 0], [1, 0], [1, 1], [0, 1]]
     use = {"index": 0}
-    looks = {"base": {"pbrMetallicRoughness": {"baseColorTexture": use}}, "cut": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "normal": {"normalTexture": use}}
+    looks = {"base": {"pbrMetallicRoughness": {"baseColorTexture": use}}, "cut": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "cut away": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "normal": {"normalTexture": use}}
     for name, look in looks.items():
         # A plain square hides the right half.
         made = Made([{"mesh": 0}, {"mesh": 1, "translation": [1, 0, 0.5]}], materials=[look, {}], textures=[{"source": 0}])
         made.json["images"] = [{"bufferView": made.view(half), "mimeType": "image/png"}]
         for material in (0, 1):
-            made.mesh(square, [[0, 1, 2], [0, 2, 3]], material, TEXCOORD_0=made.add(uv, "VEC2"))
+            # The corners of the second one cut it out everywhere, and only the texture could say so.
+            more = {"COLOR_0": made.add([[1, 1, 1, 0.2]] * 4, "VEC4")} if name == "cut away" else {}
+            made.mesh(square, [[0, 1, 2], [0, 2, 3]], material, TEXCOORD_0=made.add(uv, "VEC2"), **more)
         file, to = made.save(f"broken-{name}", OUT), OUT / f"broken-{name}"
         shutil.rmtree(to, ignore_errors=True)
         view = "size=60x40 eye=0,0,4 look=0,0,0"
         lines = [f'raw "{to}/a" show=depth {view} gpu', f'raw "{to}/b" show=normal {view} gpu', f"at 20 20 {view} gpu", f"at 35 20 {view} gpu", f'raw "{to}/c" show=node {view} gpu', f'raw "{to}/d" show=normal {view} eye=9,0,4 look=9,0,0 gpu', f'raw "{to}/e" show=node {view} eye=9,0,4 look=9,0,0']
         got = ask(file, lines)
-        needs = {"base": "", "cut": "abce", "normal": "bc"}[name]
+        needs = {"base": "", "cut": "abce", "cut away": "abce", "normal": "bc"}[name]
         # Letters: raw depth, raw normal, at on it, at on what hides it, raw node.
         for key, line, answer in zip("abcxe", ["depth", "normal", "at on it", "at beside it", "node after all that"], got):
             wants = key in needs
