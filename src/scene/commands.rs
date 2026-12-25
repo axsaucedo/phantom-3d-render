@@ -166,8 +166,8 @@ impl Options {
         self.background.unwrap_or(top.lerp(bottom, (row as f64 + 0.5) / self.height as f64))
     }
 
-    /// Has a tree in its pose drawn by the GPU. `mixed` says whether that takes what see-through surfaces let through.
-    fn on_gpu<T>(&self, tree: &Tree, globals: &[DMat4], smooth: usize, mixed: bool, work: impl FnOnce(&Ask) -> Result<T, String>) -> Result<T, String> {
+    /// Has a tree in its pose drawn by the GPU.
+    fn on_gpu<T>(&self, tree: &Tree, globals: &[DMat4], smooth: usize, work: impl FnOnce(&Ask) -> Result<T, String>) -> Result<T, String> {
         let shapes = Shapes::of(tree, globals);
         let view = self.view(tree, globals, &shapes)?.turned(&shapes, self.turned);
         let lights = Lights::of(tree, globals, view.forward, self.ambient);
@@ -219,7 +219,7 @@ pub fn picture(tree: &Tree, options: &Options) -> Result<Vec<u8>, String> {
     let globals = tree.globals();
     let (width, height, smooth) = (options.width, options.height, options.smooth);
     if options.gpu {
-        return options.on_gpu(tree, &globals, smooth, true, gpu::picture);
+        return options.on_gpu(tree, &globals, smooth, gpu::picture);
     }
     let pixels = options.on_threads(|| {
         let shapes = Shapes::of(tree, &globals);
@@ -331,7 +331,7 @@ pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
             };
             out[at * 3..][..3].copy_from_slice(&three.map(f32::to_le_bytes));
         };
-        options.on_gpu(tree, &globals, 1, shows(&["light"]), |ask| surfaces(ask, &options.show, None, each))?;
+        options.on_gpu(tree, &globals, 1, |ask| surfaces(ask, &options.show, None, each))?;
         vec![out]
     } else {
         let out = options.on_threads(on_processor)??;
@@ -384,7 +384,7 @@ pub fn at(tree: &Tree, options: &Options, x: &str, y: &str) -> Result<At, String
                 material: seen.drawn.material.name.clone(),
             });
         };
-        options.on_gpu(tree, &globals, 1, false, |ask| surfaces(ask, &["normal".into()], Some([x, y]), each))?;
+        options.on_gpu(tree, &globals, 1, |ask| surfaces(ask, &["normal".into()], Some([x, y]), each))?;
         return Ok(out);
     }
     let at = options.on_threads(|| {

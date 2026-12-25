@@ -239,12 +239,13 @@ impl Gpu {
             if number == 2 && crate::fault("gpu_tile") {
                 continue;
             }
+            // Only what is part of the picture, since nothing else would be counted from 0.
+            let size = [0, 1].map(|i| (block.size[i] - from[i]).min(side));
             // One pixel is drawn like the whole tile, so it sees what it sees there, but no other is asked about.
             let (origin, area) = match only {
                 Some(p) => ([p[0] - from[0], p[1] - from[1]], [1, 1]),
-                None => ([0, 0], [0, 1].map(|i| (block.size[i] - from[i]).min(side))),
+                None => ([0, 0], size),
             };
-            let size = size.map(|s| s.min(side));
             let mut tile = Tile { pictures: pictures as u32, ..tile(ask, block, from, size, target.row) };
             let pieces = faces.strips.each_ref().map(|s| pieces(&s.samples, (size[0] * size[1]) as f64));
             let fill = |target: &mut Target, tile: &Tile, layer: bool, onto: usize| {
