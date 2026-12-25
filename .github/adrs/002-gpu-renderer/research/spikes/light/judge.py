@@ -71,6 +71,7 @@ for fault in FAULTS:
     bad = [(name, why) for name, why in gpu.judged(scenes, gpu.ARRAYS, True, " gpu", how) if why]
     gpu.ask_scene = ask
     drawer.end()
+    gpu.judge.end()
     terms = Counter(w["term"] for a in answers.values() for w in a.get("worst", [])[:1])
     print(f"{fault}: {len(bad)} of {len(scenes)} scenes notice it, by {dict(terms)}, {time.time() - start:.1f} s", flush=True)
     if fault == "none":
