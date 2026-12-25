@@ -7,7 +7,7 @@ import hashlib, json, shutil, subprocess
 import numpy as np
 from PIL import Image
 
-import gpu, light, shapes
+import gpu, light, shapes, tool
 from tool import CLEAN, E3D, LIMITS, TMP, Made, arrays, ask, run
 
 OUT = TMP / "gpu_live"
@@ -251,6 +251,26 @@ def layers():
             yield how + name, f"{far:.2%} of the samples and {pixels:.2%} of the pixels differ" if max(far, pixels) > 0.01 else None if wants is None or np.all(middle == np.float32(wants)) else f"{middle[10, 10]} and not {wants}"
 
 
+def memory():
+    """A session whose textures come and go stays as large as they are. What is asked is the kernel's own number for what the process holds."""
+    helmet, scene = shapes.path_of("DamagedHelmet"), tool.start()
+
+    def held():
+        line = next(l for l in subprocess.run(["/usr/bin/footprint", str(scene.program.pid)], capture_output=True, text=True, timeout=60).stdout.splitlines() if "Footprint:" in l)
+        number, unit = line.split("Footprint:")[1].split()[:2]
+        return float(number) * {"KB": 1e-3, "MB": 1, "GB": 1e3}[unit]
+
+    scene("add eye camera pos=0,0,4 look=0,0,0")
+    sizes = []
+    for i in range(24):
+        got = [scene(line) for line in (f'add helmet model file="{helmet}"', f'draw "{OUT}/memory.png" size=64x48 gpu', "remove helmet")]
+        assert not any("error" in a for a in got), got
+        sizes += [held()] if i in (5, 23) else []
+    scene.program.stdin.close()
+    scene.program.wait(60)
+    yield "a model that comes and goes 24 times", None if sizes[1] < sizes[0] + 150 else f"{sizes[0]:.0f} MB after 6 times and {sizes[1]:.0f} MB after 24"
+
+
 def finished():
     """Pictures beside those of the software renderer: every kind of smoothing, tiles, one background, exposure, and more lamps than one piece of work takes."""
     rng = np.random.default_rng(5)
@@ -304,5 +324,6 @@ def checks():
     yield "what is the same everywhere stays one number", "own", exact()
     yield "a broken texture counts for what needs it", "own", needed()
     yield "see-through surfaces where equal numbers decide", "own", layers()
+    yield "the memory of a long session", "own", memory()
     yield "finished pictures", "own", finished()
     yield "a Mac whose GPU is out of reach", "own", without()
