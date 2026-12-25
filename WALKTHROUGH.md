@@ -324,7 +324,13 @@ The gain is in the drawing. Reading the file, decoding the textures, starting th
 
 The view counts too: for the hall above, all cores took 0.78 seconds and the GPU 0.55 to 0.94.
 
-Use `--gpu` for `view` in a large pane, for films and for very large pictures. On a Mac without a GPU that Metal can use, the command writes nothing and says one line: `there is no GPU that Metal can use`. We could not show that here.
+Use `--gpu` for `view` in a large pane, for films and for very large pictures. Without a GPU that Metal can use, the command writes nothing and never falls back. This takes the GPU away from one command, so that you can see it:
+
+```sh
+sandbox-exec -p '(version 1)(allow default)(deny iokit-open*)' target/release/e3d draw scenes/street.scene -o tmp/none.png --gpu
+```
+
+It says `there is no GPU that Metal can use`, and there is no `tmp/none.png`.
 
 ### 19. Watch a large pane on the GPU
 
