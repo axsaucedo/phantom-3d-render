@@ -271,6 +271,32 @@ def memory():
     yield "a model that comes and goes 24 times", None if sizes[1] < sizes[0] + 150 else f"{sizes[0]:.0f} MB after 6 times and {sizes[1]:.0f} MB after 24"
 
 
+def lamps():
+    """More lamps than one thread of the GPU takes, on a solid surface and through a see-through one. The software renderer has them all in one sum."""
+    rng = np.random.default_rng(6)
+    count = 12000
+    each = [{"type": "point", "intensity": 0.002, "color": rng.uniform(0, 1, 3).tolist()} for _ in range(count)]
+    # The last ones are strong and on one side, so a sum that stops too early shows.
+    each[-1000:] = [e | {"intensity": 0.02} for e in each[-1000:]]
+    nodes = [{"translation": [float(rng.uniform(-2, 2) if i < count - 1000 else rng.uniform(1, 2)), float(rng.uniform(-1.5, 1.5)), 2.0], "extensions": {"KHR_lights_punctual": {"light": i}}} for i in range(count)]
+    looks = [{"emissiveFactor": [0.1, 0, 0], "pbrMetallicRoughness": {"metallicFactor": 0.3}}, {"pbrMetallicRoughness": {"baseColorFactor": [0.2, 0.9, 0.3, 0.4]}, "alphaMode": "BLEND"}, {"extensions": {"KHR_materials_unlit": {}}, "pbrMetallicRoughness": {"baseColorFactor": [0.2, 0.3, 0.4, 1]}}]
+    made = Made([{"mesh": 0}, {"mesh": 1}, {"mesh": 2}, *nodes], materials=looks, extensionsUsed=["KHR_lights_punctual", "KHR_materials_unlit"], extensions={"KHR_lights_punctual": {"lights": each}})
+    for i, (low, high, z) in enumerate(((-2, 1.2, 0), (-1, 2, 0.5), (1.3, 1.6, 0.2))):
+        made.mesh([[low, -1.5, z], [high, -1.5, z], [high, 1.5, z], [low, 1.5, z]], [[0, 1, 2], [0, 2, 3]], i)
+    file, a, b = made.save("many-lamps", OUT), OUT / "lamps-gpu", OUT / "lamps-soft"
+    view = "size=90x60 eye=0,0,5 look=0,0,0 ambient=0.1"
+    ask(file, [f'raw "{to}" show=normal,diffuse,specular,emit,light {view}{more}' for to, more in ((a, " gpu"), (b, ""))])
+    mine, soft = arrays(a), arrays(b)
+    for key in ("normal", "diffuse", "specular", "emit", "light"):
+        want = soft[key]
+        far = np.count_nonzero(np.abs(mine[key] - want).max(-1) > 1e-4 * max(1, np.abs(want).max())) / want[..., 0].size
+        yield f"raw {key}", None if far <= 0.01 and np.ptp(want) > 0 else f"{far:.1%} of the samples differ, by up to {np.abs(mine[key] - want).max()}"
+    for smooth in (1, 2, 5):
+        got = ask(file, [f'draw "{to}.png" {view} smooth={smooth}{more}' for to, more in ((a, " gpu"), (b, ""))])
+        far = np.abs(np.subtract(*(np.asarray(Image.open(f"{f}.png").convert("RGB")).astype(int) for f in (a, b)))).max(-1)
+        yield f"draw, smooth {smooth}", str(got) if any("error" in x for x in got) else None if np.mean(far > 1) <= 0.01 else f"{np.mean(far > 1):.1%} of the pixels differ, by up to {far.max()}"
+
+
 def finished():
     """Pictures beside those of the software renderer: every kind of smoothing, tiles, one background, exposure, and more lamps than one piece of work takes."""
     rng = np.random.default_rng(5)
@@ -324,6 +350,7 @@ def checks():
     yield "what is the same everywhere stays one number", "own", exact()
     yield "a broken texture counts for what needs it", "own", needed()
     yield "see-through surfaces where equal numbers decide", "own", layers()
+    yield "more lamps than one thread of the GPU takes", "own", lamps()
     yield "the memory of a long session", "own", memory()
     yield "finished pictures", "own", finished()
     yield "a Mac whose GPU is out of reach", "own", without()

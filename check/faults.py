@@ -158,6 +158,7 @@ FAULTS = [
     ("gpu_layers_swapped", "gpu_live", "the GPU mixes the two farthest see-through layers in the other order"),
     ("gpu_behind", "gpu_live", "the GPU shows see-through surfaces that are behind a solid one"),
     ("gpu_alpha_twice", "gpu_live", "the GPU counts alpha twice"),
+    ("gpu_lamps", "gpu_live", "the GPU leaves out the lamps after the first ten thousand"),
     ("gpu_ground", "gpu_live", "the GPU has no background behind see-through surfaces"),
 ]
 
