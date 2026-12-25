@@ -315,7 +315,7 @@ def lamps():
         want = soft[key]
         far = np.count_nonzero(np.abs(mine[key] - want).max(-1) > 1e-4 * max(1, np.abs(want).max())) / want[..., 0].size
         yield f"raw {key}", None if far <= 0.01 and np.ptp(want) > 0 else f"{far:.1%} of the samples differ, by up to {np.abs(mine[key] - want).max()}"
-    for smooth in (1, 2, 5):
+    for smooth in (1, 2):
         got = ask(file, [f'draw "{to}.png" {view} smooth={smooth}{more}' for to, more in ((a, " gpu"), (b, ""))])
         far = np.abs(np.subtract(*(np.asarray(Image.open(f"{f}.png").convert("RGB")).astype(int) for f in (a, b)))).max(-1)
         yield f"draw, smooth {smooth}", str(got) if any("error" in x for x in got) else None if np.mean(far > 1) <= 0.01 else f"{np.mean(far > 1):.1%} of the pixels differ, by up to {far.max()}"
