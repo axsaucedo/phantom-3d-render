@@ -20,7 +20,11 @@ Answers are JSON when the output is not a terminal, or with `--json`. In a termi
 
 Options may stand before or after the names, as `--size 64x48` or `--size=64x48`. Numbers in answers are written so that reading them gives the same 32 bit number back.
 
-A command that fails prints one line on stderr and exits with 1. Units are metres, seconds and degrees. Y is up. All directions, positions and transforms in answers are in world space unless they are called local.
+`e3d help`, `e3d --help` and `e3d -h` print this list, the options and three examples. `e3d help COMMAND` and `e3d COMMAND --help` print what that command takes, its options with their defaults, and an example. They exit with 0 and write to stdout. `e3d version`, `e3d --version` and `e3d -V` print one line, the name and the version, as in `e3d 0.1.0`. The program is also installed as `gltfpane`, and every text it prints about itself uses the name it was started with.
+
+Exit codes: 0 when it did what was asked, 1 when it did not or when `check` found an error. Differences that `compare` finds are an answer and not a failure. Ended by a signal it dies of that signal, so a shell sees 128 and its number. These do not change without a new major version.
+
+A command that fails prints one line on stderr and exits with 1. The line says what is wrong and, where there is something to do about it, what. A file that a command writes appears whole or not at all: if writing fails, as on a full disk, the file that was there before is still there. Units are metres, seconds and degrees. Y is up. All directions, positions and transforms in answers are in world space unless they are called local.
 
 ## Options
 
@@ -195,7 +199,22 @@ An mp4 of `fps x seconds` frames, rounded and at least one, written with ffmpeg.
 
 ## view
 
-Pictures by the kitty protocol where the terminal shows them, else half-block characters. The picture fills the pane and follows its size; `--size` is the most pixels it may have and does not count for half blocks. Scripts and `play` lines run. With `NO_COLOR` the line under the picture is plain. Where there is no terminal, or a dumb one, `view` ends at once with an error. Below the picture is one line of text. The camera moves to its new place in 200 ms, as `LOOK.md` says, and the picture it ends on is the same as `draw` gives for that camera. Arrow keys turn the camera, with what it looks at, about the middle of the scene by 10 degrees: left and right about the upright axis, up and down about the camera's own right side. `+` makes its distance from the middle 0.8 times as long, and `-` undoes that. Keys pressed during a motion add up. Space stops and starts time. `q` ends it with 0, and ctrl-c ends it too; both leave the terminal as it was. With `--play` the animation loops.
+`view` shows the scene in the best way that the terminal can, and asks it which that is. `--pictures HOW` chooses instead of asking:
+
+| HOW | What it is | Where it works |
+|---|---|---|
+| `auto` | the default: the first of the next three that the terminal says it can do | |
+| `file` | the kitty protocol, and the terminal reads each picture from a file | the terminal runs on the same machine |
+| `stream` | the kitty protocol, and the pictures go through the terminal's own stream, packed as PNG | over ssh too, with fewer pictures a second |
+| `cells` | two colours in each cell, with half-block characters | any terminal with 24 bit colours |
+
+A HOW that was chosen is used without asking whether it works. In tmux the first two need `set -g allow-passthrough on` there and a terminal around it that shows pictures; without that `auto` takes `cells`. The line under the picture says `cells` when it had to fall back to them.
+
+**What it leaves behind: nothing.** However it ends, by a key, by a closed terminal, by TERM, INT or HUP, the terminal is as it was and the temporary files are gone. After KILL no program can tidy up; the next `view` removes the files of every `view` that is gone, and never those of one that runs. Stopped with TSTP or STOP and continued with `fg`, it goes on where it was.
+
+**What it costs.** Pictures are not written to the disk: the file is memory that the terminal reads. When nothing moves, no picture is made or sent and it uses under 1% of a core. After `--rest SECONDS` without a key (default 600, 0 for never) time stops as if space had been pressed, and any key makes it go on. `--threads` limits the processor.
+
+The picture fills the pane and follows its size; `--size` is the most pixels it may have and does not count for half blocks. Scripts and `play` lines run. With `NO_COLOR` the line under the picture is plain. Where there is no terminal, or a dumb one, `view` ends at once with an error. Below the picture is one line of text. The camera moves to its new place in 200 ms, as `LOOK.md` says, and the picture it ends on is the same as `draw` gives for that camera. Arrow keys turn the camera, with what it looks at, about the middle of the scene by 10 degrees: left and right about the upright axis, up and down about the camera's own right side. `+` makes its distance from the middle 0.8 times as long, and `-` undoes that. Keys pressed during a motion add up. Space stops and starts time. `q` ends it with 0, and ctrl-c ends it too; both leave the terminal as it was. With `--play` the animation loops.
 
 ## compare
 
