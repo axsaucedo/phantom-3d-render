@@ -132,6 +132,70 @@ impl Gpu {
         }
         Ok(())
     }
+
+    fn block<'a>(&self, ask: &Ask<'a>, block: &Block, faces: &Faces, buffers: &[&Buffer; 8], each: &mut impl FnMut([usize; 2], Seen<'a>)) -> Result<(), String> {
+        let (view, size) = (ask.view, block.size.map(|s| s.min(TILE)));
+        let mut target = self.metal.target(size, ask.normals, self.pictures.len())?;
+        let pieces = pieces(&faces.samples, (size[0] * size[1]) as f64);
+        // Where every picture is whole and no normal is asked for, there is nothing to work out.
+        let terms = ask.normals || self.pictures.iter().any(|p| p.1.is_err());
+        let only = ask.only.map(|p| [p[0] - block.from[0], p[1] - block.from[1]]);
+        for (number, from) in corners(block.size, TILE).enumerate().filter(|(_, from)| holds(*from, TILE, only)) {
+            // One pixel is drawn like the whole tile, so it sees what it sees there, but no other is asked about.
+            let (origin, area) = match only {
+                Some(p) => ([p[0] - from[0], p[1] - from[1]], [1, 1]),
+                None => ([0, 0], [0, 1].map(|i| (block.size[i] - from[i]).min(TILE))),
+            };
+            let tile = self.tile(ask, block, from, size, origin, target.row);
+            // The larger depth is the nearer one, but not in a flat view.
+            let smaller = view.flat != crate::fault("gpu_farther");
+            for (i, piece) in pieces.iter().enumerate().filter(|_| number != 1 || !crate::fault("gpu_tile")) {
+                self.metal.fill(&mut target, &tile, buffers, piece.clone(), i == 0, smaller)?;
+            }
+            if terms {
+                self.metal.terms(&mut target, &tile, &buffers[..6], area)?;
+            }
+            let at = |x: usize, y: usize| [block.from[0] + from[0] + x, block.from[1] + from[1] + y];
+            for (x, y) in (origin[1]..origin[1] + area[1]).flat_map(|y| (origin[0]..origin[0] + area[0]).map(move |x| (x, y))) {
+                if let Some(seen) = seen(ask, faces, &target, y * target.row + x, at(x, y)) {
+                    each(at(x, y), seen);
+                }
+            }
+        }
+        let broken = target.marks().iter().zip(&self.pictures).find_map(|(mark, (picture, place))| Some((picture.number, place.as_ref().err().filter(|_| *mark > 0)?)));
+        broken.map_or(Ok(()), |(number, why)| Err(format!("image {number} cannot be decoded: {why}")))
+    }
+
+    fn tile(&self, ask: &Ask, block: &Block, from: [usize; 2], size: [usize; 2], origin: [usize; 2], row: usize) -> Tile {
+        let (view, [x, y], [w, h], [wide, high]) = (ask.view, from.map(|n| n as f64), size.map(|n| n as f64), block.size.map(|n| n as f64));
+        let depths = if view.flat { [view.near, view.far].map(|z| z * flat_scale(view)) } else { [view.near / view.far, 1.0] };
+        Tile {
+            from: [x as f32, y as f32],
+            depths: depths.map(|d| d as f32),
+            scale: [wide / w, high / h].map(|n| n as f32),
+            shift: [(wide - 2.0 * x - w) / w, (h - high + 2.0 * y) / h].map(|n| n as f32),
+            origin: origin.map(|n| n as u32),
+            wide: row as u32,
+            normals: ask.normals.into(),
+        }
+    }
+}
+
+/// What the GPU says of a sample, and the rest as in `Frame::surface`.
+fn seen<'a>(ask: &Ask<'a>, faces: &Faces, target: &Target, at: usize, [x, y]: [usize; 2]) -> Option<Seen<'a>> {
+    let (number, depth) = (target.hits()[at * 2].checked_sub(1)? as usize, f64::from(f32::from_bits(target.hits()[at * 2 + 1])));
+    let (shapes, view, (triangle, away)) = (ask.shapes, ask.view, faces.from[number]);
+    let depth = if view.flat { depth / flat_scale(view) } else { view.near / depth };
+    let triangle = &shapes.triangles[triangle];
+    let [a, b, c] = triangle.points.map(|p| shapes.points[p as usize]);
+    let (x, y) = view.at(ask.size[0], ask.size[1], x, y);
+    Some(Seen {
+        drawn: &shapes.parts[triangle.part as usize],
+        distance: view.distance(x, y, depth),
+        position: view.place(x, y, depth),
+        face: (b - a).cross(c - a).normalize_or_zero() * if away { -1.0 } else { 1.0 },
+        normal: if ask.normals { [0, 1, 2].map(|i| f32::from_bits(target.terms()[at * 3 + i])) } else { [0.0; 3] },
+    })
 }
 
 /// The first sample of each square of so many a side.

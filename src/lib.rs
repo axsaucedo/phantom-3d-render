@@ -27,6 +27,12 @@ pub mod draw {
     pub mod view;
 }
 
+pub mod gpu {
+    pub mod draw;
+    mod metal;
+    mod pack;
+}
+
 pub mod show {
     pub mod compare;
     pub mod files;
