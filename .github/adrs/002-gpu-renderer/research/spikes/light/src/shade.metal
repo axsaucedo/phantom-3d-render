@@ -88,7 +88,8 @@ static Shade shade(thread const Scene &s, device const Tri &t, uint2 pixel) {
     float more = (FAULT(occlusion) ? open : 1) * (FAULT(bright) ? 1.1 : 1) * (FAULT(bright1) ? 1.01 : 1);
     out.diffuse *= more;
     out.specular *= more;
-    out.all = out.diffuse + out.specular + out.emit + out.base.xyz * open * s.look.more.x;
+    // The last is 0. It gives the text of the shader a number that can be new.
+    out.all = out.diffuse + out.specular + out.emit + out.base.xyz * open * s.look.more.x + s.look.more.w * MARK.0;
     return out;
 }
 

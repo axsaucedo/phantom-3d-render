@@ -53,7 +53,7 @@ impl Gpu {
 
     /// `on` names the faults and the ways that are true. The mode is safe, relaxed or fast.
     pub fn program(&self, on: &[&str], mode: MTLMathMode, sampler: bool) -> Program {
-        let mut text = [if sampler { "#define SAMPLER\n" } else { "" }, include_str!("light.metal"), include_str!("shade.metal")].concat();
+        let mut text = [if sampler { "#define SAMPLER\n" } else if on.contains(&"safe_uv") { "#define SAFE_UV\n" } else { "" }, include_str!("light.metal"), include_str!("shade.metal")].concat();
         for word in ["FAULT(", "WAY("] {
             while let Some(at) = text.find(word) {
                 let end = at + text[at..].find(')').unwrap();
@@ -61,6 +61,7 @@ impl Gpu {
                 text.replace_range(at..=end, &value);
             }
         }
+        text = text.replace("MARK", on.iter().find_map(|o| o.strip_prefix("mark")).unwrap_or("1"));
         let options = MTLCompileOptions::new();
         options.setMathMode(mode);
         let fast = mode == MTLMathMode::Fast;

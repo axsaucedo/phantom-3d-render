@@ -77,6 +77,9 @@ static float4 get(thread const Scene &s, device const Tex &t, int x, int y, bool
 static float linear(float c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
 
 static float4 texel(thread const Scene &s, device const Part &part, uint which, uint3 corners, float3 share, bool color) {
+#ifdef SAFE_UV
+#pragma METAL fp math_mode(safe)
+#endif
     device const Tex &t = part.tex[which];
     if (!(t.kind.x & THERE)) return 1;
     float2 at = 0;

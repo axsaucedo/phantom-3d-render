@@ -78,7 +78,7 @@ fn cases(names: &[String]) -> Vec<Case> {
         &|| case("UnlitTest", model("UnlitTest"), None, None),
         &|| case("CesiumMan", model("CesiumMan"), Some(("0", 0.5)), None),
         &|| case("made", made::corners(), None, Some(([0.0, 0.3, 3.0], [0.0, 0.0, 0.0], 45.0))),
-        &|| case("street", format!("{}/../../../../../../../scenes/street.scene", env!("CARGO_MANIFEST_DIR")), None, None),
+        &|| case("street", format!("{}/../../../../../../scenes/street.scene", env!("CARGO_MANIFEST_DIR")), None, None),
         &|| case("sheet", made::sheet(1_000_000), None, Some(([0.0, 0.0, 2.5], [0.0; 3], 45.0))),
         &|| case("small", made::sheet(10_000), None, Some(([0.0, 0.0, 2.5], [0.0; 3], 45.0))),
     ];
@@ -142,9 +142,16 @@ fn terms(ways: &[String], names: &[String]) {
 }
 
 /// From the pose to the pixels in memory, best of ten, beside e3d on one thread with its textures decoded.
-fn time(ways: &[String]) {
+fn time(ways: &[String], names: &[String]) {
+    // macOS keeps compiled shaders, so one that it has not seen needs a number that is new.
+    let mark = format!("mark{}", std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos());
+    for on in [&["safe", &mark][..], &["safe"]] {
+        let (gpu, start) = (Gpu::new(), Instant::now());
+        gpu.program(on, MTLMathMode::Safe, false);
+        println!("compiled in {:.1} ms, {}", start.elapsed().as_secs_f64() * 1e3, if on.len() > 1 { "new" } else { "seen before" });
+    }
     println!("scene | size | e3d | way | whole | shapes | buffers | fill | light | longest piece | read, in ms");
-    for name in ["small", "sheet", "Sponza", "DamagedHelmet", "CesiumMan", "street"] {
+    for name in ["small", "sheet", "Sponza", "DamagedHelmet", "CesiumMan", "street"].into_iter().filter(|n| names.is_empty() || names.iter().any(|m| m == n)) {
         let mut gpu = Gpu::new();
         let c = cases(&[name.into()]).remove(0);
         let start = Instant::now();
@@ -192,12 +199,10 @@ fn time(ways: &[String]) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let split = args.iter().position(|a| a == "--").unwrap_or(args.len());
     match args.first().map(String::as_str) {
-        Some("terms") => {
-            let split = args.iter().position(|a| a == "--").unwrap_or(args.len());
-            terms(&args[1..split], args.get(split + 1..).unwrap_or(&[]))
-        }
-        Some("time") => time(&args[1..]),
-        _ => println!("light terms WAY... [-- SCENE...] | light time WAY..."),
+        Some("terms") => terms(&args[1..split], args.get(split + 1..).unwrap_or(&[])),
+        Some("time") => time(&args[1..split], args.get(split + 1..).unwrap_or(&[])),
+        _ => println!("light terms WAY... [-- SCENE...] | light time WAY... [-- SCENE...]"),
     }
 }
