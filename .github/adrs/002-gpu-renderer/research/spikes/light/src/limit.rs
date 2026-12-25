@@ -100,3 +100,97 @@ impl Asker<'_> {
         if self.frame.view.flat { deep + 4.0 * U * ray } else { deep * ray / hit.depth + 5.0 * U * ray }
     }
 
+    pub fn want(&self, tri: &Tri, hit: &Hit, x: usize, y: usize) -> Want {
+        let surface = self.frame.surface(x, y, hit).unwrap();
+        let (at, view) = (surface.place, self.frame.view);
+        let (m, paint, normal) = (&at.drawn.material, at.paint(), surface.normal());
+        let off = Self::shares(tri, &at.share, x, y);
+        let ray = (surface.position - view.eye).length();
+        let far = self.depth(tri, hit, off, ray);
+
+        let [base, both, map, open, emit] = textures(m).map(|(t, color)| texel(t, color, &at, off));
+        let color = if at.drawn.colors.is_empty() { DVec4::ONE } else { corner_colors(&at, 0.0, 0.0) };
+        let color_off = if at.drawn.colors.is_empty() { DVec4::ZERO } else { corner_colors(&at, off[0], off[1]) };
+        let factor = DVec4::from(m.base);
+        let base_off = (factor * (color * base.1 + color_off * base.0)).truncate() + paint.base * 6.0 * U;
+        let metal_off = m.metal * both.1.z + 2.0 * U * paint.metal;
+        let rough_off = m.rough * both.1.y + 2.0 * U * paint.rough;
+        let emit_off = if m.unlit { DVec3::ZERO } else { m.emit * emit.1.truncate() + paint.emit * 2.0 * U };
+        let open_off = m.occlusion * open.1.x + 3.0 * U;
+
+        // The normal: the smooth one, and then the one of the map, whose three axes are each a little off.
+        let (smooth, up_off) = mixed(&self.frame.shapes.normals, &at, off);
+        let (up, up_off) = if smooth == DVec3::ZERO { (DVec3::new(tri.face[0].into(), tri.face[1].into(), tri.face[2].into()), 2.0 * U) } else { (smooth, up_off) };
+        let mut normal_off = up_off;
+        if m.normal_texture.is_some() {
+            let (stored, stored_off) = mixed(&self.frame.shapes.tangents, &at, off);
+            let flat = DVec3::new(tri.right[0].into(), tri.right[1].into(), tri.right[2].into());
+            let across = flat - up * up.dot(flat);
+            let (right, right_off) = if stored != DVec3::ZERO { (stored, stored_off) } else { (across.normalize_or_zero(), (2.0 * up_off + 4.0 * U) / across.length().max(1e-9)) };
+            if right != DVec3::ZERO {
+                let there = (map.0.truncate() * 2.0 - 1.0) * DVec3::new(m.normal_scale, m.normal_scale, 1.0);
+                let there_off = map.1.truncate() * 2.0 * DVec3::new(m.normal_scale.abs(), m.normal_scale.abs(), 1.0) + 4.0 * U;
+                let hand = f64::from(at_hand(self.frame.shapes, &at, stored != DVec3::ZERO, up, right, tri));
+                let whole = (right * there.x + up.cross(right) * hand * there.y + up * there.z).length().max(1e-9);
+                let axes = there.x.abs() * right_off + there.y.abs() * (right_off + up_off + 2.0 * U) + there.z.abs() * up_off;
+                normal_off = (axes + there_off.length() + 6.0 * U * there.length()) / whole + 2.0 * U;
+            }
+        }
+
+        // e3d says what the light makes of each of these. What is measured is the change, so the sum of all is an upper bound to first order.
+        let ask = |n: DVec3, p: DVec3, base: DVec3, metal: f64, rough: f64| {
+            let shapes = Shapes { points: vec![DVec3::ZERO], normals: vec![n * f64::from(tri.face[3])], tangents: vec![DVec3::ZERO], hands: vec![1.0], triangles: vec![], parts: vec![] };
+            let mut s: Surface = self.frame.surface(x, y, hit).unwrap();
+            s.place = Place { shapes: &shapes, drawn: if m.unlit { &self.unlit } else { &self.plain }, corners: [0; 3], share: [1.0, 0.0, 0.0] };
+            s.position = p;
+            let paint = Paint { base, alpha: 1.0, metal, rough, emit: DVec3::ZERO, open: 1.0 };
+            let shade = self.lights.on(&s, &paint, view.towards_eye(p));
+            (shade.diffuse, shade.specular)
+        };
+        let shade = self.lights.on(&surface, &paint, view.towards_eye(surface.position));
+        let (mut diffuse_off, mut specular_off) = (shade.diffuse * 40.0 * U, shade.specular * 40.0 * U);
+        if !m.unlit {
+            let (n, p, rough, metal) = (normal, surface.position, paint.rough, paint.metal);
+            let mut add = |a: (DVec3, DVec3), b: (DVec3, DVec3)| {
+                let most = |of: fn(&(DVec3, DVec3)) -> DVec3, now: DVec3| (of(&a) - now).abs().max((of(&b) - now).abs());
+                diffuse_off += most(|s| s.0, shade.diffuse);
+                specular_off += most(|s| s.1, shade.specular);
+            };
+            let (side, other) = n.any_orthonormal_pair();
+            // Half way between the lamp and the eye is a direction too, and rounded like one.
+            let turn = normal_off + 6.0 * U;
+            for d in [side * turn, other * turn] {
+                add(ask((n + d).normalize(), p, paint.base, metal, rough), ask((n - d).normalize(), p, paint.base, metal, rough));
+            }
+            let moved = far + 4.0 * U * (ray + self.lamp);
+            for d in [DVec3::X * moved, DVec3::Y * moved, DVec3::Z * moved] {
+                add(ask(n, p + d, paint.base, metal, rough), ask(n, p - d, paint.base, metal, rough));
+            }
+            add(ask(n, p, paint.base, metal, rough + rough_off), ask(n, p, paint.base, metal, rough - rough_off));
+            add(ask(n, p, paint.base, metal + metal_off, rough), ask(n, p, paint.base, metal - metal_off, rough));
+            add(ask(n, p, paint.base + base_off, metal, rough), ask(n, p, paint.base - base_off, metal, rough));
+        }
+        let light_off = if m.unlit { base_off } else { diffuse_off + specular_off + emit_off + (base_off * paint.open + paint.base * open_off) * self.ambient + shade.all * 6.0 * U };
+
+        let mut value = [0.0; 24];
+        value[0] = surface.distance;
+        value[10] = paint.metal;
+        value[11] = paint.rough;
+        for (i, v) in [(1, surface.position - view.eye), (4, normal), (7, paint.base), (12, shade.diffuse), (15, shade.specular), (18, paint.emit), (21, shade.all)] {
+            value[i..i + 3].copy_from_slice(&v.to_array());
+        }
+        // A plain number and not 0 where nothing is, since 32 bits have a smallest step.
+        let limit = [far, far + 4.0 * U * ray, normal_off, base_off.max_element(), metal_off, rough_off, diffuse_off.max_element(), specular_off.max_element(), emit_off.max_element(), light_off.max_element()];
+        Want { value, limit: limit.map(|l| l + 1e-30) }
+    }
+}
+
+/// The colour of the corners at a place, or how much it may be off.
+fn corner_colors(at: &Place, db: f64, dc: f64) -> DVec4 {
+    let [a, b, c] = at.corners.map(|p| glam::Vec4::from(at.drawn.colors[(p - at.drawn.first) as usize]).as_dvec4());
+    if db == 0.0 { a * at.share[0] + b * at.share[1] + c * at.share[2] } else { (b - a).abs() * db + (c - a).abs() * dc + (a.abs() + b.abs() + c.abs()) * 4.0 * U }
+}
+
+fn at_hand(shapes: &Shapes, at: &Place, stored: bool, up: DVec3, right: DVec3, tri: &Tri) -> f32 {
+    if stored { shapes.hands[at.corners[0] as usize] as f32 } else { up.cross(right).dot(DVec3::new(tri.top[0].into(), tri.top[1].into(), tri.top[2].into())).signum() as f32 }
+}
