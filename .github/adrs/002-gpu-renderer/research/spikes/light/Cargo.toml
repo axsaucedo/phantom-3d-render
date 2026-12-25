@@ -19,5 +19,8 @@ zune-jpeg = "0.5"
 [lints.rust]
 unsafe_code = "deny"
 
+# As e3d, so that the times of both are those of the real programs.
 [profile.release]
-debug = 1
+lto = "fat"
+codegen-units = 1
+panic = "abort"

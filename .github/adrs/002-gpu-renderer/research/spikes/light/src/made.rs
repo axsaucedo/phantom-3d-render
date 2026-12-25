@@ -71,14 +71,15 @@ pub fn corners() -> String {
         }
         out
     };
-    let mut third = paint(json!({"index": 1, "texCoord": 1}), 0.3, 0.6);
+    let moved = json!({"KHR_texture_transform": {"scale": [2.3, 0.9], "rotation": 0.4, "offset": [0.1, -0.2]}});
+    let mut third = paint(json!({"index": 1, "texCoord": 1, "extensions": moved}), 0.3, 0.6);
     third["occlusionTexture"] = json!({"index": 0, "texCoord": 1, "strength": 0.7});
     let kind = json!({"KHR_lights_punctual": {"lights": [
         {"type": "spot", "intensity": 30, "range": 6, "spot": {"innerConeAngle": 0.2, "outerConeAngle": 0.45}}, {"type": "point", "intensity": 4, "color": [1, 0.6, 0.3]}]}});
     let light = |n: usize, place: [f64; 3]| json!({"translation": place, "extensions": {"KHR_lights_punctual": {"light": n}}});
     let nodes = json!([{"mesh": 0}, {"mesh": 1}, {"mesh": 2}, {"mesh": 3}, light(0, [0.1, 0.2, 2.5]), light(1, [0.8, -0.6, 1.0])]);
     save("made", meshes, json!({
-        "extensionsUsed": ["KHR_lights_punctual"], "extensions": kind, "nodes": nodes,
+        "extensionsUsed": ["KHR_lights_punctual", "KHR_texture_transform"], "extensions": kind, "nodes": nodes,
         "images": [image("eight.png", 1024, false), image("sixteen.png", 200, true)], "samplers": [{}, {"wrapS": 33648, "wrapT": 33071}],
         "textures": [{"source": 0, "sampler": 0}, {"source": 1, "sampler": 1}],
         "materials": [paint(json!({"index": 0}), 0.0, 0.5), paint(json!({"index": 0}), 0.2, 0.4), third, paint(Value::Null, 1.0, 0.0)],

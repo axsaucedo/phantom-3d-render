@@ -13,6 +13,7 @@ use glam::DVec3;
 use gpu::Gpu;
 use objc2_metal::MTLMathMode;
 use std::path::Path;
+use std::time::Instant;
 
 pub struct Case {
     name: &'static str,
@@ -63,7 +64,7 @@ impl Case {
 fn cases(names: &[String]) -> Vec<Case> {
     let assets = std::env::var("ENGINE_ASSETS").expect("ENGINE_ASSETS is not set");
     let model = |name: &str| format!("{assets}/samples/Models/{name}/glTF/{name}.gltf");
-    let all: [&dyn Fn() -> Case; 15] = [
+    let all: [&dyn Fn() -> Case; 16] = [
         &|| case("DamagedHelmet", model("DamagedHelmet"), None, None),
         &|| case("Sponza", model("Sponza"), None, Some(([-8.0, 2.0, 0.0], [5.0, 3.0, 0.0], 60.0))),
         &|| case("TextureSettingsTest", model("TextureSettingsTest"), None, None),
@@ -79,9 +80,10 @@ fn cases(names: &[String]) -> Vec<Case> {
         &|| case("made", made::corners(), None, Some(([0.0, 0.3, 3.0], [0.0, 0.0, 0.0], 45.0))),
         &|| case("street", format!("{}/../../../../../../../scenes/street.scene", env!("CARGO_MANIFEST_DIR")), None, None),
         &|| case("sheet", made::sheet(1_000_000), None, Some(([0.0, 0.0, 2.5], [0.0; 3], 45.0))),
+        &|| case("small", made::sheet(10_000), None, Some(([0.0, 0.0, 2.5], [0.0; 3], 45.0))),
     ];
-    let known = ["DamagedHelmet", "Sponza", "TextureSettingsTest", "TextureTransformTest", "NormalTangentMirrorTest", "NormalTangentTest", "MetalRoughSpheres", "LightsPunctualLamp", "AlphaBlendModeTest", "Fox", "UnlitTest", "CesiumMan", "made", "street", "sheet"];
-    known.iter().zip(all).filter(|(n, _)| names.iter().any(|m| m == *n) || names.is_empty() && !["street", "sheet"].contains(n)).map(|(_, c)| c()).collect()
+    let known = ["DamagedHelmet", "Sponza", "TextureSettingsTest", "TextureTransformTest", "NormalTangentMirrorTest", "NormalTangentTest", "MetalRoughSpheres", "LightsPunctualLamp", "AlphaBlendModeTest", "Fox", "UnlitTest", "CesiumMan", "made", "street", "sheet", "small"];
+    known.iter().zip(all).filter(|(n, _)| names.iter().any(|m| m == *n) || names.is_empty() && !["street", "sheet", "small"].contains(n)).map(|(_, c)| c()).collect()
 }
 
 /// What a variant of the shader is called: its mode, own or sampler, and the faults and ways in it, with a comma between.
@@ -103,7 +105,7 @@ fn terms(ways: &[String], names: &[String]) {
     let mut gpu = Gpu::new();
     let ways: Vec<(Way, gpu::Program)> = ways.iter().map(|w| Way(w.clone())).map(|w| (w.program(&gpu), w)).map(|(p, w)| (w, p)).collect();
     // For each variant and term: pixels over the limit, scenes with such, the largest 99.9th part and the largest difference.
-    let mut all = vec![[(0, 0, 0.0f64, 0.0f64); 11]; ways.len()];
+    let mut all = vec![[(0, 0, 0.0f64, 0.0f64); 12]; ways.len()];
     for c in cases(names) {
         let pictures = scene::Pictures::of(&mut gpu, &c.tree, &c.files, ways.iter().any(|w| w.0.on().contains(&"sampler")));
         let truth = compare::Truth::of(&gpu, &c, &pictures);
@@ -116,6 +118,8 @@ fn terms(ways: &[String], names: &[String]) {
             }
             let total = &mut all[n][10];
             *total = (total.0 + f.wrong, total.1 + usize::from(f.wrong > 0), 0.0, total.3.max(two as f64));
+            // A fault can also change which triangle a point sees. Edges do that too, so this is a number to compare.
+            all[n][11].0 += f.other;
             for (((name, ..), mut row), total) in limit::TERMS.iter().zip(f.rows).zip(&mut all[n]) {
                 row.off.sort_by(|a, b| a.0.total_cmp(&b.0));
                 row.limits.sort_by(f64::total_cmp);
@@ -131,8 +135,57 @@ fn terms(ways: &[String], names: &[String]) {
     }
     for ((way, _), all) in ways.iter().zip(all) {
         println!("{}", way.0);
-        for (name, (over, scenes, near, most)) in limit::TERMS.iter().map(|t| t.0).chain(["picture"]).zip(all).filter(|(_, t)| t.0 > 0 || ways.len() < 9) {
+        for (name, (over, scenes, near, most)) in limit::TERMS.iter().map(|t| t.0).chain(["picture", "other"]).zip(all).filter(|(_, t)| t.0 > 0 || ways.len() < 9) {
             println!("  {name:9} over {over} in {scenes} scenes, {near:.1e} {most:.1e}");
+        }
+    }
+}
+
+/// From the pose to the pixels in memory, best of ten, beside e3d on one thread with its textures decoded.
+fn time(ways: &[String]) {
+    println!("scene | size | e3d | way | whole | shapes | buffers | fill | light | longest piece | read, in ms");
+    for name in ["small", "sheet", "Sponza", "DamagedHelmet", "CesiumMan", "street"] {
+        let mut gpu = Gpu::new();
+        let c = cases(&[name.into()]).remove(0);
+        let start = Instant::now();
+        let pictures = scene::Pictures::of(&mut gpu, &c.tree, &c.files, ways.iter().any(|w| w.contains("sampler")));
+        eprintln!("{name}: pictures in {:.0} ms", start.elapsed().as_secs_f64() * 1e3);
+        for size in [[640, 400], [1920, 1080], [3840, 2160]] {
+            let mut options = commands::Options::default();
+            let mut set = |name: &str, value: String| options.set("draw", name, &value).unwrap();
+            set("size", format!("{}x{}", size[0], size[1]));
+            set("threads", "1".into());
+            if let Some([eye, look]) = c.camera {
+                let three = |v: DVec3| format!("{},{},{}", v.x, v.y, v.z);
+                set("eye", three(eye));
+                set("look", three(look));
+                set("fov", c.fov.to_string());
+            }
+            let ms = |start: Instant| start.elapsed().as_secs_f64() * 1e3;
+            let e3d = (0..3).map(|_| (Instant::now(), commands::picture(&c.tree, &options).unwrap())).map(|(s, _)| ms(s)).skip(1).fold(f64::INFINITY, f64::min);
+            for way in ways.iter().map(|w| Way(w.clone())) {
+                let program = way.program(&gpu);
+                let mut best = [f64::INFINITY; 7];
+                for _ in 0..10 {
+                    let start = Instant::now();
+                    let globals = c.tree.globals();
+                    let (shapes, view) = c.shapes(&globals, size);
+                    let shaped = ms(start);
+                    let ask = scene::Ask { size, smooth: 2, ambient: 0.3, ground: compare::ground(), on: &[] };
+                    let pose = scene::pose(&gpu, &c.tree, &globals, &shapes, &view, &pictures, &ask);
+                    let ready = ms(start);
+                    let out = gpu.room(size[0] * size[1] * 3);
+                    let gpu_times = gpu.draw(&program, &pose.buffers, pose.tris.len(), size.map(|s| s * 2), 2, false, 270, &out);
+                    let drawn = ms(start);
+                    let pixels: Vec<u8> = gpu.read(&out, size[0] * size[1] * 3);
+                    let whole = ms(start);
+                    std::hint::black_box(pixels);
+                    let light = &gpu_times[1..];
+                    let now = [whole, shaped, ready - shaped, gpu_times[0] * 1e3, light.iter().sum::<f64>() * 1e3, gpu_times.iter().fold(0.0, |a: f64, b| a.max(*b)) * 1e3, whole - drawn];
+                    best = std::array::from_fn(|i| best[i].min(now[i]));
+                }
+                println!("{name} | {}x{} | {e3d:.0} | {} | {}", size[0], size[1], way.0, best.map(|t| format!("{t:.2}")).join(" | "));
+            }
         }
     }
 }
@@ -144,6 +197,7 @@ fn main() {
             let split = args.iter().position(|a| a == "--").unwrap_or(args.len());
             terms(&args[1..split], args.get(split + 1..).unwrap_or(&[]))
         }
-        _ => println!("light terms WAY... [-- SCENE...]"),
+        Some("time") => time(&args[1..]),
+        _ => println!("light terms WAY... [-- SCENE...] | light time WAY..."),
     }
 }
