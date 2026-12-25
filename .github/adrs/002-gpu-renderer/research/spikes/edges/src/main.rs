@@ -1,6 +1,6 @@
 //! Draws scenes on the GPU and asks e3d for the same ones, sample by sample. Each line on stdin is a question, each answer one line of JSON.
 //!
-//! SCENE size=640x400 [eye= look= fov=] [play= time=] [fault=grid|corner|side|farther|later|broken] [depth=hardware] [clip=off] [way=copied|blitted] [tile=2048] [every=1] [judge=200]
+//! SCENE size=640x400 [eye= look= fov=] [play= time=] [fault=grid|corner|side|farther|later|broken] [depth=hardware] [clip=off] [way=copied|blitted] [tile=2048] [every=1] [judge=200] [speed=1]
 //! At most `judge` samples with another answer are looked at one by one, taken evenly from all.
 //! With `every` only each such band of 16 rows is compared, for pictures that take the software renderer long.
 
@@ -13,11 +13,27 @@ use e3d::draw::fill::Frame;
 use e3d::scene::file::{pairs, words};
 use glam::DVec2;
 use gpu::{Gpu, Tile, Way};
-use judge::Step;
+use judge::{DEEP, Step, WIDE};
 use scene::{Asked, Scene, numbers};
+use std::collections::HashMap;
 use std::time::Instant;
 
 const BAND: usize = 16;
+
+/// The first and the best of 20 times in ms: drawing with all that brings the numbers to shared memory, and reading each of them once.
+fn speed(gpu: &Gpu, ready: &mut gpu::Ready, tile: &Tile) -> Result<String, String> {
+    let (mut all, mut copy, mut sum) = (vec![], vec![], 0u32);
+    for _ in 0..20 {
+        let start = Instant::now();
+        gpu.draw(ready, tile)?;
+        let drawn = start.elapsed().as_secs_f64() * 1e3;
+        let (pixels, _) = gpu.read(ready, &mut copy);
+        sum = pixels.iter().fold(sum, |s, p| s.wrapping_add(p[0] ^ p[1]));
+        all.push([drawn, start.elapsed().as_secs_f64() * 1e3 - drawn]);
+    }
+    let best = [0, 1].map(|i| all.iter().map(|t| t[i]).fold(f64::INFINITY, f64::min));
+    Ok(format!(r#"{{"first":{:.3?},"best":{best:.3?},"sum":{sum}}}"#, all[0]))
+}
 
 /// A sample where the two see something else, with the triangle of the GPU.
 struct Other {
@@ -28,19 +44,27 @@ struct Other {
 
 fn answer(gpu: &Gpu, path: &str, asked: &Asked) -> Result<String, String> {
     let scene = Scene::open(path, asked)?;
+    // What judges the GPU knows nothing of a fault that is planted in its numbers.
+    let sound = Scene::open(path, &asked.iter().filter(|(k, _)| *k != "fault").map(|(k, v)| (k.clone(), v.clone())).collect())?;
+    let same: HashMap<usize, usize> = sound.faces.iter().enumerate().map(|(i, f)| (f.triangle, i)).collect();
     let is = |name: &str, value: &str| asked.get(name).is_some_and(|v| v == value);
     let whole = [scene.size.x as usize, scene.size.y as usize];
     let count = |name: &str, usual| numbers(asked, name).map_or(usual, |[n]: [f64; 1]| n as usize);
     let (side, every) = (count("tile", 2048), count("every", 1));
     let size = whole.map(|n| n.min(side));
     let way = if is("way", "copied") { Way::Copied } else if is("way", "blitted") { Way::Blitted } else { Way::InPlace };
-    let mut ready = gpu.ready(&scene.planes(), &scene.pieces(!is("clip", "off")), &scene.cuts, &scene.alphas, size, !is("depth", "hardware"), way)?;
+    let planes = scene.planes();
+    let mut ready = gpu.ready(&planes, &scene.pieces(!is("clip", "off")), &scene.cuts, &scene.alphas, size, !is("depth", "hardware"), way)?;
+    if is("speed", "1") {
+        return speed(gpu, &mut ready, &Tile { from: [0, 0], whole, depths: [0.0, 1.0], farther: false, later: false, broken: false });
+    }
     let frame = Frame::new(&scene.shapes, &scene.view, whole[0], whole[1], BAND);
     let node = |face: Option<usize>| face.map(|f| scene.shapes.parts[scene.shapes.triangles[scene.faces[f].triangle].part as usize].node);
     let corners = |face: usize| scene.shapes.triangles[scene.faces[face].triangle].points;
 
     let (mut others, mut wide, mut longest, mut drawing) = (vec![], vec![], 0f64, 0f64);
     let (mut samples, mut hits, mut nodes, mut worst) = (0, 0, 0, 0f64);
+    let mut over = 0f64;
     let mut full = [vec![], vec![]];
     let mut copy = vec![];
     for top in (0..whole[1]).step_by(size[1]) {
@@ -69,9 +93,13 @@ fn answer(gpu: &Gpu, path: &str, asked: &Asked) -> Result<String, String> {
                     full[1].push(mine.is_some());
                 }
                 if mine.map(corners) == theirs.as_ref().map(|s| s.place.corners) {
-                    if mine.is_some() {
-                        let z = scene.z_of(f32::from_bits(depth) as f64);
-                        worst = worst.max((z - hit.depth).abs() / if scene.view.flat { scene.view.far } else { hit.depth });
+                    if let Some(face) = mine {
+                        let (d, [across, down]) = (f32::from_bits(depth) as f64, [0, 1].map(|i| planes[face][i] as f64));
+                        let (part, unit) = if scene.view.flat { (scene.view.far, 1.0) } else { (hit.depth, d) };
+                        let wrong = (scene.z_of(d) - hit.depth).abs() / part;
+                        // A step in the picture changes the depth too, on a steep surface by much.
+                        over = over.max(wrong / (DEEP + WIDE * across.hypot(down) / unit));
+                        worst = worst.max(wrong);
                     }
                     continue;
                 }
@@ -85,15 +113,20 @@ fn answer(gpu: &Gpu, path: &str, asked: &Asked) -> Result<String, String> {
     let some = others.len().div_ceil(count("judge", 200)).max(1);
     for (mut other, there) in others.iter().step_by(some).map(|(o, t)| (Other { ..*o }, t)) {
         let at = DVec2::new(other.at[0] as f64 + 0.5, other.at[1] as f64 + 0.5);
-        let near = scene.near(at);
-        other.soft = scene.sees(&near, at).map(|s| s.0);
+        let near = sound.near(at);
+        other.soft = sound.sees(&near, at).map(|s| s.0);
         // Where the copy does not say what e3d says, nothing it says about a step counts.
-        found.odd += (other.soft.map(corners) != there.map(|t| t.0)) as usize;
-        found.add(&other, scene.step(&near, at, other.gpu), scene.slack(&near, at, other.gpu));
+        found.odd += (other.soft.map(|f| sound.shapes.triangles[sound.faces[f].triangle].points) != there.map(|t| t.0)) as usize;
+        // A triangle that e3d leaves out altogether is never right.
+        let answer = other.gpu.map(|f| same.get(&scene.faces[f].triangle).copied());
+        match answer {
+            Some(None) => found.add(&other, Step::Nothing, f64::INFINITY),
+            _ => found.add(&other, sound.step(&near, at, answer.flatten()), sound.slack(&near, at, answer.flatten())),
+        }
     }
     let holes = full.map(|f| holes(&f, whole[0]));
     Ok(format!(
-        r#"{{"triangles":{},"samples":{samples},"hit":{hits},"other":{},"other_node":{nodes},{},"same_depth":{worst:.2e},"holes":{holes:?},"gpu_ms":{:.3},"longest_ms":{:.3}}}"#,
+        r#"{{"triangles":{},"samples":{samples},"hit":{hits},"other":{},"other_node":{nodes},{},"same_depth":{worst:.2e},"of_limit":{over:.3},"holes":{holes:?},"gpu_ms":{:.3},"longest_ms":{:.3}}}"#,
         scene.faces.len(),
         others.len(),
         found.json(),
@@ -119,8 +152,7 @@ impl Found {
             Step::Aside(d) => grow(&mut self.aside, d),
             Step::Nothing => {}
         }
-        // The step of a corner that is rounded to 1/256 of a pixel, and as much again.
-        if step == Step::Nothing || matches!(step, Step::Aside(d) if d > 1.0 / 256.0) {
+        if step == Step::Nothing || matches!(step, Step::Aside(d) if d > WIDE) {
             self.left.push(format!(r#"{{"at":{:?},"gpu":{},"soft":{},"step":{},"depth":"{depth:.1e}"}}"#, other.at, word(other.gpu), word(other.soft), if let Step::Aside(d) = step { d } else { 9.0 }));
         }
     }

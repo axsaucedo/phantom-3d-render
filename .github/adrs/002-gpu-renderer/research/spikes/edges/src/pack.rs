@@ -33,7 +33,7 @@ impl Scene {
     }
 
     /// The part of a triangle in and round the picture. A corner far outside has too few digits in 32 bits for the edge that crosses the picture.
-    fn clipped(&self, seen: [DVec3; 3]) -> Vec<DVec3> {
+    pub fn clipped(&self, seen: [DVec3; 3]) -> Vec<DVec3> {
         // Twice the picture on each side, so that few triangles are cut. Nearer than half the near plane nothing is drawn.
         let (reach, flat) = (self.half() * 2.0, self.view.flat);
         let sides: [&dyn Fn(DVec3) -> f64; 5] = [

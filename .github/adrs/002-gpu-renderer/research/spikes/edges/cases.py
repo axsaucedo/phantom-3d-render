@@ -61,6 +61,8 @@ ask(save("coplanar", *soup(np.concatenate([flat, flat[..., :1] * 0.3 + flat[...,
 # The same triangles twice, once more with other corners first, and in a plane that faces the eye.
 facing = np.concatenate([flat, np.zeros((300, 3, 1))], 2)
 ask(save("same", *soup(np.concatenate([facing, facing, np.roll(facing, 1, 1)]))), **view, kind="same")
+# The same triangles twice to the last bit: the first has to win for the GPU too.
+ask(save("twice", *soup(np.concatenate([thick := rng.uniform(-2, 2, (300, 3, 3)), thick]))), **view, kind="twice")
 # Close to the eye and up to 100 km away, in one picture.
 far = 10 ** rng.uniform(-2.5, 5, (5000, 1))
 place = np.concatenate([rng.uniform(-0.6, 0.6, (5000, 2)), -np.ones((5000, 1))], 1) * far

@@ -10,6 +10,9 @@ use std::f64::consts::TAU;
 /// What a step may add to the depth: 4 units in the last place of 32 bits.
 pub const DEEP: f64 = 4.0 / (1 << 23) as f64;
 
+/// What a step may add to the place: 1/256 of a pixel, the grid that the GPU rounds corners to. Rounding moves a corner by at most 0.71 of that.
+pub const WIDE: f64 = 1.0 / 256.0;
+
 /// The smallest step that makes the software renderer give the GPU's answer.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Step {
@@ -27,10 +30,9 @@ impl Scene {
         let pixel = 2.0 * half.y / self.size.y * 1.01;
         let ray = self.ray(at);
         let close = |f: &crate::scene::Face| {
-            let near = f.seen.iter().any(|p| !self.view.flat && p.z < self.view.near);
-            let flat = f.seen.map(|p| if self.view.flat { p.truncate() } else { p.truncate() / p.z });
-            let (low, high) = (flat[0].min(flat[1]).min(flat[2]), flat[0].max(flat[1]).max(flat[2]));
-            near || ray.truncate().cmpge(low - pixel).all() && ray.truncate().cmple(high + pixel).all()
+            let flat = self.clipped(f.seen).into_iter().map(|p| if self.view.flat { p.truncate() } else { p.truncate() / p.z });
+            let (low, high) = flat.fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+            ray.truncate().cmpge(low - pixel).all() && ray.truncate().cmple(high + pixel).all()
         };
         (0..self.faces.len()).filter(|i| close(&self.faces[*i])).collect()
     }
@@ -103,6 +105,10 @@ impl Scene {
     }
 
     pub fn step(&self, near: &[usize], at: DVec2, answer: Option<usize>) -> Step {
+        // Of two that are the same in every number the first has to win, on the GPU too.
+        if answer.is_some_and(|a| near.iter().any(|f| *f < a && self.faces[*f].seen == self.faces[a].seen && self.hit(*f, self.ray(at)).is_some())) {
+            return Step::Nothing;
+        }
         let here = self.slack(near, at, answer);
         if here <= DEEP {
             return Step::Depth(here);
