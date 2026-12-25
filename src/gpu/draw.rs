@@ -7,6 +7,7 @@ use crate::draw::shapes::{Drawn, Shapes};
 use crate::draw::texture::{Picture, Texture, linear};
 use crate::draw::view::View;
 use glam::DVec3;
+use rayon::prelude::*;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
@@ -36,6 +37,7 @@ pub struct Ask<'a> {
     /// In pixels, and how many samples each has along a side.
     pub size: [usize; 2],
     pub smooth: usize,
+    pub threads: usize,
 }
 
 /// The surface at a pixel.
@@ -163,10 +165,13 @@ impl Gpu {
     }
 
     /// Brings the pictures to the GPU, if they are not the ones that are there.
-    fn load(&mut self, wanted: Vec<Arc<Picture>>) -> Result<(), String> {
+    fn load(&mut self, wanted: Vec<Arc<Picture>>, threads: usize) -> Result<(), String> {
         if wanted.len() == self.pictures.len() && wanted.iter().zip(&self.pictures).all(|(a, (b, _))| Arc::ptr_eq(a, b)) {
             return Ok(());
         }
+        // Decoding takes longer than drawing, and each picture keeps what it decoded.
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| format!("cannot start {threads} threads: {e}"))?;
+        pool.install(|| wanted.par_iter().for_each(|p| _ = p.count()));
         // Their full room at once: macOS keeps large blocks that have grown, also after they are given back.
         let mut texels = Vec::with_capacity(wanted.iter().map(|p| p.count()).sum());
         let pictures = wanted.into_iter().map(|p| (p.clone(), p.words(&mut texels))).collect();
@@ -188,7 +193,7 @@ impl Gpu {
                 pictures.push(texture.picture.clone());
             }
         }
-        self.load(pictures)?;
+        self.load(pictures, ask.threads)?;
         let place = |texture: &Texture| {
             let number = self.pictures.iter().position(|(p, _)| Arc::ptr_eq(p, &texture.picture)).expect("all are loaded");
             (self.pictures[number].1.clone().unwrap_or([0, 0, 0, BROKEN]), number)
