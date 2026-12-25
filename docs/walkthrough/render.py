@@ -14,7 +14,7 @@ KEYS = {"left": "\x1b[D", "right": "\x1b[C", "up": "\x1b[A", "down": "\x1b[B"}
 PLACE, HALF = chr(0x10EEEE), chr(0x2580)
 TOKEN = re.compile(r"\x1b_G([^;\x1b]*);?([^\x1b]*)\x1b\\|\x1b\[([?>=]?)([0-9;]*)([@-~])|\x1b.|(.)", re.S)
 HALF_SENT = re.compile(r"\x1b(\[[?>=]?[0-9;]*|_[^\x1b]*\x1b?)?$")
-ROOT = "engine-3d"
+ROOT = "renderer-3d"
 S = f"{ROOT}/tmp/assets/samples/Models"
 
 # name, columns, rows (0: as many as it needs), what is typed, and for view the seconds to wait and the keys to press

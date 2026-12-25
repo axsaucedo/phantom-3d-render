@@ -1,6 +1,6 @@
 # Walkthrough of e3d
 
-This page is for a person who sits at this Mac in a ph pane and wants to try what exists. Steps 1 to 17 show version 1, which draws on the processor. Steps 18 and 19 show the GPU renderer. Every block here works in a new shell in any folder, and needs no block before it. All paths are those of the checkout on this Mac, `engine-3d`.
+This page is for a person who sits at this Mac in a ph pane and wants to try what exists. Steps 1 to 17 show version 1, which draws on the processor. Steps 18 and 19 show the GPU renderer. Every block here works in a new shell in any folder, and needs no block before it. All paths are those of the checkout on this Mac, `renderer-3d`.
 
 ## What it is
 
@@ -21,13 +21,13 @@ All state is in the tree, in the memory of one process. It is gone when the comm
 You need git, Rust 1.95 or newer, and npm for the first command, which fetches the validator that the checks use. Step 6 needs ffmpeg, and step 14 needs uv.
 
 ```sh
-make -C engine-3d setup
-make -C engine-3d build
+make -C renderer-3d setup
+make -C renderer-3d build
 ```
 
 - The first command fetches the public Khronos sample models into `tmp/assets`. This Mac has them already, so it is quick here. The first time it took 4 minutes 53 seconds, loads about 900 MB and fills 2 GB.
 - The second one makes the program, `target/release/e3d`. It took 38 seconds the first time, and is quick when nothing has changed.
-- On another machine, first run `git clone git@github.com:axsaucedo/engine-3d.git engine-3d`, or clone to a folder of your own and put its path in place of this one everywhere.
+- On another machine, first run `git clone git@github.com:axsaucedo/renderer-3d.git renderer-3d`, or clone to a folder of your own and put its path in place of this one everywhere.
 
 Without the models, step 1 ends with `There is no file ...CesiumMilkTruck.gltf`. Then run the first command.
 
@@ -368,16 +368,16 @@ It has been tried on the sample models of Khronos, on test files, and on scenes 
 - **Four smaller faults,** with and without `--gpu`: one thing further away than about 10 million km spoils what is near. `view` leaves its files behind when its pane is closed. If `view` is stopped from outside, `fg` ends it. On a full disk `draw` leaves an old picture empty, and `film` removes the old film.
 - **A small one:** where see-through surfaces lie in one plane that faces the camera, the first one is not always in front, as `COMMANDS.md` says it is. Only scenes made for the test show it.
 - **One check is red, and we know it.** It is "commands as they are typed", with the case "good and bad lines". That expects `add` to fail, because it is older than `add`. It waits for your word in `DECISIONS.md`.
-- **Only you can judge** whether the neon is right under ph's shader, whether the motion feels smooth in your Ghostty, and whether the whole looks finished. `make -C engine-3d look` shows every screen in turn.
+- **Only you can judge** whether the neon is right under ph's shader, whether the motion feels smooth in your Ghostty, and whether the whole looks finished. `make -C renderer-3d look` shows every screen in turn.
 
 ## If something looks wrong
 
 The checks are in `check`. One command runs them all:
 
 ```sh
-make -C engine-3d test
+make -C renderer-3d test
 ```
 
-It needs uv, and Blender and Godot for some checks. It ends with an error because of the one red check above; any other red line is news. `make -C engine-3d test TOPIC=view` runs one topic, and `make -C engine-3d` lists the other commands. For this page the checks were not run again, since the machine is shared.
+It needs uv, and Blender and Godot for some checks. It ends with an error because of the one red check above; any other red line is news. `make -C renderer-3d test TOPIC=view` runs one topic, and `make -C renderer-3d` lists the other commands. For this page the checks were not run again, since the machine is shared.
 
 Read `COMMANDS.md` first: it says exactly what every command has to do. Then read `DECISIONS.md`, which has every choice that was made in your place and how to undo it. `src/main.rs` is where the code begins.

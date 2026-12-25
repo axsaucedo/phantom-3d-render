@@ -1,4 +1,6 @@
-# engine-3d
+# renderer-3d
+
+A 3D renderer for glTF scenes, in a terminal pane. It was called `engine-3d` until 2026-12-25: it renders and loads, and is not a game engine. The program is still `e3d`, and the run ids and the design folders keep the old name.
 
 A 3D engine in the spirit of Godot: a renderer for glTF scenes with a small scene tree, shown in a terminal pane.
 
