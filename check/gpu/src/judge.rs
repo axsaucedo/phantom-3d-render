@@ -196,7 +196,7 @@ impl Scene {
     pub fn answer(&self, x: usize, y: usize, given: Option<&Given>) -> Answer {
         let at = DVec2::new(x as f64 + 0.5, y as f64 + 0.5);
         let near = self.near(at);
-        let hits = self.hits(&near, at);
+        let hits = self.hits(&near, at, at);
         let last = hits.iter().position(|h| self.within(h.z) && self.alpha(h.face) != Alpha::Blend);
         let list: Vec<Hit> = hits.iter().take(last.map_or(hits.len(), |s| s + 1)).copied().filter(|h| self.within(h.z)).collect();
         let wants: Vec<Want> = list.iter().map(|h| self.want(h, at)).collect();
@@ -236,9 +236,11 @@ impl Scene {
         }
         let into = near.iter().filter_map(|f| self.into(*f, at));
         let round = [1.0, 0.5, 0.25].into_iter().flat_map(|part| (0..32).map(move |i| at + DVec2::from_angle(f64::from(i) / 32.0 * TAU) * part * 0.9999 * self.limits.aside));
+        let places: Vec<DVec2> = into.chain(round).collect();
         let mut seen = HashSet::new();
-        for place in into.chain(round) {
-            let hits = self.hits(near, place);
+        // A step may move an edge over the sample while the alpha of the surface stays what it is at the sample itself.
+        for (place, cut) in places.iter().map(|p| (*p, *p)).chain(places.iter().map(|p| (*p, at))) {
+            let hits = self.hits(near, place, cut);
             let faces: Vec<usize> = hits.iter().map(|h| h.face).collect();
             let found = seen.insert(faces).then(|| self.orders(given, hits, place).pick(&mut vec![])).flatten();
             if found.is_some() {

@@ -175,13 +175,14 @@ impl Scene {
         self.shapes.parts[self.shapes.triangles[self.faces[face].triangle].part as usize].material.alpha
     }
 
-    /// Everything at a place that is not cut out, the nearest first, and of two at the same depth the first in the file.
-    pub fn hits(&self, near: &[usize], at: DVec2) -> Vec<Hit> {
+    /// Everything at a place that is not cut out by its alpha at `cut_at`, the nearest first, and of two at the same depth the first in the file.
+    pub fn hits(&self, near: &[usize], at: DVec2, cut_at: DVec2) -> Vec<Hit> {
         let ray = self.ray(at);
         let own = |e: DVec3| e.x > 0.0 || (e.x == 0.0 && (e.y > 0.0 || (e.y == 0.0 && e.z > 0.0)));
         let inside = |f: &Face| f.edges.iter().all(|e| (e.x * ray.x + (e.y * ray.y + e.z), own(*e)) > (0.0, false));
         let there = near.iter().filter(|f| inside(&self.faces[**f])).map(|f| self.on(*f, at));
-        let mut out: Vec<Hit> = there.filter(|h| !matches!(self.alpha(h.face), Alpha::Mask(_)) || !cut(self.alpha(h.face), || self.place(h).base().w)).collect();
+        let there = there.filter(|h| !matches!(self.alpha(h.face), Alpha::Mask(_)) || !cut(self.alpha(h.face), || self.place(&self.on(h.face, cut_at)).base().w));
+        let mut out: Vec<Hit> = there.collect();
         out.sort_by(|a, b| a.z.total_cmp(&b.z).then(a.face.cmp(&b.face)));
         out
     }
