@@ -2,7 +2,7 @@
 
 ph is a daemon of this check, with its own socket and HOME in ./tmp. The window it is seen in is played by this script, which answers as Ghostty would and reads what a terminal would show. The owner's ph is not involved.
 """
-import base64, contextlib, fcntl, json, math, os, re, select, shutil, signal, struct, subprocess, termios, time
+import base64, contextlib, fcntl, io, json, math, os, re, select, shutil, signal, struct, subprocess, termios, time
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +19,9 @@ PH = Path.home() / ".local/bin/ph"
 KEYS = {"left": b"\x1b[D", "right": b"\x1b[C", "up": b"\x1b[A", "down": b"\x1b[B"}
 PICTURE = re.compile(rb"\x1b_G([^;\x1b]*);?([^\x1b]*)\x1b\\")
 PLACE, HALF = chr(0x10EEEE), chr(0x2580)
+# The 256 colours of xterm. The first 16 are the terminal's own, so nobody can rely on them.
+STEPS = (0, 95, 135, 175, 215, 255)
+PALETTE = [None] * 16 + [(r, g, b) for r in STEPS for g in STEPS for b in STEPS] + [(8 + 10 * i,) * 3 for i in range(24)]
 TOKEN = re.compile(r"\x1b\[([?>=]?)([0-9;]*)([@-~])|\x1b_.*?\x1b\\|\x1b.|(.)", re.S)
 
 
@@ -49,7 +52,10 @@ class Screen:
                 elif end == "m" and not private:
                     if n[0] == 0:
                         self.colours = [None, None]
-                    for i in range(0, len(n) - 4, 5):
+                    if n[1:2] == [5]:
+                        for i in range(0, len(n) - 2, 3):
+                            self.colours[n[i] == 48] = PALETTE[n[i + 2]]
+                    for i in range(0, len(n) - 4, 5) if n[1:2] == [2] else ():
                         self.colours[n[i] == 48] = tuple(n[i + 2 : i + 5])
                 if private and end in "hl":
                     self.modes |= {k: end == "h" for k in n}
@@ -60,10 +66,15 @@ class Screen:
 
 
 class Terminal:
-    """A program in a pseudo-terminal. `says` is what this terminal answers: ghostty, plain (it answers, but shows no pictures) or nothing."""
+    """A program in a pseudo-terminal. `says` is what this terminal answers: ghostty, plain (it answers, but shows no pictures) or nothing.
 
-    def __init__(self, *argv, says="ghostty", env=CLEAN, size=(30, 100)):
-        self.says = says
+    Also ph, which says yes to a file that is not there, far, which cannot read our files, and silent, which answers the questions and no picture.
+    `delay` is how long it takes for a picture, `rate` how many bytes a second come through the line, and `apart` sends each byte of an answer alone.
+    """
+
+    def __init__(self, *argv, says="ghostty", env=CLEAN, size=(30, 100), delay=0, rate=None, apart=False):
+        self.says, self.delay, self.rate, self.apart = says, delay, rate, apart
+        self.due, self.waiting, self.most, self.load, self.allowed = [], 0, 0, None, time.time()
         self.fd, self.tty = os.openpty()
         self.resize(*size)
         self.pictures, self.got, self.held, self.code = [], b"", b"", None
@@ -79,8 +90,19 @@ class Terminal:
         """Reads for so long, or until something is so, or until the program has ended and all it said is read."""
         end = time.time() + seconds
         while time.time() < end and not until():
+            while self.due and self.due[0][0] <= time.time():
+                self.reply(self.due.pop(0)[1])
+                self.waiting -= 1
+            room = 1 << 20
+            if self.rate:
+                self.allowed = max(self.allowed, time.time() - 0.05)
+                room = int((time.time() - self.allowed) * self.rate)
+                if room < 1:
+                    time.sleep(0.002)
+                    continue
             # Once the program is gone there is always something to read, and it is nothing.
-            if part := os.read(self.fd, 1 << 20) if select.select([self.fd], [], [], 0.004)[0] else b"":
+            if part := os.read(self.fd, room) if select.select([self.fd], [], [], 0.004)[0] else b"":
+                self.allowed += len(part) / self.rate if self.rate else 0
                 self.got += part
                 self.answer(part)
             elif self.code is not None:
@@ -90,6 +112,31 @@ class Terminal:
                 self.code = os.waitstatus_to_exitcode(status) if pid else None
         return until()
 
+    def reply(self, data):
+        for part in [bytes([b]) for b in data] if self.apart else [data]:
+            os.write(self.fd, part)
+            time.sleep(0.001 if self.apart else 0)
+
+    def show(self, keys, data):
+        """A picture has come in whole. Gives what a terminal says to it."""
+        size = (int(keys.get(b"s", 0)), int(keys.get(b"v", 0)))
+        if keys.get(b"t") == b"f" and keys.get(b"f") == b"24":
+            pixels = Path(base64.b64decode(data).decode()).read_bytes()
+            # A file may be longer than its picture. The command says then how many bytes count, and Ghostty refuses it without that.
+            pixels = pixels[: int(keys[b"S"])] if b"S" in keys else pixels
+        elif keys.get(b"f") == b"100":
+            try:
+                picture = Image.open(io.BytesIO(base64.b64decode(data)))
+                size, pixels = picture.size, picture.convert("RGB").tobytes()
+            except OSError:  # one that was left out in the middle
+                return b"EINVAL: invalid data"
+        else:
+            return b"EINVAL"
+        if len(pixels) != size[0] * size[1] * 3:
+            return b"EINVAL: invalid data"
+        self.pictures.append((time.time(), size, pixels, (int(keys[b"c"]), int(keys[b"r"]))))
+        return b"OK"
+
     def answer(self, part):
         self.held += part
         end = 0
@@ -98,19 +145,27 @@ class Terminal:
             if m[1] is None:
                 name = b"\x1bP>|ghostty 1.4.0\x1b\\"
                 known = {b"\x1b[c": b"\x1b[?62c", b"\x1b[16t": b"\x1b[6;20;10t", b"\x1b[>q": name, b"\x1b[>0q": name, b"\x1b[?u": b"\x1b[?0u"}
-                if self.says == "ghostty" or (self.says == "plain" and m[0] == b"\x1b[c"):
-                    os.write(self.fd, known[m[0]])
+                if self.says not in ("plain", "nothing") or (self.says == "plain" and m[0] == b"\x1b[c"):
+                    self.reply(known[m[0]])
                 continue
-            keys = dict(k.split(b"=", 1) for k in m[1].split(b",") if b"=" in k)
-            if keys.get(b"a") == b"q" and self.says == "ghostty":
-                os.write(self.fd, b"\x1b_Gi=%s;OK\x1b\\" % keys[b"i"])
-            elif keys.get(b"a") == b"T" and keys.get(b"t") == b"f" and keys.get(b"f") == b"24":
-                size = (int(keys[b"s"]), int(keys[b"v"]))
-                pixels = Path(base64.b64decode(m[2]).decode()).read_bytes()
-                # A file may be longer than its picture. The command says then how many bytes count, and Ghostty refuses it without that.
-                pixels = pixels[: int(keys[b"S"])] if b"S" in keys else pixels
-                if len(pixels) == size[0] * size[1] * 3:
-                    self.pictures.append((time.time(), size, pixels, (int(keys[b"c"]), int(keys[b"r"]))))
+            keys, data = dict(k.split(b"=", 1) for k in m[1].split(b",") if b"=" in k), m[2]
+            if self.load and b"a" not in keys:
+                self.load[1] += data
+                if keys.get(b"m") == b"1":
+                    continue
+                (keys, data), self.load = self.load, None
+            elif keys.get(b"m") == b"1":
+                self.load = [keys, data]
+                continue
+            if keys.get(b"a") == b"q" and self.says not in ("plain", "nothing"):
+                there = keys.get(b"t") != b"f" or self.says == "ph" or (self.says != "far" and Path(base64.b64decode(data).decode()).exists())
+                self.reply(b"\x1b_Gi=%s;%s\x1b\\" % (keys[b"i"], b"OK" if there else b"EINVAL: invalid data"))
+            elif keys.get(b"a") == b"T":
+                said = self.show(keys, data)
+                if self.says not in ("plain", "nothing", "silent") and keys.get(b"q", b"0") == b"0":
+                    self.waiting += 1
+                    self.most = max(self.most, self.waiting)
+                    self.due.append((time.time() + self.delay, b"\x1b_Gi=%s;%s\x1b\\" % (keys[b"i"], said)))
         # A command may still be coming in.
         self.held = self.held[max(end, len(self.held) - 8192) :]
 
@@ -146,7 +201,7 @@ class Terminal:
         os.close(self.tty)
 
 
-def view(*args, says="ghostty", env={}, size=(30, 100), keep=False):
+def view(*args, says="ghostty", env={}, size=(30, 100), keep=False, **line):
     """e3d view in a terminal of its own, with a folder for its files that nobody else uses, empty unless it is kept."""
     files = FOLDER / "files"
     if not keep:
@@ -154,7 +209,7 @@ def view(*args, says="ghostty", env={}, size=(30, 100), keep=False):
     files.mkdir(parents=True, exist_ok=True)
     # The shell stays when e3d has ended, as it does for everybody, and looks at the terminal: 99 says that it is not as it was.
     script = 'was=$(stty -g); "$@"; code=$?; [ "$was" = "$(stty -g)" ] || exit 99; exit $code'
-    return Terminal("/bin/sh", "-c", script, "sh", E3D, "view", *args, "--threads", "2", says=says, env=CLEAN | {"TMPDIR": str(files)} | env, size=size)
+    return Terminal("/bin/sh", "-c", script, "sh", E3D, "view", *args, "--threads", "2", says=says, env=CLEAN | {"TMPDIR": str(files)} | env, size=size, **line)
 
 
 def middle(file):
@@ -806,6 +861,122 @@ def stopping():
     t.close()
 
 
+def quit(t, key="q"):
+    """What is wrong with how a key ended it, or None."""
+    t.key(key)
+    t.listen(20)
+    return clean_end(t, 0)
+
+
+def ways():
+    """How a terminal gets its pictures, by what it can do. Each kind of terminal answers as the real one did in research/terminals.md."""
+    ssh = {"SSH_CONNECTION": "10.0.0.1 50000 10.0.0.2 22"}
+    kinds = {
+        "Ghostty reads the files": (dict(), "f"), "ph says yes to all and gets files": (dict(says="ph"), "f"),
+        "ph through ssh cannot read them": (dict(says="ph", env=ssh), "d"), "Ghostty through ssh cannot either": (dict(says="far", env=ssh), "d"),
+        "file, chosen and not asked for": (dict(says="plain", how="file"), "f"), "stream, chosen": (dict(how="stream"), "d"),
+    }
+    for name, (how, medium) in kinds.items():
+        args = ["--pictures", how.pop("how")] if "how" in how else []
+        t = view(TRUCK, *args, **how)
+        _, size, picture, cells = t.settle()
+        used = {dict(k.split(b"=", 1) for k in m[1].split(b","))[b"t"].decode() for m in PICTURE.finditer(t.got) if b"a=T" in m[1]}
+        wrong = f"by {used}, over {cells}" if used != {medium} or cells != (100, 29) else same(picture, drawn(TRUCK, size, "")[0])
+        yield name, wrong
+        if medium == "d":
+            held = [t.got.rfind(b"\x1b[?2026" + end, 0, m.start()) for m in PICTURE.finditer(t.got) if b"m=" in m[1] for end in (b"h", b"l")]
+            good = all(h > l for h, l in zip(held[::2], held[1::2])) and max(len(m[2]) for m in PICTURE.finditer(t.got)) <= 4096
+            yield f"{name}: the screen is held, and no piece is too long", None if held and good and not folders() else f"{held}, {folders()}"
+        yield f"{name}: and q", quit(t)
+        t.close()
+    for name, how, says in (("half blocks, chosen", ["--pictures", "cells"], "ghostty"), ("half blocks, since there is nothing better", [], "plain")):
+        t = view(TRUCK, *how, says=says, size=(24, 100))
+        t.listen(20, lambda: HALF.encode() in t.got)
+        t.listen(0.5)
+        last = t.screen().row(23)
+        yield name, same(halves(t.screen(), 23, 100), drawn(TRUCK, (100, 46), "")[0])
+        yield f"{name}: the line says cells only if nobody chose them", None if ("cells" in last) == (not how) else last
+        yield f"{name}: and q", quit(t)
+        t.close()
+    # screen gives no name, and lets the terminal outside say yes to pictures that it cannot show.
+    t = view(TRUCK, says="plain", env={"TERM": "screen"}, size=(24, 70))
+    t.listen(20, lambda: HALF.encode() in t.got)
+    t.listen(0.5)
+    want = np.frombuffer(drawn(TRUCK, (70, 46), "")[0], np.uint8).reshape(-1, 3).astype(int)
+    table = np.array(PALETTE[16:])
+    best = ((want[:, None] - table) ** 2).sum(-1).min(1)
+    got = np.frombuffer(halves(t.screen(), 23, 70), np.uint8).reshape(-1, 3).astype(int)
+    yield "in screen each colour is the nearest of the 256", None if got.shape == want.shape and (((got - want) ** 2).sum(-1) == best).all() and b"8;2;" not in t.got else "another one"
+    yield "in screen: and q", quit(t)
+    t.close()
+    for name, args in {"no such way": ["--pictures", "sixel"], "no way": ["--pictures"], "a rest before now": ["--rest", "-1"], "a rest of words": ["--rest", "soon"]}.items():
+        out = run("view", TRUCK, *args)
+        yield name, None if out.returncode == 1 and args[0][2:] in out.stderr and "terminal" not in out.stderr and out.stderr.count("\n") == 1 else f"exit {out.returncode}: {out.stderr}"
+
+
+def flow():
+    """Pictures never queue up, and what the terminal says is never a key."""
+    t = view(MAN, "--play", "0", delay=0.4)
+    t.listen(30, lambda: len(t.pictures) > 3)
+    begin = len(t.pictures)
+    t.listen(4)
+    yield "a slow terminal is never more than 3 behind", None if t.most <= 3 and len(t.pictures) - begin >= 4 else f"{t.most} behind, {len(t.pictures) - begin} pictures in 4 s"
+    before = len(t.got)
+    t.key(" ")
+    yield "and a key acts within a second", None if t.listen(1, lambda: "○".encode() in t.got[before:]) else "no sign of it"
+    yield "slow: and q", quit(t)
+    t.close()
+
+    t = view(MAN, "--play", "0", says="silent")
+    t.listen(30, lambda: len(t.pictures) > 10)
+    begin, now = len(t.pictures), time.time()
+    t.listen(3)
+    rate = (len(t.pictures) - begin) / (time.time() - now)
+    yield "a terminal that never answers gets pictures at the usual pace", None if rate > 20 else f"{rate:.1f} a second at load {os.getloadavg()[0]:.0f}"
+    yield "silent: and q", quit(t)
+    t.close()
+
+    # 2.4 Mbit a second. The terminal outside answers when it has the whole picture.
+    t = view(MAN, "--play", "0", says="far", rate=300_000)
+    t.listen(30, lambda: len(t.pictures) > 3)
+    begin = len(t.pictures)
+    t.listen(4)
+    count, before = len(t.pictures) - begin, len(t.got)
+    yield "a slow line gets as many pictures as it takes", None if count >= 4 else f"{count} in 4 s"
+    t.key(" ")
+    yield "and a key acts within a second there", None if t.listen(1, lambda: "○".encode() in t.got[before:]) else "no sign of it"
+    t.key(" ")
+    t.listen(1)
+    pressed = time.time()
+    wrong = quit(t)
+    yield "and so does q, in the middle of a picture", wrong or (None if time.time() - pressed < 1.5 else f"{time.time() - pressed:.1f} s")
+    t.close()
+
+    # Each byte of an answer alone, as a line may cut them. "i=" would come nearer and "q" would end it.
+    t = view(TRUCK, *SEEN, apart=True)
+    _, size, picture, _ = t.settle(1.5)
+    yield "answers in pieces are no keys", same(picture, drawn(TRUCK, size, own_camera(*CAMERA))[0]) if len(t.pictures) < 4 else f"{len(t.pictures)} pictures"
+    for key in ("right", "right", "left", "left"):
+        t.key(key)
+        t.listen(0.5)
+    yield "also between keys", same(t.settle()[2], picture)
+    yield "in pieces: and q", quit(t)
+    t.close()
+
+    # Nobody reads. The terminal is as good as gone, but it is not closed.
+    t = view(MAN, "--play", "0", "--pictures", "cells")
+    t.listen(20, lambda: HALF.encode() in t.got)
+    child = t.child()
+    time.sleep(1)
+    os.kill(child, signal.SIGTERM)
+    end = time.time() + 15
+    while folders() and time.time() < end or subprocess.run(["/bin/ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z", "?") and time.time() < end:
+        time.sleep(0.1)
+    yield "TERM ends it within seconds although nobody reads", None if time.time() < end - 9 else f"{time.time() - end + 15:.1f} s"
+    t.ended()
+    t.close()
+
+
 def refused():
     out = run("view", TRUCK)
     good = out.returncode == 1 and not out.stdout and out.stderr.count("\n") == 1 and "terminal" in out.stderr
@@ -829,6 +1000,8 @@ def checks():
     yield "a scene file with a script", "own", living()
     yield "the line under the picture", "own", line()
     yield "pictures are memory and not files on the disk", "program", memory()
+    yield "how the pictures come", "own", ways()
+    yield "pictures do not queue up", "own", flow()
     yield "every way to end it", "program", ending()
     yield "ctrl-z and fg in zsh", "program", stopping()
     yield "where it cannot run", "own", refused()

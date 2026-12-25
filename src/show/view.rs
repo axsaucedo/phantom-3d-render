@@ -46,6 +46,8 @@ struct Line {
     /// The mark that was there before, and since when there is another.
     state: State,
     changed: Option<Instant>,
+    /// The picture is made of half blocks, since the terminal shows no better one.
+    cells: bool,
 }
 
 impl Line {
@@ -73,12 +75,16 @@ impl Line {
             out += &format!(" {}", look.segment(&self.name));
         }
         let clock = Some(clock).filter(|c| !c.is_empty() && take(c.chars().count() + 1));
+        let cells = self.cells && take(6);
         // The bar is worth more than the last keys.
         let bar = clock.is_some() && take(11);
         // How to get out is the last to go.
         let fits: Vec<bool> = keys.iter().rev().map(|(key, what)| (time.is_some() || *key != "space") && take(key.chars().count() + what.len() + 3)).collect();
         let shown = keys.iter().zip(fits.iter().rev()).filter(|(_, fits)| **fits);
         let shown: String = shown.map(|((key, what), _)| format!("  {} {}", look.paint(look.glow(0), key), look.paint(DIM, what))).collect();
+        if cells {
+            out += &format!(" {}", look.paint(DIM, "cells"));
+        }
         if let (true, Some((_, _, share))) = (bar, time) {
             out += &format!(" {}", look.bar(share as f32, 10 + room));
             room = 0;
@@ -92,7 +98,7 @@ impl Line {
 
 /// Shows the scene until somebody ends it.
 pub fn view(stage: Stage, name: &str, look: Look) -> Result<(), String> {
-    let mut pane = Pane::open()?;
+    let mut pane = Pane::open(stage.options.pictures)?;
     let shown = show(&mut pane, stage, name, look);
     if pane.gone {
         // Its signal may come a little after the terminal has gone.
@@ -111,7 +117,7 @@ fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(),
     let mut camera = Moving { from: [0.0; 3], to: [0.0; 3], since: None };
     let mut bar = Moving { from: [0.0], to: [0.0], since: None };
     let state = if stage.lives() { State::Working(0) } else { State::Done };
-    let mut line = Line { look, name: clean(name), state, changed: None };
+    let mut line = Line { look, name: clean(name), state, changed: None, cells: false };
     // The seconds until the last stop, and since when time goes on again.
     let (mut clock, mut since) = (0.0, Some(now));
     let mut beat = now;
@@ -132,7 +138,12 @@ fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(),
             since = since.map(|_| now);
             continue;
         }
+        pane.wakened()?;
         now = Instant::now();
+        if pane.tmux && !pane.keys.is_empty() {
+            // Somebody may look at it from another terminal now, which has only the cells.
+            last = None;
+        }
         for said in std::mem::take(&mut pane.keys) {
             match said {
                 Said::Turn(way) => {
@@ -163,8 +174,9 @@ fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(),
             }
         }
 
-        if !pane.free() {
-            pane.hear(now + never);
+        if !pane.free(now) {
+            // Whatever has changed until then is in the next picture.
+            pane.hear(now + FRAME);
             continue;
         }
         if let Some(from) = since.filter(|_| stage.lives()) {
@@ -187,29 +199,34 @@ fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(),
         });
         at_before = at;
         let time = stage.lives().then_some((at, stage.long(), share));
-        let mut out = String::new();
+        let (mut wipe, mut picture, mut out) = ("", vec![], String::new());
         if pane.fresh {
-            out += "\x1b[0m\x1b[2J";
+            wipe = "\x1b[0m\x1b[2J";
             pane.shown.clear();
             (last, last_line) = (None, String::new());
         }
         let wanted = Some((stage.options.turned, at));
         if room && (last != wanted || crate::fault("view_rest")) {
             let pixels = stage.picture()?;
-            out += &pane.picture(&stage.options, &pixels)?;
+            picture = pane.picture(&stage.options, &pixels)?;
             last = wanted;
+        } else {
+            picture.extend(pane.lost(now));
         }
-        if pane.fresh && pane.pictures {
+        if pane.fresh && pane.placed() {
             out += &pane.places();
         }
+        line.cells = pane.fell();
         let drawn = line.draw(pane.size.0, now, (at * 6.0) as usize, time);
         if drawn != last_line {
             out += &format!("\x1b[{};1H{drawn}", pane.size.1);
             last_line = drawn;
         }
-        if !out.is_empty() {
+        if !(wipe.is_empty() && picture.is_empty() && out.is_empty()) {
             // Held back until it is whole, so nothing flickers.
-            pane.send(vec![format!("\x1b[?2026h{out}\x1b[?2026l")]);
+            picture.insert(0, format!("\x1b[?2026h{wipe}"));
+            picture.push(format!("{out}\x1b[?2026l"));
+            pane.send(picture);
         }
         pane.fresh = false;
 
@@ -226,7 +243,7 @@ fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(),
         if now >= beat {
             beat = if beat + FRAME > now { beat + FRAME } else { now + FRAME };
         }
-        let next = if moves { beat } else { now + never };
+        let next = if moves { beat } else { pane.wakes().unwrap_or(now + never) };
         while !pane.wants() && pane.hear(next) {}
     }
 }
