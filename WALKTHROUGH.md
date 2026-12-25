@@ -322,6 +322,8 @@ The gain is in the drawing. Reading the file, decoding the textures, starting th
 | Sponza, 1920x1080 | 1088 | 268 | 355 |
 | Sponza, 3840x2160 | 2995 | 715 | 587 |
 
+The view counts too: for the hall above, all cores took 0.78 seconds and the GPU 0.55 to 0.94.
+
 Use `--gpu` for `view` in a large pane, for films and for very large pictures. On a Mac without a GPU that Metal can use, the command writes nothing and says one line: `there is no GPU that Metal can use`. We could not show that here.
 
 ### 19. Watch a large pane on the GPU
@@ -345,7 +347,7 @@ Start with `check` on a model of your own:
 target/release/e3d check ~/Downloads/model.glb
 ```
 
-It reads that file and the textures and data files that it names beside it. It writes nothing, so there is nothing to undo. If it is good, look at it with `view`. That writes a few pictures into the temporary folder of the system while it runs and removes them at the end.
+It reads that file and the textures and data files that it names beside it. It writes nothing, so there is nothing to undo. If it is good, look at it with `view`. That writes a few pictures into the temporary folder of the system while it runs and removes them when you press `q`. If you close the pane instead, they stay there, up to 48 MB.
 
 `draw`, `film`, `raw`, `compare -o` and the line `save` write only where you say. They replace a file of that name without asking, so give them a name in `tmp/`. Delete the file to undo it. No command changes a model.
 
@@ -353,11 +355,13 @@ It has been tried on the sample models of Khronos, on test files, and on scenes 
 
 ## What is not there
 
-- **The GPU renderer is being built.** Everything on this page is drawn on the processor. The option `--gpu` is in the program already and refuses see-through surfaces so far. It comes onto this page when it is done.
+- The GPU renderer was tried on one Mac only, this one with an M1 Max. It works through Metal, so only on a Mac.
+- Many see-through surfaces that fill the picture one behind the other are slow on the GPU. In a trial before it was built, 26 took 0.1 seconds at 3840x2160 and 200 took 28 seconds. The sample models have at most 4.
 - No shadows, no reflections of surroundings and no light that bounces. Shiny metal looks darker than in other programs.
 - No smaller copies of textures (mipmaps), so a fine pattern far away can shimmer in a film.
 - No points and lines, no sound, no physics, no window and no editor. A new script is written in Rust and needs a new build.
-- **A known fault:** in a session of `run`, once a picture has failed on a texture that cannot be decoded, every later picture of that session fails, also when the broken model is out of sight. Removing that model with `remove` helps, and so does a new session.
+- **A known fault:** in a session of `run`, once a picture has failed on a texture that cannot be decoded, every later picture of that session fails, also when the broken model is out of sight. Removing that model with `remove` helps, and so does a new session. With the word `gpu` it does not happen.
+- **Four smaller faults,** with and without `--gpu`: one thing further away than about 10 million km spoils what is near. `view` leaves its files behind when its pane is closed. If `view` is stopped from outside, `fg` ends it. On a full disk `draw` leaves an old picture empty, and `film` removes the old film.
 - **A small one:** where see-through surfaces lie in one plane that faces the camera, the first one is not always in front, as `COMMANDS.md` says it is. Only scenes made for the test show it.
 - **One check is red, and we know it.** It is "commands as they are typed", with the case "good and bad lines". That expects `add` to fail, because it is older than `add`. It waits for your word in `DECISIONS.md`.
 - **Only you can judge** whether the neon is right under ph's shader, whether the motion feels smooth in your Ghostty, and whether the whole looks finished. `make look` shows every screen in turn.
