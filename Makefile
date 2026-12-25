@@ -40,6 +40,7 @@ dist: ## pack the program with its examples, for this system or TARGET=...
 		cargo build -q --release --locked -j 2 --target $(TARGET) --target-dir target/dist/build
 	@rm -rf $(DIST) && mkdir -p $(DIST)/examples
 	@cp target/dist/build/$(TARGET)/release/e3d README.md LICENSE $(DIST)
+	@python3 check/notices.py $(TARGET) $(RUST:/lib/rustlib/$(TARGET)/lib=) > $(DIST)/THIRD-PARTY.txt
 	@ln -s e3d $(DIST)/gltfpane
 	@cp examples/*.glb examples/*.scene $(DIST)/examples
 	@COPYFILE_DISABLE=1 tar --no-xattrs --numeric-owner -czf $(DIST).tar.gz -C target/dist $(NAME)

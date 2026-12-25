@@ -26,11 +26,14 @@ def pack(target):
         top = file.name.removesuffix(".tar.gz")
         names = {n.removeprefix(top + "/") for n in tar.getnames() if n != top}
         models = {f"examples/{p.name}" for kind in ("*.glb", "*.scene") for p in (ROOT / "examples").glob(kind)}
-        want = {"e3d", "gltfpane", "README.md", "LICENSE", "examples"} | models
+        want = {"e3d", "gltfpane", "README.md", "LICENSE", "THIRD-PARTY.txt", "examples"} | models
         yield "what is in it", None if names == want else f"{names ^ want}"
         owners = {m.uname for m in tar.getmembers()} - {""}
         yield "it does not name who packed it", f"{owners}" if owners else None
-        program = tar.extractfile(f"{top}/e3d").read()
+        program, notices = tar.extractfile(f"{top}/e3d").read(), tar.extractfile(f"{top}/THIRD-PARTY.txt").read().decode()
+    direct = tomllib.loads((ROOT / "Cargo.toml").read_text())["dependencies"]
+    missing = [name for name in [*direct, "The Rust Standard Library"] if name not in notices]
+    yield "the notices of the crates in it", None if not missing and str(Path.home()) not in notices else f"missing: {missing}, or a folder of who built it"
     yield "a program for that system", None if HEADS[target](program) else f"it starts with {program[:20]}"
     yield "it does not name the folder of who built it", None if str(Path.home()).encode() not in program else "it does"
 
