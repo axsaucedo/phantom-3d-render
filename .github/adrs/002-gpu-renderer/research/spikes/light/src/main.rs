@@ -4,6 +4,7 @@ mod compare;
 mod gpu;
 mod limit;
 mod made;
+mod raw;
 mod scene;
 
 use e3d::draw::{shapes::Shapes, view::View};
@@ -182,7 +183,7 @@ fn time(ways: &[String], names: &[String]) {
                     let pose = scene::pose(&gpu, &c.tree, &globals, &shapes, &view, &pictures, &ask);
                     let ready = ms(start);
                     let out = gpu.room(size[0] * size[1] * 3);
-                    let gpu_times = gpu.draw(&program, &pose.buffers, pose.tris.len(), size.map(|s| s * 2), 2, false, 270, &out);
+                    let gpu_times = gpu.draw(&program, &pose.buffers, pose.tris.len(), size.map(|s| s * 2), 2, false, 270, &out, None).0;
                     let drawn = ms(start);
                     let pixels: Vec<u8> = gpu.read(&out, size[0] * size[1] * 3);
                     let whole = ms(start);
@@ -203,6 +204,12 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("terms") => terms(&args[1..split], args.get(split + 1..).unwrap_or(&[])),
         Some("time") => time(&args[1..split], args.get(split + 1..).unwrap_or(&[])),
-        _ => println!("light terms WAY... [-- SCENE...] | light time WAY... [-- SCENE...]"),
+        Some("run") => {
+            if let Err(e) = raw::run(&args[1..]) {
+                eprintln!("light: {e}");
+                std::process::exit(1);
+            }
+        }
+        _ => println!("light run [FAULT...] | light terms WAY... [-- SCENE...] | light time WAY... [-- SCENE...]"),
     }
 }

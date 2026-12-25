@@ -181,7 +181,7 @@ pub fn pose(gpu: &Gpu, tree: &Tree, globals: &[DMat4], shapes: &Shapes, view: &V
             base: m.base.map(|c| c as f32),
             emit: four(m.emit, 0.0),
             values: [m.metal, m.rough, m.normal_scale, m.occlusion].map(|x| x as f32),
-            cut: [cut, f32::from(m.unlit), 0.0, 0.0],
+            cut: [cut, f32::from(m.unlit), f32::from(m.alpha == Alpha::Blend), 0.0],
             first: [colors.len() as u32, u32::from(!part.colors.is_empty()), part.first, 0],
             tex,
         });
@@ -192,7 +192,13 @@ pub fn pose(gpu: &Gpu, tree: &Tree, globals: &[DMat4], shapes: &Shapes, view: &V
     let (mut tris, mut corners) = (Vec::with_capacity(shapes.triangles.len()), Vec::with_capacity(shapes.triangles.len() * 3));
     for t in &shapes.triangles {
         let part = &shapes.parts[t.part as usize];
-        let at = t.points.map(|p| (seen[p as usize] * grid).round() / grid);
+        let at = t.points.map(|p| {
+            let mut at = if ask.on.contains(&"unrounded") { seen[p as usize] } else { (seen[p as usize] * grid).round() / grid };
+            if ask.on.contains(&"corner") && p % 100 == 0 {
+                at.x += 0.1 * 2.0 * view.tall / h * if view.flat { 1.0 } else { at.z };
+            }
+            at
+        });
         let [a, b, c] = if view.flat { at.map(|p| p.truncate().extend(1.0)) } else { at };
         let edges = [b.cross(c), c.cross(a), a.cross(b)];
         let side = a.dot(edges[0]);

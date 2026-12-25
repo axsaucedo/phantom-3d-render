@@ -105,9 +105,30 @@ static Shade shade(thread const Scene &s, device const Tri &t, uint2 pixel) {
 
 vertex Corner corner(uint i [[vertex_id]], device const float4 *corners [[buffer(9)]]) { return { corners[i], i / 3 }; }
 
+struct Layer { uint number [[color(0)]]; float depth [[depth(any)]]; };
+
+// The farthest see-through triangle that is in front of the layer below. Of two at the same depth the first is in front.
+fragment Layer layer(Corner in [[stage_in]], texture2d<uint, access::read> below [[texture(0)]], INPUTS) {
+    uint2 pixel = uint2(in.at.xy);
+    uint number = in.number + 1, other = below.read(pixel).x;
+    float depth, before;
+    locate(tris[in.number], pixel, depth);
+    depth = 1 / (1 + depth);
+    if (!(parts[tris[in.number].ids.w].cut.z > 0)) discard_fragment();
+    // This sample has no more of them.
+    if (other == ~0u) discard_fragment();
+    else if (other) {
+        locate(tris[other - 1], pixel, before);
+        before = 1 / (1 + before);
+        if (depth < before || (depth == before && (FAULT(twins) ? number <= other : number >= other))) discard_fragment();
+    }
+    return { number, depth };
+}
+
 fragment uint seen(Corner in [[stage_in]], INPUTS) {
     device const Tri &t = tris[in.number];
     device const Part &part = parts[t.ids.w];
+    if (part.cut.z > 0) discard_fragment();
     if (part.cut.x >= 0 && !FAULT(cutoff)) {
         Scene s = SCENE;
         float depth;
@@ -120,7 +141,8 @@ fragment uint seen(Corner in [[stage_in]], INPUTS) {
 kernel void terms(uint2 at [[thread_position_in_grid]], texture2d<uint, access::read> hits [[texture(0)]], device float *out [[buffer(10)]], constant uint &row [[buffer(11)]], INPUTS) {
     at.y += row;
     uint hit = hits.read(at).x;
-    device float *o = out + (at.y * look.count.x + at.x) * 25;
+    hit = hit == ~0u ? 0 : hit;
+    device float *o = out + (at.y * look.count.x + at.x) * 26;
     o[0] = as_type<float>(hit);
     if (!hit) return;
     Scene s = SCENE;
@@ -130,6 +152,7 @@ kernel void terms(uint2 at [[thread_position_in_grid]], texture2d<uint, access::
         h.specular.x, h.specular.y, h.specular.z, h.emit.x, h.emit.y, h.emit.z, h.all.x, h.all.y, h.all.z };
     if (s.look.right.w > 0) all[0] = dot(h.place, s.look.forward.xyz);
     for (int i = 0; i < 24; i++) o[i + 1] = all[i];
+    o[25] = h.base.w;
 }
 
 kernel void picture(uint2 at [[thread_position_in_grid]], texture2d<uint, access::read> hits [[texture(0)]], device uchar *out [[buffer(10)]], constant uint &row [[buffer(11)]], INPUTS) {
