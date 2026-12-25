@@ -1,6 +1,6 @@
-"""Small scenes that are hard at the edges, written into a folder, and the questions about them. Shapes come from check/shapes.py.
+"""Questions for `edges`, one a line: sample models, and small scenes that are hard at the edges, which are written into FOLDER.
 
-uv run --with numpy --with pillow cases.py FOLDER   prints one question a line, for `edges`
+ENGINE_ASSETS=... uv run --with numpy --with pillow cases.py FOLDER
 """
 import os
 import sys
@@ -35,6 +35,17 @@ def soup(corners):
     corners = np.reshape(corners, (-1, 3))
     return corners, np.arange(len(corners)).reshape(-1, 3)
 
+
+# Real models first: the poses and views that are hard, and then all that the checks of version 1 use, as e3d shows them.
+REAL = {
+    "DamagedHelmet": {}, "BrainStem": dict(play=0, time=1.3), "Sponza": dict(eye="0,2,0", look="-8,3,1", fov=60), "CompareAlphaCoverage": {}, "Cameras": {},
+    "CesiumMan": dict(play=0, time=0.7), "MorphStressTest": dict(play=0, time=1), "Fox": dict(play=1, time=0.4),
+}
+for name, keys in REAL.items():
+    ask(shapes.path_of(name), size="640x400", **keys, kind="real")
+for name in [*shapes.MODELS, "Sponza"]:
+    if name not in shapes.REFUSED:
+        ask(shapes.path_of(name), size="640x400", kind="model")
 
 # Closed shapes with a doubled seam, along the axes and at random angles.
 ball = lambda n: [(np.sin(a), -np.cos(a)) for a in np.linspace(0, np.pi, n + 1)]
