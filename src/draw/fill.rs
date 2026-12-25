@@ -111,9 +111,7 @@ impl<'a> Frame<'a> {
 
     /// Where the middle of a pixel is in the picture: x to the right and y up, in the units of `View::tall`.
     pub fn at(&self, x: usize, y: usize) -> (f64, f64) {
-        let half = if crate::fault("half_pixel") { 1.0 } else { 0.5 };
-        let (w, h) = (self.width as f64, self.height as f64);
-        (((x as f64 + half) / w * 2.0 - 1.0) * self.view.tall * w / h, (1.0 - (y as f64 + half) / h * 2.0) * self.view.tall)
+        self.view.at(self.width, self.height, x, y)
     }
 
     fn face(&self, number: usize) -> Option<Face> {
