@@ -196,8 +196,8 @@ def turned(eye, look, about, keys):
     return eye + about, look + about
 
 
-def own_camera(eye, look):
-    return f"eye={','.join(map(repr, map(float, eye)))} look={','.join(map(repr, map(float, look)))} fov=45"
+def own_camera(eye, look, fov=45):
+    return f"eye={','.join(map(repr, map(float, eye)))} look={','.join(map(repr, map(float, look)))} fov={fov}"
 
 
 def drawn(scene, size, *wants):
@@ -351,7 +351,7 @@ def motion():
     for z, material in ((2, 0), (-2, 1)):  # the black one keeps the middle at 0
         made.mesh([[-0.1, -1, z], [0.1, -1, z], [0.1, 1, z], [-0.1, 1, z]], [0, 1, 2, 0, 2, 3], material)
     scene = made.save("post")
-    t = view(scene, "--eye", "0,0,9", "--look", "0,0,0", "--background", "0,0,0")
+    t = view(scene, "--eye", "0,0,9", "--look", "0,0,0", "--fov", "12", "--background", "0,0,0")
     _, size, _, _ = t.settle()
     if not t.pictures:
         yield "a picture", "none came"
@@ -364,7 +364,7 @@ def motion():
         return (bright * np.arange(size[0])).sum() / bright.sum()
 
     angles = np.arange(-1, 21.5, 0.5)
-    spin = lambda a: own_camera((9 * math.sin(math.radians(a)), 0, 9 * math.cos(math.radians(a))), (0, 0, 0))
+    spin = lambda a: own_camera((9 * math.sin(math.radians(a)), 0, 9 * math.cos(math.radians(a))), (0, 0, 0), 12)  # a narrow view, where a degree is 9 pixels: near the end a tenth of a degree is 10 ms
     table = np.array([place(p) for p in drawn(scene, size, *(f"{spin(a)} background=0,0,0" for a in angles))])
     assert (np.diff(table) < 0).all()
     turn = lambda pixels: float(np.interp(-place(pixels), -table, angles))
