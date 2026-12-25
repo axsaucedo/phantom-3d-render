@@ -198,6 +198,8 @@ impl Scene {
         let near = self.near(at);
         let hits = self.hits(&near, at, at);
         let last = hits.iter().position(|h| self.within(h.z) && self.alpha(h.face) != Alpha::Blend);
+        // What is nearer than the near plane comes first in `hits` and is not in the list.
+        let first = hits.iter().position(|h| self.within(h.z)).unwrap_or(0);
         let list: Vec<Hit> = hits.iter().take(last.map_or(hits.len(), |s| s + 1)).copied().filter(|h| self.within(h.z)).collect();
         let wants: Vec<Want> = list.iter().map(|h| self.want(h, at)).collect();
         let mut mix = self.nothing(at);
@@ -209,7 +211,7 @@ impl Scene {
         // Something behind the first solid surface, or of the list itself, that could as well be in front.
         let gives: Vec<f64> = hits.iter().map(|h| self.give(h)).collect();
         let twins = |a: &Hit, b: &Hit| self.faces[a.face].seen == self.faces[b.face].seen;
-        let tied = (0..list.len()).any(|i| (i + 1..hits.len()).any(|j| hits[j].z - hits[i].z <= gives[i] + gives[j] && !twins(&hits[i], &hits[j])));
+        let tied = (first..first + list.len()).any(|i| (i + 1..hits.len()).any(|j| hits[j].z - hits[i].z <= gives[i] + gives[j] && !twins(&hits[i], &hits[j])));
         let mut out = Answer { found: Found::Right, seen: !list.is_empty(), judged, tied, mix, worst: ("none", 0.0) };
         let Some(given) = given else { return out };
 
