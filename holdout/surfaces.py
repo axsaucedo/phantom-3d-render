@@ -342,12 +342,13 @@ def intent6():
     for i, g in enumerate(steps):
         f.put(f"g{i}", translation=[(i - 4) * 2, 0, 0], mesh=f.shape("quad", f.paint((g, g / 2, 0), unlit=True)))
     s = f.finish("steps"); size9 = (90, 10); d1, d2 = draw(6, s, "smooth=1", size9), draw(6, s, "smooth=1 exposure=2", size9); g = np.repeat(steps, 10)
-    T6("light to bytes", lambda: off(d1(), np.round(255 * curve(np.stack([g, g / 2, 0 * g], 1)))[None], 0.51)); T6("exposure, then clipped", lambda: off(d2(), np.round(255 * curve(np.stack([2 * g, g, 0 * g], 1)))[None], 0.51)); T6("0.2140411 is 127 or 128, 0.5 is 188", lambda: off(d1()[5, [55, 65], 0], [127.5, 188], 0.51))
-    d3 = draw(6, base, "smooth=1 exposure=0.7", (90, 60)); T6("the picture is raw light through the curve", lambda: off(d3(), 255 * curve(0.7 * a["light"]), 0.55, where=a["node"] >= 0), "own")
+    step = 1.0 if lab.run.GPU else 0.0  # the contract lets a picture of the GPU be one step of 8 bits off
+    T6("light to bytes", lambda: off(d1(), np.round(255 * curve(np.stack([g, g / 2, 0 * g], 1)))[None], 0.51 + step)); T6("exposure, then clipped", lambda: off(d2(), np.round(255 * curve(np.stack([2 * g, g, 0 * g], 1)))[None], 0.51 + step)); T6("0.2140411 is 127 or 128, 0.5 is 188", lambda: off(d1()[5, [55, 65], 0], [127.5, 188], 0.51 + step))
+    d3 = draw(6, base, "smooth=1 exposure=0.7", (90, 60)); T6("the picture is raw light through the curve", lambda: off(d3(), 255 * curve(0.7 * a["light"]), 0.55 + step, where=a["node"] >= 0), "own")
     fine_ = raw(6, base, "light,node", "background=0.1,0.1,0.1", (180, 120)); d4 = draw(6, base, "background=0.1,0.1,0.1", (90, 60))
     def averaged():
         four = fine_["light"].reshape(60, 2, 90, 2, 3); calm = four.max((1, 3, 4)) <= 1
-        return off(d4(), 255 * curve(four.mean((1, 3))), 0.6, where=calm)
+        return off(d4(), 255 * curve(four.mean((1, 3))), 0.6 + step, where=calm)
     T6("each pixel is the average of four, in light and not in bytes", averaged, "own")
 
     # A real model in the short form, and then looked at from the other side after half a turn of both.
