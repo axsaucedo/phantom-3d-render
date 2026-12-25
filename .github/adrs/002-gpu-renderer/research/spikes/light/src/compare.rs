@@ -101,9 +101,9 @@ impl Truth {
         let [w, h] = POINTS;
         let ask = |smooth| Ask { size: POINTS.map(|s| s / smooth), smooth, ambient: self.ambient, ground: ground(), on };
         let one = pose(gpu, &case.tree, &globals, &self.shapes, &self.view, pictures, &ask(1));
-        let out = gpu.room(w * h * 100);
-        gpu.draw(program, &one.buffers, one.tris.len(), POINTS, 1, true, 200, &out);
-        let got: Vec<[f32; 25]> = gpu.read(&out, w * h);
+        let out = gpu.room(w * h * 104);
+        gpu.draw(program, &one.buffers, one.tris.len(), POINTS, 1, true, 200, &out, None);
+        let got: Vec<[f32; 26]> = gpu.read(&out, w * h);
 
         let node = |t: &Tri| self.shapes.parts[t.part as usize].node;
         let mut found = Found { rows: vec![Row::default(); TERMS.len()], hit: 0, same: 0, beside: 0, beside_over: 0, steps: [0; 256], wrong: 0, other: 0 };
@@ -136,7 +136,7 @@ impl Truth {
 
         let two = pose(gpu, &case.tree, &globals, &self.shapes, &self.view, pictures, &ask(2));
         let out = gpu.room(w * h);
-        gpu.draw(program, &two.buffers, two.tris.len(), POINTS, 2, false, 100, &out);
+        gpu.draw(program, &two.buffers, two.tris.len(), POINTS, 2, false, 100, &out, None);
         for (i, ((want, limit), color)) in self.picture.iter().zip(gpu.read::<[u8; 3]>(&out, w * h / 4)).enumerate() {
             let first = i / SIZE[0] * 2 * w + i % SIZE[0] * 2;
             let same = |p: usize| got[p][0].to_bits() as usize == self.pixels[p].as_ref().map_or(0, |(n, _)| n + 1);

@@ -12,12 +12,15 @@ use std::ptr::NonNull;
 unsafe extern "C" {}
 
 pub type Buffer = Retained<ProtocolObject<dyn MTLBuffer>>;
-type Picture = Retained<ProtocolObject<dyn MTLTexture>>;
+pub type Picture = Retained<ProtocolObject<dyn MTLTexture>>;
 
 pub struct Gpu {
     pub device: Retained<ProtocolObject<dyn MTLDevice>>,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
-    nearer: Retained<ProtocolObject<dyn MTLDepthStencilState>>,
+    /// Which of two triangles stays: the nearer and then the first, the farther and then the last, and both with the other of two that are equal.
+    keep: Vec<Retained<ProtocolObject<dyn MTLDepthStencilState>>>,
+    /// The fault that the second of two equal triangles wins.
+    pub twins: bool,
     samplers: Vec<Retained<ProtocolObject<dyn MTLSamplerState>>>,
     /// Pictures for the sampler of the hardware, colours with their curve and the rest without.
     pub pictures: Vec<Picture>,
@@ -26,6 +29,7 @@ pub struct Gpu {
 /// One way to compile the shader.
 pub struct Program {
     fill: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    layer: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     terms: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
     picture: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
 }
@@ -34,11 +38,13 @@ impl Gpu {
     pub fn new() -> Gpu {
         let device = MTLCreateSystemDefaultDevice().expect("no GPU");
         let queue = device.newCommandQueue().unwrap();
-        let depth = MTLDepthStencilDescriptor::new();
         // Depth is turned round, and of two at the same depth the first one stays.
-        depth.setDepthCompareFunction(MTLCompareFunction::Greater);
-        depth.setDepthWriteEnabled(true);
-        let nearer = device.newDepthStencilStateWithDescriptor(&depth).unwrap();
+        let keep = [MTLCompareFunction::Greater, MTLCompareFunction::LessEqual, MTLCompareFunction::GreaterEqual, MTLCompareFunction::Less].map(|how| {
+            let depth = MTLDepthStencilDescriptor::new();
+            depth.setDepthCompareFunction(how);
+            depth.setDepthWriteEnabled(true);
+            device.newDepthStencilStateWithDescriptor(&depth).unwrap()
+        });
         let ways = [MTLSamplerAddressMode::Repeat, MTLSamplerAddressMode::MirrorRepeat, MTLSamplerAddressMode::ClampToEdge];
         let samplers = (0..9).map(|i| {
             let kind = MTLSamplerDescriptor::new();
@@ -48,7 +54,7 @@ impl Gpu {
             kind.setTAddressMode(ways[i % 3]);
             device.newSamplerStateWithDescriptor(&kind).unwrap()
         });
-        Gpu { samplers: samplers.collect(), device, queue, nearer, pictures: vec![] }
+        Gpu { samplers: samplers.collect(), device, queue, keep: keep.into(), twins: false, pictures: vec![] }
     }
 
     /// `on` names the faults and the ways that are true. The mode is safe, relaxed or fast.
@@ -74,8 +80,11 @@ impl Gpu {
         // SAFETY: a pipeline has 8 of these.
         unsafe { plan.colorAttachments().objectAtIndexedSubscript(0) }.setPixelFormat(MTLPixelFormat::R32Uint);
         plan.setDepthAttachmentPixelFormat(MTLPixelFormat::Depth32Float);
+        let fill = self.device.newRenderPipelineStateWithDescriptor_error(&plan).unwrap_or_else(|e| panic!("{e}"));
+        plan.setFragmentFunction(Some(&function("layer")));
+        let layer = self.device.newRenderPipelineStateWithDescriptor_error(&plan).unwrap_or_else(|e| panic!("{e}"));
         let kernel = |name: &str| self.device.newComputePipelineStateWithFunction_error(&function(name)).unwrap_or_else(|e| panic!("{e}"));
-        Program { fill: self.device.newRenderPipelineStateWithDescriptor_error(&plan).unwrap_or_else(|e| panic!("{e}")), terms: kernel("terms"), picture: kernel("picture") }
+        Program { fill, layer, terms: kernel("terms"), picture: kernel("picture") }
     }
 
     /// A copy of the data in memory that both can read. Never empty, since Metal has no empty buffers.
@@ -107,9 +116,10 @@ impl Gpu {
         self.pictures.push(picture);
     }
 
-    /// Fills `width` by `height` points and works out `out`, in pieces of `rows` rows of the result. Gives the time of the GPU for the first pass and each piece.
+    /// Fills `width` by `height` points and works out `out`, in pieces of `rows` rows of the result. With `below` it takes the see-through triangles
+    /// next in front of those. Gives the time of the GPU for the first pass and each piece, and the numbers of the triangles.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&self, program: &Program, buffers: &[Buffer; 10], triangles: usize, [width, height]: [usize; 2], smooth: usize, terms: bool, rows: usize, out: &Buffer) -> Vec<f64> {
+    pub fn draw(&self, program: &Program, buffers: &[Buffer; 10], triangles: usize, [width, height]: [usize; 2], smooth: usize, terms: bool, rows: usize, out: &Buffer, below: Option<&Picture>) -> (Vec<f64>, Picture) {
         autoreleasepool(|_| {
             let target = |format, usage| {
                 let kind = self.kind(format, width, height);
@@ -123,13 +133,14 @@ impl Gpu {
             let color = unsafe { pass.colorAttachments().objectAtIndexedSubscript(0) };
             color.setTexture(Some(&hits));
             color.setLoadAction(MTLLoadAction::Clear);
-            color.setClearColor(MTLClearColor { red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0 });
+            // A sample without one more see-through triangle has to stay without.
+            color.setClearColor(MTLClearColor { red: if below.is_some() { f64::from(u32::MAX) } else { 0.0 }, green: 0.0, blue: 0.0, alpha: 0.0 });
             color.setStoreAction(MTLStoreAction::Store);
             let depth = pass.depthAttachment();
             let depths = target(MTLPixelFormat::Depth32Float, MTLTextureUsage::RenderTarget);
             depth.setTexture(Some(&depths));
             depth.setLoadAction(MTLLoadAction::Clear);
-            depth.setClearDepth(0.0);
+            depth.setClearDepth(if below.is_some() { 1.0 } else { 0.0 });
             depth.setStoreAction(MTLStoreAction::DontCare);
 
             let mut times = vec![];
@@ -141,8 +152,8 @@ impl Gpu {
             };
             let commands = self.queue.commandBuffer().unwrap();
             let encoder = commands.renderCommandEncoderWithDescriptor(&pass).unwrap();
-            encoder.setRenderPipelineState(&program.fill);
-            encoder.setDepthStencilState(Some(&self.nearer));
+            encoder.setRenderPipelineState(if below.is_some() { &program.layer } else { &program.fill });
+            encoder.setDepthStencilState(Some(&self.keep[usize::from(below.is_some()) + 2 * usize::from(self.twins)]));
             // SAFETY: the buffers hold what the shader reads: `scene.rs` writes them with the same layout. The scene has `triangles` times three corners.
             unsafe {
                 for (i, buffer) in buffers[..9].iter().enumerate() {
@@ -153,6 +164,9 @@ impl Gpu {
                 }
                 for (i, sampler) in self.samplers.iter().enumerate() {
                     encoder.setFragmentSamplerState_atIndex(Some(sampler), i);
+                }
+                if let Some(below) = below {
+                    encoder.setFragmentTexture_atIndex(Some(below), 0);
                 }
                 encoder.setVertexBuffer_offset_atIndex(Some(&buffers[9]), 0, 9);
                 if triangles > 0 {
@@ -186,7 +200,7 @@ impl Gpu {
                 encoder.endEncoding();
                 run(&commands);
             }
-            times
+            (times, hits)
         })
     }
 
