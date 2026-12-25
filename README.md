@@ -1,48 +1,131 @@
 # renderer-3d
 
-A 3D renderer for glTF scenes, in a terminal pane. It was called `engine-3d` until 2026-12-25: it renders and loads, and is not a game engine. The program is still `e3d`, and the run ids and the design folders keep the old name.
+`e3d` renders glTF scenes in your terminal, as real pixels, and writes pictures, films and numbers.
 
-A 3D engine in the spirit of Godot: a renderer for glTF scenes with a small scene tree, shown in a terminal pane.
+![A jellyfish of light swims in a machine of brass rings, in a terminal. The camera stands still and time runs.](docs/deep.gif)
 
-This repository is built by an autonomous run, one of a set exploring software factories. `RUN.md` is the brief, `STATUS.md` is where the run reports, and the design record is under `.github/adrs/001-engine-3d/`.
+This is `e3d view examples/deep.scene`, with a scene that a script in this repository makes. Every picture and every character in it was sent by the program. The bar on top is drawn by [docs/film.py](docs/film.py), which recorded it.
 
-## Build and try
+## Install
 
-It needs Rust 1.95 or newer, and uv for the checks.
+It needs Rust 1.90 or newer, and on a Mac Xcode's command line tools, which bring the linker.
 
 ```sh
-make setup    # fetch the test models into tmp/assets, once
-make build    # build target/release/e3d
-target/release/e3d check tmp/assets/samples/Models/Duck/glTF/Duck.gltf
-target/release/e3d draw tmp/assets/samples/Models/BrainStem/glTF/BrainStem.gltf -o tmp/brainstem.png
-target/release/e3d tree tmp/assets/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf
-target/release/e3d draw scenes/street.scene -o tmp/street.png
-target/release/e3d view scenes/street.scene    # in a ph pane: arrow keys turn, q ends
-make look     # every screen of the program
-make pictures # ten models beside Blender Cycles
-make test     # the checks
+cargo install --locked --git https://github.com/axsaucedo/renderer-3d e3d
 ```
 
-`e3d check` says what is wrong with a glTF file, by the names of the Khronos validator. `draw`, `raw`, `at`, `tree` and `run` take a glTF file or a scene file. `view` shows one in a terminal pane, `film` writes it as an mp4, and `compare` says how far two pictures differ. [COMMANDS.md](COMMANDS.md) has every command.
+This installs `e3d`, and the same program a second time under the name `gltfpane`.
+
+## First result
+
+The examples are in the repository, so nothing else is downloaded.
+
+```sh
+git clone https://github.com/axsaucedo/renderer-3d
+cd renderer-3d
+```
+
+```sh
+e3d view examples/deep.scene              # arrow keys turn, + and - move, space stops time, q ends
+e3d draw examples/knot.glb -o knot.png    # one picture
+e3d at examples/deep.scene 320 200        # what is at this pixel: node, distance, direction, material
+```
+
+On a Mac, add `--gpu` to `view` for larger and smoother pictures.
+
+## What it does, and what it doesn't
+
+- It loads glTF 2.0 with textures, metallic-roughness materials, normal maps, see-through surfaces, animations, bones and morph targets, and the extensions `KHR_lights_punctual`, `KHR_materials_unlit` and `KHR_texture_transform`.
+- `e3d check` says what is wrong with a file, with the error codes of the Khronos validator.
+- `draw`, `film` and `view` make pictures. `raw` and `at` give the numbers behind them, such as depth and normals. `compare` says how different two pictures look.
+- A scene can be a text file, and `e3d run` changes it line by line and answers in JSON.
+
+There are no shadows, no reflections of the surroundings, no mipmaps, and no points or lines. A file that requires another extension, such as Draco compression, is refused by name. It reads glTF only. `film` needs ffmpeg. The scene file is for putting models together, and this isn't a game engine.
+
+[COMMANDS.md](COMMANDS.md) has every command, option and answer.
+
+## Where it shows pictures
+
+`view` asks the terminal what it can do. It sends pictures with the [kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), as files or through the stream, and falls back to two colours in each cell.
+
+| Where | What you get | Tried? |
+|---|---|---|
+| Ghostty 1.4.0 | pictures | yes |
+| ph, a terminal multiplexer | pictures | yes |
+| tmux 3.4 with `allow-passthrough on`, in Ghostty | pictures | the way of sending was tried with a test program, `view` itself not yet |
+| ssh, from Ghostty | pictures, fewer a second on a slow line | the same, and only to the same machine |
+| tmux without passthrough | coloured cells | not yet |
+| `screen` | coloured cells, in 256 colours | not yet in the real one |
+| kitty, WezTerm, iTerm2, VS Code, Zed | pictures if they know the protocol with Unicode placeholders, else cells | no |
+| Terminal.app | cells, if it knows 24 bit colours | no |
+
+If yours is wrong, `--pictures file`, `stream` or `cells` chooses by hand. An issue that says what you saw helps.
+
+## Platforms
+
+macOS on Apple silicon is where it is built and tested. The program for Linux on x86-64 is cross-compiled there and was never started. Macs with Intel and Linux on ARM are set up in the release workflow and were never built. Windows isn't supported. `--gpu` is Metal, so macOS only.
+
+## How fast
+
+Milliseconds for the whole `draw` command, from reading the file to writing the PNG, on an Apple M1 Max with 10 cores, with 2 x 2 points for each pixel:
+
+| Model | Size | `--gpu` | 1 thread | 8 threads |
+|---|---|---|---|---|
+| DamagedHelmet | 640x400 | 150 | 203 | 137 |
+| DamagedHelmet | 1920x1080 | 215 | 664 | 236 |
+| DamagedHelmet | 3840x2160 | 385 | 2209 | 595 |
+| Sponza | 640x400 | 280 | 324 | 150 |
+| Sponza | 1920x1080 | 355 | 1088 | 268 |
+| Sponza | 3840x2160 | 587 | 2995 | 715 |
+
+For a single picture up to 1920x1080 the GPU isn't faster than all cores, since starting it, decoding textures and writing the PNG take most of the time. It pays off in `view` and `film`, where it starts once. `view --gpu` shows the 30 pictures a second that it asks for at 1920x1080, and `film --gpu` writes 52 to 65 a second at that size, ffmpeg included.
+
+## How it is checked
+
+The checks run the program from outside and ask other programs or the specification what is right:
+
+- **Khronos glTF Validator:** which errors a file has, and where.
+- **Blender 5.2:** what each ray hits on 98 models, and with Cycles each term of the light.
+- **Godot 4.3:** transforms, and the order in which nodes enter, get ready and leave.
+- **The glTF specification:** its formulas, written in Python apart from the renderer, for what the others can't show or get wrong.
+- **NVIDIA's FLIP and ffmpeg:** comparing pictures, and films.
+
+The renderer for the GPU is held against the one for the processor, sample by sample. Checks that rest only on our own rules are counted apart, and `make test` prints how many there are of each kind.
+
+Ten models drawn beside Blender Cycles, with one sun, no shadows and no light that bounces, differ by a mean FLIP below 0.01 in nine cases. The tenth, Sponza, differs by 0.044. `make pictures` makes the page with all of them.
+
+One check is red: 130 of 131 passed in the last full run. It expects the line `add a node` to be refused, and was written before `add` existed. The line is valid now. The rule here is that nobody changes a check to make it pass, so it stays red until somebody decides.
+
+## Others that do this
+
+This isn't the first 3D in a terminal. None of the programs below was run for this comparison. It comes from their pages and code as of 25 December 2026, so tell us if something is wrong.
+
+- [dcat](https://github.com/Murat65536/dcat) opens many formats besides glTF, also shows pictures by sixel, aims at 60 pictures a second and plays skeletal animations. Its shading isn't metallic-roughness.
+- [Console-Renderer](https://github.com/Rycbartbad/Console-Renderer) has what is missing here: light from the surroundings, shadows and ambient occlusion, and sixel. We found no glTF animation in its loader.
+- [rasterminal](https://github.com/PavolUlicny/rasterminal) draws on the processor too, and also knows sixel. It shades with Blinn-Phong and has no animation.
+- [glass](https://github.com/newjordan/glass) and [Ratty](https://github.com/orhun/ratty) are terminals themselves that show 3D models inline, so they don't depend on what another terminal can do. This one runs in the terminal you have.
+- [trophy](https://github.com/taigrr/trophy) and [tty-3d](https://github.com/nirholas/tty-3d) draw with characters, so they work in more terminals, with less detail.
+
+What we didn't find elsewhere is metallic-roughness materials together with skeletal animation in an ordinary terminal, and a comparison with Blender Cycles, Godot and the specification.
 
 ## Write a scene
 
-A scene file is text with one line for each thing. `scenes/street.scene` is a longer one.
+A scene file has one line for each thing. [examples/deep.scene](examples/deep.scene) is the one in the film.
 
 ```text
-# a duck on a tray, in warm light
+# a knot that turns on a tray, in warm light
 add tray node pos=0,1,0
-add tray/duck model file=../tmp/assets/samples/Models/Duck/glTF/Duck.gltf
+add tray/knot model file=examples/knot.glb
 add sun sun turn=-45,30,0 power=3 color=1,0.9,0.8
 script tray spin speed=30
 ```
 
-A path names a node, and its parent has to be there already. Files are found from the folder of the scene file. A scene file can be the `file=` of a model in another one. The first camera in the tree is the one that counts, and some models bring their own, so put yours first.
+A path names a node, and its parent has to be there already. Files are found from the folder of the scene file, so this one belongs at the top of the repository. A scene file can be the `file=` of a model in another one.
 
 `e3d run` takes the same lines and more, and answers each in JSON:
 
 ```sh
-printf '%s\n' 'step 0.5' 'set street/lamp power=40' 'draw tmp/later.png' 'save tmp/later.scene' | target/release/e3d run scenes/street.scene
+printf '%s\n' 'step 0.5' 'set deep/warm power=200' 'draw later.png' | e3d run examples/deep.scene
 ```
 
 ## Write a script
@@ -62,4 +145,12 @@ impl Script for Hop {
 }
 ```
 
-`quote` is in `src/scene/file.rs` and keeps a path with blanks in one word. `enter`, `ready`, `frame` and `exit` come in Godot's order. A script may change `me.place`, its own place, and ask for any line of `e3d run` but `step`. What it asks for runs right after the callback. A line that is refused changes nothing, so no script can break the tree.
+`quote` is in `src/scene/file.rs` and keeps a path with blanks in one word. `enter`, `ready`, `frame` and `exit` come in Godot's order. A script may change `me.place`, its own place, and ask for any line of `e3d run` but `step`. A line that is refused changes nothing.
+
+## Contributing and licence
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build and check it, and [docs/design.md](docs/design.md) how it works.
+
+The code and the models in `examples/` are under the [MIT licence](LICENSE). The archives that `make dist` packs also have a `THIRD-PARTY.txt` with the notices of all crates in the program. The Khronos sample models that some checks use are not in this repository, and each has a licence of its own.
+
+AI agents wrote the code, the checks and these pages in an autonomous run, directed by a person.
