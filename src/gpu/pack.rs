@@ -1,9 +1,10 @@
 //! A scene as the shader reads it, see draw.metal. All that needs 64 bits is worked out here.
 
+use crate::draw::light::{Lamp, Lights};
 use crate::draw::shapes::{Drawn, Shapes, Triangle};
 use crate::draw::texture::{Texture, Wrap};
 use crate::draw::view::View;
-use crate::load::read::{Alpha, Material};
+use crate::load::read::{Alpha, Kind, Material};
 use glam::{DVec2, DVec3, Vec2};
 
 pub type Four = [f32; 4];
@@ -45,8 +46,10 @@ pub struct Part {
     least: f32,
     bumps: f32,
     first: [u32; 4],
-    base: Tex,
-    normal: Tex,
+    base: Four,
+    emit: Four,
+    more: Four,
+    tex: [Tex; 5],
 }
 
 /// The triangles of a block that may be seen.
@@ -62,7 +65,7 @@ pub struct Faces {
     pub samples: Vec<f64>,
 }
 
-fn four(v: DVec3, w: f64) -> Four {
+pub fn four(v: DVec3, w: f64) -> Four {
     v.extend(w).as_vec4().to_array()
 }
 
@@ -193,24 +196,25 @@ fn along(part: &Drawn, triangle: &Triangle, e: DVec3, f: DVec3) -> Option<(DVec3
 }
 
 impl Part {
-    /// Without `normals` the normal map is left out. `uv` and `color` say where its own start in the buffers, and `place` where a picture is: its first number, width, height and flags, and which it is.
-    pub fn new(part: &Drawn, normals: bool, uv: &[usize], color: usize, place: impl Fn(&Texture) -> ([u32; 4], usize)) -> Part {
+    /// `textures` are those of `wanted`. `uv` and `color` say where its own start in the buffers, and `place` where a picture is: its first number, width, height and flags, and which it is.
+    pub fn new(part: &Drawn, textures: [Option<&Texture>; 5], uv: &[usize], color: usize, place: impl Fn(&Texture) -> ([u32; 4], usize)) -> Part {
         let tex = |texture: Option<&Texture>| {
             let Some(t) = texture else { return Tex::default() };
             let ([first, width, height, flags], number) = place(t);
-            let set = uv.get(t.set);
+            let set = uv.get(if crate::fault("gpu_second_uv") { 0 } else { t.set });
             let way = t.wrap.map(|w| match w {
                 Wrap::Repeat => 0,
                 Wrap::Mirror => 1,
                 Wrap::Clamp => 2,
             });
-            let ((sin, cos), [u, v]) = (t.turn.sin_cos(), t.scale);
+            let ((sin, cos), [u, v]) = (if crate::fault("gpu_uv_turn") { -t.turn } else { t.turn }.sin_cos(), t.scale);
+            let turn = if crate::fault("gpu_uv_order") { [cos * u, sin * u, -sin * v, cos * v] } else { [cos * u, sin * v, -sin * u, cos * v] };
             // Whole turns of a picture that repeats change nothing, and in 64 bits they go without a loss.
             let offset = [0, 1].map(|i| if way[i] == 2 { t.offset[i] } else { t.offset[i].rem_euclid(2.0) } as f32);
             Tex {
                 place: [first, width, height, set.map_or(0, |s| *s as u32)],
                 kind: [1 | flags | u32::from(t.nearest) << 2 | u32::from(set.is_some()) << 3, way[0], way[1], number as u32],
-                turn: [cos * u, sin * v, -sin * u, cos * v].map(|x| x as f32),
+                turn: turn.map(|x| x as f32),
                 offset: [offset[0], offset[1], 0.0, 0.0],
             }
         };
@@ -219,14 +223,36 @@ impl Part {
             alpha: [m.base[3] as f32, (m.base[3] - f64::from(m.base[3] as f32)) as f32],
             least: if let Alpha::Mask(least) = m.alpha { least as f32 } else { -1.0 },
             bumps: m.normal_scale as f32,
-            first: [color as u32, u32::from(!part.colors.is_empty()), part.first, 0],
-            base: tex(cut_by(m)),
-            normal: tex(m.normal_texture.as_ref().filter(|_| normals)),
+            first: [color as u32, u32::from(!part.colors.is_empty()), part.first, m.unlit.into()],
+            base: four(DVec3::new(m.base[0], m.base[1], m.base[2]), 0.0),
+            emit: four(if m.unlit { DVec3::ZERO } else { m.emit }, 0.0),
+            more: [m.rough, m.metal, m.occlusion, 0.0].map(|x| x as f32),
+            tex: textures.map(tex),
         }
     }
 }
 
-/// The texture whose alpha says where a surface is cut out.
-pub fn cut_by(material: &Material) -> Option<&Texture> {
-    material.base_texture.as_ref().filter(|_| matches!(material.alpha, Alpha::Mask(_)))
+/// The textures that a picture may need, in the order of `Material::textures`: `painted` for the colours and what goes with them, `bent` for the direction.
+pub fn wanted(material: &Material, painted: bool, bent: bool) -> [Option<&Texture>; 5] {
+    let m = material;
+    let some = [painted || matches!(m.alpha, Alpha::Mask(_)), painted, bent, painted, painted && !m.unlit];
+    let all = [&m.base_texture, &m.rough_texture, &m.normal_texture, &m.occlusion_texture, &m.emit_texture];
+    std::array::from_fn(|i| all[i].as_ref().filter(|_| some[i]))
+}
+
+/// The lamps, seen from the eye. A range is passed as one over it, and an angle as one less its cosine, which keeps the digits of a narrow one.
+pub fn lamps(lights: &Lights, view: &View) -> Vec<[Four; 4]> {
+    let one = |lamp: &Lamp| {
+        let half = |cos: f64| if crate::fault("gpu_cone") { (cos.acos() / 2.0).cos() } else { cos };
+        let (inner, outer) = (half(lamp.inner), half(lamp.outer));
+        let kind = match lamp.kind {
+            Kind::Sun => 0.0,
+            Kind::Lamp => 1.0,
+            Kind::Spot => 2.0,
+        };
+        let forward = if lamp.kind == Kind::Spot && crate::fault("gpu_spot_way") { -lamp.forward } else { lamp.forward };
+        let cone = DVec3::new(kind, 1.0 - outer, 1.0 / (inner - outer).max(0.001));
+        [four(lamp.place - view.eye, 1.0 / lamp.range), four(forward, 0.0), four(lamp.power, 0.0), four(cone, 0.0)]
+    };
+    lights.lamps.iter().map(one).collect()
 }

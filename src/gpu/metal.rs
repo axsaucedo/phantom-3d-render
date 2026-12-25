@@ -20,7 +20,8 @@ pub struct Metal {
     device: Retained<ProtocolObject<dyn MTLDevice>>,
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     fill: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
-    terms: Retained<ProtocolObject<dyn MTLComputePipelineState>>,
+    /// What works on a tile that is filled.
+    kernels: [Retained<ProtocolObject<dyn MTLComputePipelineState>>; 2],
     /// Which depth stays: the larger, or the smaller. Of two that are equal the first.
     keep: [Retained<ProtocolObject<dyn MTLDepthStencilState>>; 2],
     /// A number that only finished work writes.
@@ -32,7 +33,7 @@ pub struct Target {
     seen: Texture,
     depth: Texture,
     hits: Buffer,
-    terms: Buffer,
+    out: Buffer,
     marks: Buffer,
     /// Samples in a row, some of which may lie beyond the tile.
     pub row: usize,
@@ -44,9 +45,9 @@ impl Target {
         numbers(&self.hits)
     }
 
-    /// Three for each sample.
-    pub fn terms(&self) -> &[u32] {
-        numbers(&self.terms)
+    /// What a kernel wrote.
+    pub fn out(&self) -> &[u32] {
+        numbers(&self.out)
     }
 
     pub fn marks(&self) -> &[u32] {
@@ -61,8 +62,8 @@ fn numbers(buffer: &Buffer) -> &[u32] {
 }
 
 impl Metal {
-    /// `source` has the functions corner, fill and terms.
-    pub fn new(source: &str) -> Result<Metal, String> {
+    /// `source` has the functions corner and fill, and the `kernels`.
+    pub fn new(source: &str, kernels: [&str; 2]) -> Result<Metal, String> {
         let device = MTLCreateSystemDefaultDevice().ok_or("there is no GPU that Metal can use")?;
         let options = MTLCompileOptions::new();
         options.setMathMode(MTLMathMode::Relaxed);
@@ -82,9 +83,10 @@ impl Metal {
             kind.setDepthWriteEnabled(true);
             device.newDepthStencilStateWithDescriptor(&kind).ok_or("the GPU keeps no depth")
         };
+        let kernel = |name| device.newComputePipelineStateWithFunction_error(&*function(name)?).map_err(|e| e.to_string());
         Ok(Metal {
             fill: device.newRenderPipelineStateWithDescriptor_error(&plan).map_err(|e| e.to_string())?,
-            terms: device.newComputePipelineStateWithFunction_error(&*function("terms")?).map_err(|e| e.to_string())?,
+            kernels: [kernel(kernels[0])?, kernel(kernels[1])?],
             keep: [keep(MTLCompareFunction::Greater, MTLCompareFunction::GreaterEqual)?, keep(MTLCompareFunction::Less, MTLCompareFunction::LessEqual)?],
             queue: device.newCommandQueue().ok_or("the GPU takes no work")?,
             done: room(&device, 4)?,
@@ -100,8 +102,8 @@ impl Metal {
         Ok(out)
     }
 
-    /// `terms` says whether there is room for them, and `marks` how many there are.
-    pub fn target(&self, [width, height]: [usize; 2], terms: bool, marks: usize) -> Result<Target, String> {
+    /// `out` is how many numbers a kernel writes for each sample at most, and `marks` how many textures it may mark.
+    pub fn target(&self, [width, height]: [usize; 2], out: usize, marks: usize) -> Result<Target, String> {
         // Rows of a texture in a buffer start at a multiple of 256 bytes.
         let row = (width * 8).next_multiple_of(256);
         let hits = room(&self.device, row * height)?;
@@ -116,7 +118,7 @@ impl Metal {
         Ok(Target {
             seen: hits.newTextureWithDescriptor_offset_bytesPerRow(&kind(MTLPixelFormat::RG32Uint, MTLStorageMode::Shared), 0, row).ok_or_else(none)?,
             depth: self.device.newTextureWithDescriptor(&kind(MTLPixelFormat::Depth32Float, MTLStorageMode::Private)).ok_or_else(none)?,
-            terms: room(&self.device, if terms { row / 8 * height * 12 } else { 0 })?,
+            out: room(&self.device, row / 2 * height * out)?,
             marks: self.buffer(&vec![0u32; marks])?,
             hits,
             row: row / 8,
@@ -160,15 +162,15 @@ impl Metal {
         })
     }
 
-    /// Works out the terms of so many columns and rows. After `buffers` the shader gets the hits, the terms and the marks.
-    pub fn terms<T: Copy>(&self, to: &mut Target, tile: &T, buffers: &[&Buffer], [width, height]: [usize; 2]) -> Result<(), String> {
+    /// Runs a kernel for so many columns and rows. After `buffers` it gets the hits, its place to write, and the marks.
+    pub fn run<T: Copy>(&self, kernel: usize, to: &mut Target, tile: &T, buffers: &[&Buffer], [width, height]: [usize; 2]) -> Result<(), String> {
         self.work(|work| {
             let encoder = work.computeCommandEncoder().ok_or("the GPU takes no work")?;
-            encoder.setComputePipelineState(&self.terms);
+            encoder.setComputePipelineState(&self.kernels[kernel]);
             // SAFETY: as in `fill`.
             unsafe {
                 encoder.setBytes_length_atIndex(NonNull::from(tile).cast(), size_of::<T>(), 0);
-                for (i, buffer) in buffers.iter().copied().chain([&to.hits, &to.terms, &to.marks]).enumerate() {
+                for (i, buffer) in buffers.iter().copied().chain([&to.hits, &to.out, &to.marks]).enumerate() {
                     encoder.setBuffer_offset_atIndex(Some(buffer), 0, i + 1);
                 }
             }
