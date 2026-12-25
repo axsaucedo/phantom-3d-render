@@ -3,11 +3,13 @@ using namespace metal;
 
 struct Face { float4 depth, u, v, alpha, one; };
 struct Cut { float least; uint start; int width, height; uint wrap_x, wrap_y, nearest, pictured; };
-struct Tile { float2 from; float least, most; };
+struct Tile { float2 from; float least, most; float2 scale, shift; };
 struct Point { float4 at [[position]]; uint face [[flat]]; };
 
-vertex Point corner(uint i [[vertex_id]], device const float4 *corners [[buffer(0)]], device const uint *numbers [[buffer(1)]]) {
+vertex Point corner(uint i [[vertex_id]], device const float4 *corners [[buffer(0)]], device const uint *numbers [[buffer(1)]], constant Tile &tile [[buffer(2)]]) {
     float4 at = corners[i];
+    // From the clip space of the picture to that of the tile. A viewport that starts far outside the tile draws triangles where they are not.
+    at.xy = at.xy * tile.scale + tile.shift * at.w;
 #if OWN
     // The shader writes the depth, so nothing is cut by the planes of the GPU.
     at.z = at.w / 2;

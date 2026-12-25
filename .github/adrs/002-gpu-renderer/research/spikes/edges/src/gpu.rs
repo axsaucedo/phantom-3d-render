@@ -140,15 +140,17 @@ impl Gpu {
             encoder.setRenderPipelineState(&ready.pipeline);
             encoder.setDepthStencilState(Some(&ready.order[if tile.farther { 2 } else { tile.later as usize }]));
             let [x, y] = tile.from.map(|n| n as f64);
-            encoder.setViewport(MTLViewport { originX: -x, originY: -y, width: tile.whole[0] as f64, height: tile.whole[1] as f64, znear: 0.0, zfar: 1.0 });
-            let place = [x as f32, y as f32, tile.depths[0], tile.depths[1]];
+            let ([wide, high], [w, h]) = (tile.whole.map(|n| n as f64), ready.size.map(|n| n as f64));
+            let [a, b, c, d] = [wide / w, high / h, (wide - 2.0 * x - w) / w, (h - high + 2.0 * y) / h].map(|n| n as f32);
+            let place = [x as f32, y as f32, tile.depths[0], tile.depths[1], a, b, c, d];
             let [faces, cuts, alphas, corners, numbers] = &ready.buffers;
             // SAFETY: the shader reads as many corners as there are, and of the others only what these name. `ready` keeps all of them.
             unsafe {
                 encoder.setVertexBuffer_offset_atIndex(Some(corners), 0, 0);
                 encoder.setVertexBuffer_offset_atIndex(Some(numbers), 0, 1);
                 encoder.setFragmentBuffer_offset_atIndex(Some(faces), 0, 0);
-                encoder.setFragmentBytes_length_atIndex(NonNull::from(&place).cast(), 16, 1);
+                encoder.setFragmentBytes_length_atIndex(NonNull::from(&place).cast(), 32, 1);
+                encoder.setVertexBytes_length_atIndex(NonNull::from(&place).cast(), 32, 2);
                 encoder.setFragmentBuffer_offset_atIndex(Some(cuts), 0, 2);
                 encoder.setFragmentBuffer_offset_atIndex(Some(alphas), 0, 3);
                 if ready.corners > 0 {
