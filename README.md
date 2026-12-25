@@ -2,9 +2,9 @@
 
 `e3d` renders glTF scenes in your terminal, as real pixels, and writes pictures, films and numbers.
 
-![A jellyfish of light swims in a machine of brass rings, in a terminal. The camera stands still and time runs.](docs/deep.gif)
+![A tmux in a Ghostty window. On the left a jellyfish of light swims in a machine of brass rings, and the camera turns and moves closer. On the right is the text file of the scene.](docs/deep.gif)
 
-This is `e3d view examples/deep.scene`, with a scene that a script in this repository makes. Every picture and every character in it was sent by the program. The bar on top is drawn by [docs/film.py](docs/film.py), which recorded it.
+This is a recording of a real Ghostty window with tmux in it, made by [docs/film.py](docs/film.py). On the left runs `e3d view examples/deep.scene --gpu`, with a scene that a script in this repository makes. On the right is the scene file, and what `e3d at` says about one pixel.
 
 ## Install
 
@@ -31,6 +31,10 @@ e3d draw examples/knot.glb -o knot.png    # one picture
 e3d at examples/deep.scene 320 200        # what is at this pixel: node, distance, direction, material
 ```
 
+The second one gives this, in 640x400 pixels:
+
+![A metal knot with scales, in copper, pink and violet light on a dark purple ground](docs/knot.png)
+
 On a Mac, add `--gpu` to `view` for larger and smoother pictures.
 
 ## What it does, and what it doesn't
@@ -52,10 +56,10 @@ There are no shadows, no reflections of the surroundings, no mipmaps, and no poi
 |---|---|---|
 | Ghostty 1.4.0 | pictures | yes |
 | ph, a terminal multiplexer | pictures | yes |
-| tmux 3.4 with `allow-passthrough on`, in Ghostty | pictures | the way of sending was tried with a test program, `view` itself not yet |
-| ssh, from Ghostty | pictures, fewer a second on a slow line | the same, and only to the same machine |
-| tmux without passthrough | coloured cells | not yet |
-| `screen` | coloured cells, in 256 colours | not yet in the real one |
+| tmux 3.4 with `allow-passthrough on` | pictures | yes, in Ghostty: that is the film above |
+| tmux without passthrough | coloured cells | yes, in the real tmux, with the terminal around it played by a check |
+| ssh, from Ghostty | pictures through the stream, fewer a second on a slow line | the stream by a check that plays the terminal, and ssh itself with a test program, to the same machine |
+| `screen` 4.00.03 of macOS | cells in 16 colours, coarse | yes, in the real one |
 | kitty, WezTerm, iTerm2, VS Code, Zed | pictures if they know the protocol with Unicode placeholders, else cells | no |
 | Terminal.app | cells, if it knows 24 bit colours | no |
 
@@ -79,6 +83,8 @@ Milliseconds for the whole `draw` command, from reading the file to writing the 
 | Sponza | 3840x2160 | 587 | 2995 | 715 |
 
 For a single picture up to 1920x1080 the GPU isn't faster than all cores, since starting it, decoding textures and writing the PNG take most of the time. It pays off in `view` and `film`, where it starts once. `view --gpu` shows the 30 pictures a second that it asks for at 1920x1080, and `film --gpu` writes 52 to 65 a second at that size, ffmpeg included.
+
+At 640x400 a picture of `view` takes 2.7 to 5.8 ms of processor time with `--gpu`, and 38 to 125 ms without, depending on the scene and on what else the machine does. `view` writes no pictures to the disk: the terminal reads them from memory. At rest it uses no measurable processor time.
 
 ## How it is checked
 

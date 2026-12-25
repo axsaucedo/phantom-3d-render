@@ -33,7 +33,7 @@ def difference(a, b):
 
 
 def street(name, *more):
-    """The scene of the README with its models found from here, and more lines."""
+    """scenes/street.scene with its models found from here, and more lines."""
     scene = FOLDER.parent / f"{name}.scene"
     scene.parent.mkdir(parents=True, exist_ok=True)
     scene.write_text("\n".join([(ROOT / "scenes/street.scene").read_text().replace("../tmp/assets", str(ASSETS)), *more]) + "\n")
