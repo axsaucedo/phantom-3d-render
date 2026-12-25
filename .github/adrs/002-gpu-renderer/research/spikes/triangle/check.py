@@ -16,8 +16,9 @@ import numpy as np
 # What this spike asks for. Spikes 2 and 3 set the real limits.
 EDGE = 0.01  # A pixel may differ only if its middle is this near to an edge, in pixels.
 DEPTH = 1e-5  # Of the distance.
-# hardware: the place in the triangle comes from the GPU's own interpolation, and not from our own arithmetic.
-FAULTS = ["none", "corner", "middle", "flip", "winding", "hardware"]
+FAULTS = ["corner", "middle", "flip", "winding"]
+# Not a fault but measured beside them, hardware: the place in the triangle comes from the GPU's own interpolation, and not from our own arithmetic.
+WAYS = ["none", *FAULTS, "hardware"]
 # Tilted and off the middle, then numbers with a fixed seed.
 FIRST = ([[0.1, 0.2, 0.3], [1.3, 0.5, -0.9], [0.6, 1.1, 0.2]], [0.2, 0.4, 4.0], [0.0, 0.1, 0.0], 45.0, False)
 
@@ -84,7 +85,7 @@ def main():
         w, h = map(int, shape.split("x"))
         rng = np.random.default_rng(1)
         cases = [FIRST] + [random_case(rng) for _ in range(int(count))]
-        total = {f: {"noticed": 0, "hit": 0, "other": 0, "edge": 0.0, "depth": 0.0, "place": 0.0} for f in FAULTS}
+        total = {f: {"noticed": 0, "hit": 0, "other": 0, "edge": 0.0, "depth": 0.0, "place": 0.0} for f in WAYS}
         seen = singles = 0
         for corners, eye, look, fov, double in cases:
             corners = gltf(f"{tmp}/one.gltf", corners, double)
@@ -97,7 +98,7 @@ def main():
             seen += hit.any()
             singles += hit.any() and not double
             edge = from_edge(corners, np.array(eye), np.array(look), fov, w, h)
-            for fault in FAULTS:
+            for fault in WAYS:
                 gpu.ask(f"{tmp}/gpu.bin {w} {h} {fault} {'DOUBLE' if double else 'SINGLE'} " + many([*corners.flat, *eye, *look, fov]).replace(",", " "))
                 got = np.fromfile(f"{tmp}/gpu.bin", "<f4").reshape(h, w, 4)
                 other, both = (got[..., 3] > 0) != hit, (got[..., 3] > 0) & hit
@@ -119,7 +120,7 @@ def main():
         print(f"{shape}: {len(cases)} triangles, {seen} seen by e3d, {singles} of them single-sided")
         for fault, t in total.items():
             print(f"  {fault:8} fails {t['noticed']:3}  pixels {t['hit']}  other hit {t['other']}, at most {t['edge']:.5f} px from an edge  distance {t['depth']:.1e}  place {t['place']:.1e}")
-        good &= total["none"]["noticed"] == 0 and seen > 0 and all(total[f]["noticed"] for f in FAULTS[1:])
+        good &= total["none"]["noticed"] == 0 and seen > 0 and all(total[f]["noticed"] for f in FAULTS)
     e3d.pipe.stdin.close(), gpu.pipe.stdin.close()
     print("same, and every fault is noticed" if good else "NOT the same, or a fault is not noticed")
     sys.exit(not good)
