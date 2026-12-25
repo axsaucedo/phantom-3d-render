@@ -48,7 +48,7 @@ def main():
         i = args.index("--json")
         record = args[i + 1]
         del args[i : i + 2]
-    every = sorted(p.stem for p in HERE.glob("*.py") if p.stem not in ("run", "tool", "faults", "formulas") and not p.stem.startswith("blender_"))
+    every = sorted(p.stem for p in HERE.glob("*.py") if p.stem not in ("run", "tool", "faults", "formulas", "pictures") and not p.stem.startswith("blender_"))
     if unknown := set(args) - set(every):
         sys.exit(f"no topic {', '.join(sorted(unknown))}; there are {', '.join(every)}")
 
