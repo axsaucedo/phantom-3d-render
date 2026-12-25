@@ -13,5 +13,7 @@
 - 2026-12-25: A script cannot go back in time. So when space stops time, `view` goes on to the next hundredth of a second and not back to the last one, and the picture can be drawn again from the time in the line.
 - 2026-12-25: A clock that runs in a scene where nothing moves makes a new picture each time, all the same. The check of the rest noticed it at once.
 - 2026-12-25: A pane of one row is still a terminal. The checks had squeezed the width down to 8 columns and the height never below 12 rows, so nobody noticed that `view` ended there.
+- 2026-12-25: The older check "in other terminals" already notices `view_alternate`: its case "q leaves the terminal as it was" fails. The fault needed no new check.
+- 2026-12-25: A view check that stops with an error can leave its private ph daemon behind. The end of the window is read first, a picture file may be gone by then, and the error skips the line that stops the daemon. The new low pane check stops it in any case, `in_ph` still has the gap.
 - 2026-12-25: In a window of fewer than 5 rows ph keeps the last size it told the pane. A program there draws for rows that nobody sees. A check has to ask the pane for its size before it believes that it is low.
 - 2026-12-24: `view` puts the terminal back after `q`, ctrl-c and an error, but not when it is killed from outside, since that needs a signal handler.
