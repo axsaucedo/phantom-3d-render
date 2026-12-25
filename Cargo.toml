@@ -17,6 +17,10 @@ rayon = "1.12"
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] } # 1e999 is out of range and not bad JSON, and the first attribute is the first in the file
 zune-jpeg = "0.5"
 
+[[example]] # A clock for the checks, no part of the program.
+name = "time"
+path = "check/time.rs"
+
 [lints.rust]
 unsafe_code = "deny" # and only src/gpu/metal.rs may allow it, see `make lint`
 
