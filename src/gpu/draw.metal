@@ -7,7 +7,7 @@ struct Tile { float2 from; float least, most; float2 scale, shift; uint2 origin;
 // The planes give the depth and the share of each corner. Behind them stand the two numbers of that sample.
 struct Tri { float4 depth, a, b, c, face, right, top; uint4 ids; };
 struct Tex { uint4 where, kind; float4 turn; float2 offset, none; };
-struct Part { float alpha, least, bumps, none; uint4 first; Tex base, normal; };
+struct Part { float2 alpha; float least, bumps; uint4 first; Tex base, normal; };
 struct Bend { float4 normal, tangent; };
 enum { THERE = 1, SIXTEEN = 2, NEAREST = 4, UV = 8, BROKEN = 16 };
 
@@ -26,6 +26,12 @@ static float3 shares(device const Tri &t, float3 at) {
     return share / (share.x + share.y + share.z);
 }
 
+// Mixes by differences, so that three corners that are equal give just their value. Shares only add up to 1 within a rounding.
+template <typename T> static T mixed(T a, T b, T c, float3 share) {
+#pragma METAL fp math_mode(safe)
+    return a + (share.y * (b - a) + share.z * (c - a));
+}
+
 static int wrapped(int i, int n, uint way) {
     if (way == 2) return clamp(i, 0, n - 1);
     int all = way == 1 ? 2 * n : n;
@@ -34,20 +40,23 @@ static int wrapped(int i, int n, uint way) {
     return i < n ? i : 2 * n - 1 - i;
 }
 
+// As the file has it: whole numbers up to 255 or 65535.
 static float4 get(device const uint *texels, device const Tex &t, int x, int y) {
     uint at = uint(wrapped(y, t.where.z, t.kind.z)) * t.where.y + uint(wrapped(x, t.where.y, t.kind.y));
     if (t.kind.x & SIXTEEN) {
         uint2 w = uint2(texels[t.where.x + at * 2], texels[t.where.x + at * 2 + 1]);
-        return float4(w.x & 0xffff, w.x >> 16, w.y & 0xffff, w.y >> 16) / 65535.0;
+        return float4(w.x & 0xffff, w.x >> 16, w.y & 0xffff, w.y >> 16);
     }
     uint w = texels[t.where.x + at];
-    return float4(w & 255, (w >> 8) & 255, (w >> 16) & 255, w >> 24) / 255.0;
+    return float4(w & 255, (w >> 8) & 255, (w >> 16) & 255, w >> 24);
 }
 
-// The value of a texture. One that is broken counts as white, as in src/draw/texture.rs.
+static float most(device const Tex &t) { return t.kind.x & SIXTEEN ? 65535 : 255; }
+
+// The value of a texture, up to `most`. One that is broken counts as white, as in src/draw/texture.rs.
 static float4 texel(device const uint *texels, device const float2 *uv, device const Tex &t, uint3 c, float3 share) {
 #pragma METAL fp math_mode(safe)
-    if (!(t.kind.x & THERE) || t.kind.x & BROKEN) return 1;
+    if (!(t.kind.x & THERE) || t.kind.x & BROKEN) return most(t);
     float2 at = 0;
     if (t.kind.x & UV) {
         float2 a = uv[t.where.w + c.x], b = uv[t.where.w + c.y], d = uv[t.where.w + c.z];
@@ -64,7 +73,23 @@ static float4 texel(device const uint *texels, device const float2 *uv, device c
     at -= 0.5;
     float2 whole = floor(at), part = at - whole;
     int x = int(whole.x), y = int(whole.y);
-    return mix(mix(get(texels, t, x, y), get(texels, t, x + 1, y), part.x), mix(get(texels, t, x, y + 1), get(texels, t, x + 1, y + 1), part.x), part.y);
+    float4 top = get(texels, t, x, y), low = get(texels, t, x, y + 1);
+    top += (get(texels, t, x + 1, y) - top) * part.x;
+    low += (get(texels, t, x + 1, y + 1) - low) * part.x;
+    return top + (low - top) * part.y;
+}
+
+// Is this alpha below the limit? The software renderer multiplies in 64 bits and rounds once, so that 0.7 x 0.5 is not below 0.35. Here a pair of numbers
+// holds what one of 32 bits loses.
+static bool cut(device const Part &part, float corner, float texel, float whole) {
+#pragma METAL fp math_mode(safe)
+    float2 out = float2(texel / whole, 0);
+    out.y = fma(-out.x, whole, texel) / whole;
+    for (float2 by : { float2(corner, 0), part.alpha }) {
+        float high = out.x * by.x;
+        out = float2(high, fma(out.x, by.x, -high) + (out.x * by.y + out.y * by.x));
+    }
+    return out.x + out.y < part.least;
 }
 
 // The number of the triangle from 1 on, and the bits of its depth.
@@ -79,9 +104,8 @@ fragment Hit fill(Corner in [[stage_in]], SCENE) {
     if (part.least >= 0 && !FAULT(cutoff)) {
         uint3 c = t.ids.xyz - part.first.z;
         float3 share = shares(t, at);
-        float alpha = part.alpha * texel(texels, uv, part.base, c, share).w;
-        if (part.first.y) alpha *= dot(share, float3(colors[part.first.x + c.x].w, colors[part.first.x + c.y].w, colors[part.first.x + c.z].w));
-        if (alpha < part.least) discard_fragment();
+        float corner = part.first.y ? mixed(colors[part.first.x + c.x].w, colors[part.first.x + c.y].w, colors[part.first.x + c.z].w, share) : 1;
+        if (cut(part, corner, texel(texels, uv, part.base, c, share).w, most(part.base))) discard_fragment();
     }
     return { uint2(in.number + 1, as_type<uint>(depth)), depth };
 }
@@ -99,11 +123,11 @@ static float3 unit(float3 v, float3 other) {
 static float3 normal(device const Part *parts, device const float2 *uv, device const uint *texels, device const Bend *bends, device atomic_uint *marks, device const Tri &t, float3 share) {
     device const Bend &p = bends[t.ids.x], &q = bends[t.ids.y], &r = bends[t.ids.z];
     device const Part &part = parts[t.ids.w];
-    float3 mixed = share.x * p.normal.xyz + share.y * q.normal.xyz + share.z * r.normal.xyz;
-    float3 up = unit(mixed, t.face.xyz);
+    float3 smooth = mixed(p.normal.xyz, q.normal.xyz, r.normal.xyz, share);
+    float3 up = unit(smooth, t.face.xyz);
     if (!(part.normal.kind.x & THERE)) return up;
     // Without normals in the file, its tangents do not count either.
-    float3 right = any(mixed != 0) ? share.x * p.tangent.xyz + share.y * q.tangent.xyz + share.z * r.tangent.xyz : 0;
+    float3 right = any(smooth != 0) ? mixed(p.tangent.xyz, q.tangent.xyz, r.tangent.xyz, share) : 0;
     float hand = p.tangent.w;
     if (any(right != 0)) {
         right = normalize(right);
@@ -113,7 +137,7 @@ static float3 normal(device const Part *parts, device const float2 *uv, device c
         hand = dot(cross(up, right), t.top.xyz) < 0 ? -1 : 1;
     }
     mark(part.normal, marks);
-    float3 there = (texel(texels, uv, part.normal, t.ids.xyz - part.first.z, share).xyz * 2 - 1) * float3(part.bumps, part.bumps, 1);
+    float3 there = (texel(texels, uv, part.normal, t.ids.xyz - part.first.z, share).xyz / most(part.normal) * 2 - 1) * float3(part.bumps, part.bumps, 1);
     return unit(right * there.x + cross(up, right) * hand * there.y + up * there.z, up);
 }
 

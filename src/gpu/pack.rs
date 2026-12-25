@@ -40,10 +40,10 @@ pub struct Tex {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct Part {
-    alpha: f32,
+    /// As two numbers, which together have the digits of 64 bits.
+    alpha: [f32; 2],
     least: f32,
     bumps: f32,
-    none: f32,
     first: [u32; 4],
     base: Tex,
     normal: Tex,
@@ -216,10 +216,9 @@ impl Part {
         };
         let m = &part.material;
         Part {
-            alpha: m.base[3] as f32,
+            alpha: [m.base[3] as f32, (m.base[3] - f64::from(m.base[3] as f32)) as f32],
             least: if let Alpha::Mask(least) = m.alpha { least as f32 } else { -1.0 },
             bumps: m.normal_scale as f32,
-            none: 0.0,
             first: [color as u32, u32::from(!part.colors.is_empty()), part.first, 0],
             base: tex(cut_by(m)),
             normal: tex(m.normal_texture.as_ref().filter(|_| normals)),

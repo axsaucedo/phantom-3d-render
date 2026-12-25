@@ -78,6 +78,37 @@ def words():
     yield "nothing is written", same(sorted(p.name for p in here.iterdir()), [])
 
 
+def limits():
+    """Cut-outs whose alpha is the limit, to the last bit, or one bit below it. Factor, corners and texture are multiplied in 64 bits and rounded once."""
+    rng = np.random.default_rng(20261225)
+    texels = rng.integers(60, 256, 38) / 255
+    alphas = [(1, 0.5, 1), (1, 0.1, 1), (1, 0.3, 1), (1, 0.7, 1), (1, 0.9, 1), (1, 1, 1), (0.7, 0.5, 1), (0.7, 0.9, 1), (0.3, 0.1, 1), (1, 1, 128 / 255), (0.7, 1, 77 / 255), (0.9, 0.3, 200 / 255)]
+    alphas += [(round(float(f), 2), float(v), float(t)) for f, v, t in zip(rng.uniform(0.3, 1, 38), rng.uniform(0.3, 1, 38), texels)]
+    nodes, materials, images, corners = [], [], [], [[-0.5, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.5, 0.5, 0]]
+    for i, (factor, corner, texel) in enumerate([a for a in alphas for _ in (0, 1)]):
+        exact = np.float32(factor * float(np.float32(corner)) * texel)
+        least = float(exact if i % 2 == 0 else np.nextafter(exact, np.float32(2)))
+        nodes.append({"mesh": i, "translation": [i % 10 - 4.5, 4.5 - i // 10, 0]})
+        materials.append({"alphaMode": "MASK", "alphaCutoff": least, "pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, factor], "baseColorTexture": {"index": i}}})
+        images.append(light.png(np.full((3, 3, 4), [200, 100, 50, round(texel * 255)], np.uint8)))
+    made = Made(nodes, materials=materials, textures=[{"source": i} for i in range(len(nodes))])
+    made.json["images"] = [{"bufferView": made.view(p), "mimeType": "image/png"} for p in images]
+    for i, (_, corner, _) in enumerate([a for a in alphas for _ in (0, 1)]):
+        made.mesh(corners, [[0, 1, 2], [0, 2, 3]], i, COLOR_0=made.add([[1, 1, 1, corner]] * 4, "VEC4"), TEXCOORD_0=made.add([[0.1, 0.2], [3.7, 0.3], [2.9, 4.1], [0.3, 3.3]], "VEC2"))
+    file = made.save("limits", OUT)
+    view = "show=node size=640x640 eye=0.13,0.21,13 look=0,0,0"
+    ask(file, [f'raw "{OUT}/limits-gpu" {view} gpu', f'raw "{OUT}/limits-soft" {view}'])
+    mine, soft = arrays(OUT / "limits-gpu")["node"], arrays(OUT / "limits-soft")["node"]
+    # The eye looks at the middle, and hardly from the side.
+    for i in range(len(nodes)):
+        x, y = (int(round(320 + p / 13 * 320 / np.tan(np.pi / 8))) for p in (nodes[i]["translation"][0], -nodes[i]["translation"][1]))
+        at = (slice(y - 15, y + 15), slice(x - 15, x + 15))
+        seen, want = np.count_nonzero(mine[at] >= 0), np.count_nonzero(soft[at] >= 0)
+        factor, corner, texel = alphas[i // 2]
+        name = f"{factor} x {corner:.3g} x {round(texel * 255)}/255, {'the limit itself' if i % 2 == 0 else 'a bit below'}"
+        yield name, None if seen == want == (900 if i % 2 == 0 else 0) else f"{seen} of 900 samples, and {want} without the flag"
+
+
 def points():
     """`at` has to say what `raw` says there, and what the software renderer says. Pixels in the middle of a surface, so that no edge has a say."""
     for name in ("DamagedHelmet", "Fox", "AlphaBlendModeTest", "Sponza", "CesiumMan"):
@@ -163,6 +194,7 @@ def checks():
     gpu.build()
     yield "the option where it belongs, and nowhere else", "own", flag()
     yield "the same words with the flag and without", "own", words()
+    yield "cut-outs whose alpha is the limit", "own", limits()
     yield "at says what raw says, and the software renderer", "own", points()
     yield "pictures of more than one tile", "own", tiles()
     yield "a broken picture, where it is needed and where not", "own", broken()
