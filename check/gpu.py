@@ -122,6 +122,46 @@ def made_scenes():
     yield "twins of panes", save("pane-twins", [(colour(*c, a=0.5, **m), same[:12]) for c, m in ((red, CLEAR), (blue, CLEAR), (green, {}), (blue, CLEAR))]), front, True
 
 
+def outline():
+    """Beside the edge of a cut-out surface: the software renderer sees nothing at a sample, and the arrays have the surface there."""
+    # A sample is 1 metre wide. Alpha at the sample, by how much it grows from there to the next sample on the right, how far away the edge is, how far off the depth is, and what the judge has to say.
+    cases = {
+        "alpha reaches the limit only at the sample": (0.50003, 0.06, 1 / 512, 0, "step"),
+        "alpha reaches the limit only inside": (0.49997, -0.06, 1 / 512, 0, "step"),
+        "alpha is below the limit at both": (0.49997, 0.06, 1 / 512, 0, "wrong"),
+        "the edge is two steps away": (0.50003, 0.06, 1 / 128, 0, "wrong"),
+        "another depth": (0.50003, 0.06, 1 / 512, 0.001, "wrong"),
+    }
+    cut, tall = colour(1, 1, 1) | {"alphaMode": "MASK"}, 2 * len(cases)
+    lens = {"cameras": [{"type": "orthographic", "orthographic": {"xmag": 8, "ymag": tall, "znear": 0.5, "zfar": 9}}]}
+    made = Made([*({"mesh": i} for i in range(len(cases))), {"camera": 0, "translation": [0, 0, 1]}], materials=[cut], **lens)
+    for i, (alpha, grows, away, *_) in enumerate(cases.values()):
+        corners = square(1, 0) * [1.5, 1.5, 1] + [-1 - away, tall - 1.5 - 4 * i, 0]
+        made.mesh(*triangles(corners), COLOR_0=made.add([[1, 1, 1, alpha + grows * (x - 0.5)] for x, *_ in corners], "VEC4"))
+    file, folder = made.save("outline", OUT / "made"), OUT / "outline"
+    # Node 0 is the file itself.
+    for i, (name, (*_, off, says)) in enumerate(cases.items()):
+        yield name, planted(file, f"size=16x{2 * tall}", folder, [8, 4 * i + 1], says, node=i + 1, depth=1 + off, position=[0.5, tall - 1.5 - 4 * i, 0], face=[0, 0, 1])
+    # The same in a real picture. The numbers are what the GPU drew when it had to pack the scene in blocks of 300 samples.
+    drawn = {"node": 4, "depth": 3.0246923, "position": [-1.5000045, -0.5724844, -1.0284565e-06], "face": [-0.20601049, 0, 0.9785498]}
+    yield "the scene textured", planted(textured(), "size=640x400 eye=0,-0.2,2.6 look=0,0,0", folder, [37, 307], "step", **drawn)
+
+
+def planted(file, options, folder, at, says, own=-1, **drawn):
+    """The software renderer's own arrays with other numbers at one sample. The judge has to call just that one `says`."""
+    shutil.rmtree(folder, ignore_errors=True)
+    if "error" in (answer := ask(file, [f'raw "{folder}" show={",".join(drawn)} {options}'])[0]):
+        return answer["error"]
+    for name, value in drawn.items():
+        array = np.load(folder / f"{name}.npy")
+        if name == "node" and array[at[1], at[0]] != own:
+            return "the software renderer sees something else there"
+        array[at[1], at[0]] = value
+        np.save(folder / f"{name}.npy", array)
+    got = judge(f'"{file}" raw="{folder}" {options}')
+    return None if got.get(says) == 1 and got["right"] == got["samples"] - 1 else str(got)
+
+
 # Real models in larger pictures, hard views and poses in motion.
 REAL = {
     "DamagedHelmet": "", "Sponza": "eye=-8,2,0 look=5,3,0 fov=60", "BrainStem": "play=0 time=1.3", "CesiumMan": "play=0 time=0.7", "Fox": "play=1 time=0.4", "MorphStressTest": "play=0 time=1",
@@ -236,6 +276,7 @@ def checks():
     bad = {"an unknown word": "smoth=2", "an unknown array": f'raw="{ROOT / "check"}"'}
     file = every[0][1]
     yield "the judge refuses what it does not know", "own", [(k, None if "error" in judge(f'"{file}" size=8x8 {v}') else "it answers") for k, v in bad.items()]
+    yield "the judge at the edge of a cut-out surface", "own", outline()
     yield "made scenes as the software renderer has them", "own", judged([s for s in every_shown if s[3] == "640x400"], show, draw, " gpu")
     yield "models as the software renderer has them", "own", judged([s for s in every_shown if s[3] == SMALL], show, draw, " gpu")
     yield "large models as the software renderer has them", "own", judged([s for s in every_shown if s[3] == LARGE], show, draw, " gpu")
