@@ -16,7 +16,8 @@ import numpy as np
 # What this spike asks for. Spikes 2 and 3 set the real limits.
 EDGE = 0.01  # A pixel may differ only if its middle is this near to an edge, in pixels.
 DEPTH = 1e-5  # Of the distance.
-FAULTS = ["none", "corner", "middle", "flip", "winding"]
+# hardware: the place in the triangle comes from the GPU's own interpolation, and not from our own arithmetic.
+FAULTS = ["none", "corner", "middle", "flip", "winding", "hardware"]
 # Tilted and off the middle, then numbers with a fixed seed.
 FIRST = ([[0.1, 0.2, 0.3], [1.3, 0.5, -0.9], [0.6, 1.1, 0.2]], [0.2, 0.4, 4.0], [0.0, 0.1, 0.0], 45.0, False)
 
@@ -106,6 +107,11 @@ def main():
                 deep = (np.abs(got[both][:, 0].astype(float) - depth[both]) / depth[both]).max(initial=0)
                 off = (np.linalg.norm(place - position[both], axis=1) / depth[both]).max(initial=0)
                 t = total[fault]
+                if fault == "none" and max(deep, off) > DEPTH:
+                    # Rows and columns are a pixel apart, so this is how fast the distance changes from one to the next.
+                    d = np.where(hit, depth, np.nan).astype(float)
+                    steep = max(np.nanmax(np.abs(np.diff(d, axis=a)) / d.take(range(1, d.shape[a]), a), initial=0) for a in (0, 1))
+                    print(f"  over the limit: {hit.sum()} pixels, distance changes by up to {steep:.3f} of itself in a pixel, wrong by {deep:.1e} and {off:.1e}")
                 t["noticed"] += bool(far > EDGE or deep > DEPTH or off > DEPTH)
                 t["hit"] += int(hit.sum())
                 t["other"] += int(other.sum())

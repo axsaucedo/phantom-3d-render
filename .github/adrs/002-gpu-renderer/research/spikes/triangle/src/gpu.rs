@@ -16,13 +16,17 @@ unsafe extern "C" {}
 const SHADER: &str = "
 #include <metal_stdlib>
 using namespace metal;
-struct Corner { float4 at; float4 seen; };
+struct Corner { float4 at; float4 seen; float4 edge; };
 struct Point { float4 at [[position]]; float3 seen; float3 share; };
 vertex Point corner(uint i [[vertex_id]], constant Corner *corners [[buffer(0)]]) {
     return { corners[i].at, corners[i].seen.xyz, float3(i == 0, i == 1, i == 2) };
 }
-fragment float4 pixel(Point p [[stage_in]]) {
-    return float4(length(p.seen), p.share.yz, MARK);
+fragment float4 pixel(Point p [[stage_in]], constant Corner *c [[buffer(0)]]) {
+    if (c[0].seen.w > 0) return float4(length(p.seen), p.share.yz, MARK);
+    float3 at = float3(p.at.xy - float2(c[0].edge.w, c[1].edge.w), 1);
+    float3 share = float3(dot(c[0].edge.xyz, at), dot(c[1].edge.xyz, at), dot(c[2].edge.xyz, at));
+    share /= share.x + share.y + share.z;
+    return float4(length(share.x * c[0].seen.xyz + share.y * c[1].seen.xyz + share.z * c[2].seen.xyz), share.yz, MARK);
 }
 ";
 
@@ -57,8 +61,8 @@ impl Gpu {
         Ok((Gpu { device, queue, pipeline, picture: None }, times))
     }
 
-    /// Each corner is its place in the clip space of Metal and its place seen from the eye.
-    pub fn draw(&mut self, corners: &[[f32; 8]; 3], width: usize, height: usize, single: bool, fault: &str) {
+    /// Each corner is its place in the clip space of Metal, its place seen from the eye, and the plane of the edge across from it.
+    pub fn draw(&mut self, corners: &[[f32; 12]; 3], width: usize, height: usize, single: bool, fault: &str) {
         autoreleasepool(|_| {
             if !self.picture.as_ref().is_some_and(|p| (p.width(), p.height()) == (width, height)) {
                 // SAFETY: only the size is not checked, and a wrong one gives no texture.
@@ -78,7 +82,18 @@ impl Gpu {
             color.setStoreAction(MTLStoreAction::Store);
             let commands = self.queue.commandBuffer().unwrap();
             let encoder = commands.renderCommandEncoderWithDescriptor(&pass).unwrap();
-            let _ = (corners, single, fault, &self.pipeline);
+            encoder.setRenderPipelineState(&self.pipeline);
+            // Metal counts from the top left corner of the picture and samples in the middle of a pixel, as e3d does.
+            let aside = if fault == "middle" { 0.5 } else { 0.0 };
+            encoder.setViewport(MTLViewport { originX: aside, originY: aside, width: width as f64, height: height as f64, znear: 0.0, zfar: 1.0 });
+            encoder.setFrontFacingWinding(if fault == "winding" { MTLWinding::Clockwise } else { MTLWinding::CounterClockwise });
+            encoder.setCullMode(if single { MTLCullMode::Back } else { MTLCullMode::None });
+            // SAFETY: Metal copies the bytes at once. The shader reads corners 0 to 2 of 12 numbers each, which is what is there.
+            unsafe {
+                encoder.setVertexBytes_length_atIndex(NonNull::from(corners).cast(), size_of_val(corners), 0);
+                encoder.setFragmentBytes_length_atIndex(NonNull::from(corners).cast(), size_of_val(corners), 0);
+                encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 3);
+            }
             encoder.endEncoding();
             commands.commit();
             commands.waitUntilCompleted();

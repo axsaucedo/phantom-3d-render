@@ -48,15 +48,25 @@ fn main() {
         let up = cross(right, forward);
         let tall = (n[15].to_radians() / 2.0).tan();
         let near = 0.001;
-        let mut corners = [0, 1, 2].map(|i| {
-            let p = minus(point(i), eye);
-            let [x, y, z] = [dot(p, right), dot(p, up), dot(p, forward)];
-            // The depth of the GPU is near / z, so that nothing is too far away.
-            [x / (tall * width as f64 / height as f64), y / tall, near, z, x, y, z, 0.0]
-        });
+        let (w, h) = (width as f64, height as f64);
+        let wide = tall * w / h;
+        let mut seen = [0, 1, 2].map(|i| minus(point(i), eye)).map(|p| [dot(p, right), dot(p, up), dot(p, forward)]);
         if *fault == "corner" {
-            corners[0][0] += 0.1 * 2.0 / width as f64 * corners[0][3];
+            seen[0][0] += 0.1 * 2.0 * wide / w * seen[0][2];
         }
+        // Places are counted from a pixel by the first corner. Counted from the corner of the picture, a thin triangle loses digits in 32 bits.
+        let [x, y, z] = seen[0];
+        let from = if z > near { [((x / z / wide + 1.0) * w / 2.0).round().clamp(0.0, w), ((1.0 - y / z / tall) * h / 2.0).round().clamp(0.0, h)] } else { [0.0; 2] };
+        let corners = [0, 1, 2].map(|i| {
+            let [x, y, z] = seen[i];
+            // The plane through the eye and the other two corners, for a pixel's place counted in pixels.
+            let e = cross(seen[(i + 1) % 3], seen[(i + 2) % 3]);
+            let hardware = if *fault == "hardware" { 1.0 } else { 0.0 };
+            // The depth of the GPU is near / z, so that nothing is too far away.
+            let [across, down] = [e[0] * 2.0 * wide / w, -e[1] * 2.0 * tall / h];
+            let start = e[1] * tall - e[0] * wide + e[2] + across * from[0] + down * from[1];
+            [x / wide, y / tall, near, z, x, y, z, hardware, across, down, start, if i < 2 { from[i] } else { 0.0 }]
+        });
 
         let start = Instant::now();
         gpu.draw(&corners.map(|c| c.map(|x| x as f32)), width, height, *sides == "SINGLE", fault);
