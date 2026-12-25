@@ -39,6 +39,7 @@ pub mod show {
     pub mod film;
     pub mod look;
     mod map;
+    mod pane;
     pub mod report;
     pub mod stage;
     pub mod view;
