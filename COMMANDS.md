@@ -66,7 +66,7 @@ A command that fails before its first picture is done writes nothing: `draw` and
 
 **How fast.** From the pose to the pixels at 1920x1080 it is at least ten times faster than one thread for the scenes of ADR-002. `view` shows at least 28 pictures a second at that size, and none later than 100 ms, on a machine that is not overloaded. The first start compiles the shaders and takes up to half a second more.
 
-A broken texture is an error only if a sample needs it for what is asked, and it does not spoil the next picture of a session. For a cut-out surface it is needed at every sample that the surface covers and nothing hides, whatever its other alphas are. Where a surface in front hides it, there may be an error or not. Surfaces more than 1e30 m away may be missing. `--size` and `--smooth` have the same limits as without the flag, also where that is more than one texture of the GPU can hold.
+A broken texture is an error only if a sample needs it for what is asked, and it does not spoil the next picture of a session. For a cut-out surface it is needed at every sample that the surface covers and nothing hides, whatever its other alphas are. Where a surface in front hides it, there may be an error or not. Surfaces more than 1e30 m away may be missing. Places are kept in 32 bits, counted from the eye: a lamp that is nearer to a surface than a ten-thousandth of the distance to the eye loses digits, and so do uv above 1e30. `--size` and `--smooth` have the same limits as without the flag, also where that is more than one texture of the GPU can hold.
 
 ## Light
 
