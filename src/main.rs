@@ -104,14 +104,14 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         _ => "",
     });
     let world = World::open(names[0])?;
-    let tree = world.tree();
     if command == "view" {
         let name = Path::new(names[0]).file_stem().unwrap_or_default().to_string_lossy();
-        return view::view(Stage::new(tree.clone(), options)?, &name, look).map(|()| true);
+        return view::view(Stage::new(world, options)?, &name, look).map(|()| true);
     }
     if command == "film" {
-        return film(look, Stage::new(tree.clone(), options)?, to);
+        return film(look, Stage::new(world, options)?, to);
     }
+    let tree = world.tree();
     let rows = match command {
         "tree" if look == Look::Plain => vec![commands::tree_json(tree)],
         "tree" => report::tree(look, tree),

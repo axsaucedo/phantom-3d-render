@@ -22,8 +22,7 @@ pub fn film(mut stage: Stage, to: &Path, mut progress: impl FnMut(usize, usize))
     let mut done = Ok(());
     for i in 0..count - usize::from(crate::fault("film_short")) {
         if i > 0 && !(crate::fault("film_again") && i == 2) {
-            stage.go(i as f64 / fps);
-            match stage.picture() {
+            match stage.go(i as f64 / fps).and_then(|()| stage.picture()) {
                 Ok(next) => picture = next,
                 Err(why) => {
                     done = Err(why);

@@ -291,13 +291,16 @@ struct Line {
 }
 
 impl Line {
-    fn draw(&self, columns: usize, now: Instant, turn: usize, time: Option<(f64, f64, f64)>) -> String {
+    fn draw(&self, columns: usize, now: Instant, turn: usize, time: Option<(f64, Option<f64>, f64)>) -> String {
         let look = self.look;
         // A mark that changes turns once on its way to the new one.
         let way = self.changed.map_or(1.0, |c| now.duration_since(c).as_secs_f32() / (MOVE as f32 / 1000.0));
         let state = if let State::Working(_) = self.state { State::Working(turn) } else { self.state };
         let mark = if way < 1.0 { look.turning(state, (ease(way) * 4.0) as usize) } else { look.mark(state) };
-        let clock = time.map_or(String::new(), |(at, long, _)| format!("{:.2} / {long:.2} s", (at * 100.0 + 1e-6).floor() / 100.0));
+        let clock = time.map_or(String::new(), |(at, long, _)| {
+            let long = long.map_or(String::new(), |long| format!(" / {long:.2}"));
+            format!("{:.2}{long} s", (at * 100.0 + 1e-6).floor() / 100.0)
+        });
         let keys = [("←→↑↓", "turn"), ("+-", "zoom"), ("space", if self.state == State::Idle { "go on" } else { "stop" }), ("q", "quit")];
 
         // What is left when the pane is narrow: first the keys go, then the time, then the name.
@@ -348,8 +351,7 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
     let mut now = Instant::now();
     let mut camera = Moving { from: [0.0; 3], to: [0.0; 3], since: None };
     let mut bar = Moving { from: [0.0], to: [0.0], since: None };
-    let still = stage.long().is_none();
-    let state = if still { State::Done } else { State::Working(0) };
+    let state = if stage.lives() { State::Working(0) } else { State::Done };
     let mut line = Line { look, name: clean(name), state, changed: None };
     // The seconds until the last stop, and since when time goes on again.
     let (mut clock, mut since) = (0.0, Some(now));
@@ -362,13 +364,13 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
                     camera.go(now, std::array::from_fn(|i| to[i] + way[i]));
                 }
                 // A scene in which nothing moves has no time to stop.
-                Said::Space if still => {}
+                Said::Space if !stage.lives() => {}
                 Said::Space => {
                     (since, line.state) = match since {
                         Some(from) if !crate::fault("view_time") => {
                             clock += now.duration_since(from).as_secs_f64();
-                            stage.go(clock);
-                            clock -= stage.round();
+                            stage.go(clock)?;
+                            clock = stage.round()?;
                             (None, State::Idle)
                         }
                         Some(from) => (Some(from), State::Idle),
@@ -386,28 +388,29 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
             }
         }
 
-        if let Some(from) = since {
-            stage.go(clock + now.duration_since(from).as_secs_f64());
+        if let Some(from) = since.filter(|_| stage.lives()) {
+            stage.go(clock + now.duration_since(from).as_secs_f64())?;
         }
         (stage.options.width, stage.options.height) = pane.picture_size(most);
         stage.options.turned = camera.at(now);
-        let time = stage.long().map(|long| {
-            let at = stage.options.time.unwrap_or(0.0);
-            // At the end of a loop the bar slides back.
+        let at = stage.time();
+        // At the end of a loop the bar slides back. What a scene file plays has no common end, and the bar is full.
+        let share = stage.long().map_or(1.0, |long| {
             if at < at_before {
                 bar.from = [(at_before - at) / long.max(1e-9)];
                 bar.since = Some(now);
             }
-            at_before = at;
-            (at, long, at / long.max(1e-9) + bar.at(now)[0])
+            at / long.max(1e-9) + bar.at(now)[0]
         });
+        at_before = at;
+        let time = stage.lives().then_some((at, stage.long(), share));
         let mut out = String::new();
         if fresh {
             out += "\x1b[0m\x1b[2J";
             pane.shown.clear();
             (last, last_line) = (None, String::new());
         }
-        let wanted = Some((stage.options.turned, stage.options.time));
+        let wanted = Some((stage.options.turned, at));
         if last != wanted || crate::fault("view_rest") {
             let pixels = stage.picture()?;
             out += &pane.picture(&stage.options, &pixels)?;
@@ -416,7 +419,7 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
         if fresh && pane.pictures {
             out += &pane.places();
         }
-        let drawn = line.draw(pane.size.0, now, stage.options.time.map_or(0, |t| (t * 6.0) as usize), time);
+        let drawn = line.draw(pane.size.0, now, (at * 6.0) as usize, time);
         if drawn != last_line {
             out += &format!("\x1b[{};1H{drawn}", pane.size.1);
             last_line = drawn;
@@ -428,7 +431,7 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
         fresh = false;
 
         // As long as something moves the next picture has its moment. Else only the size is looked at.
-        let mut moves = since.is_some() && !still;
+        let mut moves = since.is_some() && stage.lives();
         for since in [&mut camera.since, &mut bar.since, &mut line.changed] {
             // Whoever is at its place needs one more picture there.
             moves |= since.is_some();

@@ -133,6 +133,11 @@ impl World {
         &self.tree
     }
 
+    /// Does anything play, or has any node a script? Then the next step may change the scene.
+    pub fn moves(&self) -> bool {
+        self.lives.iter().any(|life| life.inside && (life.play.is_some() || !life.scripts.is_empty()))
+    }
+
     /// Seconds since the scene was opened.
     pub fn time(&self) -> f64 {
         // Steps of 0.1 do not sum up exactly, and nobody wants to read that.

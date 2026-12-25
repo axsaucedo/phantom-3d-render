@@ -441,7 +441,7 @@ def living():
     yield "and then nothing is sent", None if len(t.got) == sent and t.pictures else f"{t.got[sent:][:80]!r}"
     before = t.pictures[-1:]
     t.key("right")
-    t.settle()
+    t.listen(1.2)
     yield "a key still turns the camera", None if before and t.pictures[-1][2] != before[0][2] and t.screen().row(29) == last else "nothing, or time went on"
     t.key("q")
     yield "q ends it", None if t.ended() == 0 else "it does not"
