@@ -1,0 +1,141 @@
+"""The option --gpu where it belongs and where not, a session, tiles, broken pictures, and a Mac whose GPU is out of reach.
+
+macOS can keep the GPU from one process, which is how the refusal is checked. What pictures hold is judged in gpu.py. This file grows with each phase.
+"""
+import hashlib, json, shutil, subprocess
+
+import numpy as np
+
+import gpu, light, shapes
+from tool import CLEAN, E3D, LIMITS, TMP, Made, arrays, ask, run
+
+OUT = TMP / "gpu_live"
+SHOW = "depth,position,face,node"
+NO_GPU = ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny iokit-open*)"]
+
+
+def refused(out, *words):
+    """One line on stderr with these words, nothing on stdout, and exit 1."""
+    good = out.returncode == 1 and not out.stdout and len(out.stderr.splitlines()) == 1 and all(w in out.stderr for w in words)
+    return None if good else f"exits with {out.returncode}: {out.stderr!r} {out.stdout!r}"
+
+
+def same(a, b):
+    return None if a == b else f"{str(a)[:120]} and not {str(b)[:120]}"
+
+
+def held(folder):
+    return {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(folder.iterdir())}
+
+
+def flag():
+    model, to = shapes.path_of("Fox"), OUT / "flag"
+    usual = ["raw", model, "-o", to, "--show", SHOW, "--size", "300x200"]
+    for name, args in {"--gpu=1": [*usual, "--gpu=1"], "--gpu=": [*usual, "--gpu="], "tree": ["tree", model, "--gpu"], "check": ["check", model, "--gpu"], "compare": ["compare", "a.png", "b.png", "--gpu"], "run": ["run", model, "--gpu"]}.items():
+        yield name, refused(run(*args), "gpu")
+    first = None
+    for name, args in {"last": [*usual, "--gpu"], "first": ["raw", "--gpu", *usual[1:]], "twice": ["raw", "--gpu", *usual[1:], "--gpu"], "again": [*usual, "--gpu"]}.items():
+        shutil.rmtree(to, ignore_errors=True)
+        out = run(*args)
+        first = first or (held(to) if to.exists() else None)
+        yield f"{name}: the same files", f"exits with {out.returncode}: {out.stderr!r}" if out.returncode or not to.exists() else same(held(to), first)
+    lines = [f'raw "{to}/one" show={SHOW} size=300x200 gpu', f'raw "{to}/two" show={SHOW} size=300x200', f'raw "{to}/three" gpu show={SHOW} size=300x200 gpu', "raw gpu show=depth", "draw gpu", f'raw "{to}/x" show=depth gpu=1', "tree gpu", "step 0 gpu", "add x model file=a.gltf gpu", "at 150 100 size=300x200 gpu"]
+    got = ask(model, lines)
+    run("raw", model, "-o", to / "soft", "--show", SHOW, "--size", "300x200")
+    yield "the word in run gives what the option gives", same(held(to / "one"), first)
+    yield "it counts for one line only", same(held(to / "two"), held(to / "soft"))
+    yield "it may stand between other words", same(held(to / "three"), first)
+    for line, answer in zip(lines[3:9], got[3:9]):
+        yield line.replace(str(to), "DIR"), None if set(answer) == {"error"} else f"answers {answer}"
+    yield "no folder of that name", None if not (to / "x").exists() else "it is there"
+    yield "at", None if set(got[9]) >= {"node", "distance"} else f"answers {got[9]}"
+
+
+def points():
+    """`at` has to say what `raw` says there, and what the software renderer says. Pixels in the middle of a surface, so that no edge has a say."""
+    for name in ("DamagedHelmet", "Fox", "AlphaBlendModeTest", "Sponza", "CesiumMan"):
+        file, folder = shapes.path_of(name), OUT / "at"
+        ask(file, [f'raw "{folder}" show=depth,position,face,node,normal size=640x400 gpu'])
+        raw = arrays(folder)
+        node, face = raw["node"], raw["face"]
+        flat = np.zeros(node.shape, bool)
+        inner = (slice(1, -1), slice(1, -1))
+        flat[inner] = (node[inner] >= 0) & np.all([(np.roll(node, s, a) == node)[inner] & (np.abs(np.roll(face, s, a) - face).max(-1) < 1e-6)[inner] for s in (1, -1) for a in (0, 1)], axis=0)
+        some = np.argwhere(flat)
+        some = [*some[:: max(len(some) // 12, 1)], *np.argwhere(node < 0)[:1]]
+        got = ask(file, [line for y, x in some for line in (f"at {x} {y} gpu", f"at {x} {y}")])
+        wrong = []
+        for (y, x), mine, soft in zip(some, got[::2], got[1::2]):
+            if node[y, x] < 0:
+                wrong += [] if mine == soft == {"x": x, "y": y, "node": None} else [f"{mine} where nothing is"]
+                continue
+            here = {"distance": raw["depth"], "position": raw["position"], "face": raw["face"], "normal": raw["normal"]}
+            wrong += [f"{k} at {x},{y} is not that of raw" for k, a in here.items() if not np.array_equal(np.float32(mine[k]), a[y, x])]
+            wrong += [f"{k} at {x},{y}: {mine[k]} and not {soft[k]}" for k in ("node", "material") if mine[k] != soft[k]]
+            wrong += [f"{k} at {x},{y}: {mine[k]} and not {soft[k]}" for k in here if np.abs(np.subtract(mine[k], soft[k])).max() > 1e-3 * max(1, soft["distance"])]
+        yield name, None if len(some) > 5 and not wrong else "; ".join(wrong[:3]) or "too few pixels"
+
+
+def tiles():
+    """More than one tile, by the judge of gpu.py. The software renderer needs seconds for these, so they are few."""
+    for name, size in {"Fox": "4100x2100", "DamagedHelmet": "2049x700", "Sponza": "16384x60", "CompareAlphaCoverage": "3000x2100"}.items():
+        got = gpu.ask_scene((f"tiles {name}", shapes.path_of(name), "", size, False), SHOW.split(","), False, " gpu")
+        good = "error" not in got and got["hit"] > 1000 and not got["wrong"] and got["whole"] and got["step"] <= LIMITS["gpu"]["excused"] * got["hit"]
+        yield f"{name} {size}", None if good else str(got)
+    gpu.judge.end()
+
+
+def broken():
+    """The data of a picture ends in its middle. It is an error only where a sample needs it, and a session goes on after it."""
+    half = light.png(light.COLORS)[:120]
+    square, uv = [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 0], [1, 0], [1, 1], [0, 1]]
+    use = {"index": 0}
+    looks = {"base": {"pbrMetallicRoughness": {"baseColorTexture": use}}, "cut": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "normal": {"normalTexture": use}}
+    for name, look in looks.items():
+        # A plain square hides the right half.
+        made = Made([{"mesh": 0}, {"mesh": 1, "translation": [1, 0, 0.5]}], materials=[look, {}], textures=[{"source": 0}])
+        made.json["images"] = [{"bufferView": made.view(half), "mimeType": "image/png"}]
+        for material in (0, 1):
+            made.mesh(square, [[0, 1, 2], [0, 2, 3]], material, TEXCOORD_0=made.add(uv, "VEC2"))
+        file, to = made.save(f"broken-{name}", OUT), OUT / f"broken-{name}"
+        shutil.rmtree(to, ignore_errors=True)
+        view = "size=60x40 eye=0,0,4 look=0,0,0"
+        lines = [f'raw "{to}/a" show=depth {view} gpu', f'raw "{to}/b" show=normal {view} gpu', f"at 20 20 {view} gpu", f"at 35 20 {view} gpu", f'raw "{to}/c" show=node {view} gpu', f'raw "{to}/d" show=normal {view} eye=9,0,4 look=9,0,0 gpu', f'raw "{to}/e" show=node {view} eye=9,0,4 look=9,0,0']
+        got = ask(file, lines)
+        needs = {"base": "", "cut": "abce", "normal": "bc"}[name]
+        # Letters: raw depth, raw normal, at on it, at on what hides it, raw node.
+        for key, line, answer in zip("abcxe", ["depth", "normal", "at on it", "at beside it", "node after all that"], got):
+            wants = key in needs
+            yield f"{name}: {line}", None if ("image 0" in answer.get("error", "")) == wants and ("error" in answer) == wants else f"answers {answer}"
+        yield f"{name}: out of sight", None if got[5:] == [{"ok": True}] * 2 else f"answers {got[5:]}"
+        yield f"{name}: no folder where it failed", same({p.name for p in to.iterdir()}, {k for k in "abcde" if {"c": "e"}.get(k, k) not in needs and k != "e"} | {"d", "e"})
+
+
+def without():
+    """The GPU is out of reach of this process."""
+    model, to = shapes.path_of("Fox"), OUT / "none"
+    shutil.rmtree(to, ignore_errors=True)
+    start = lambda *args, **more: subprocess.run([*NO_GPU, E3D, *map(str, args)], capture_output=True, text=True, env=CLEAN, timeout=120, **more)
+    raw = ["raw", model, "-o", to, "--show", "depth"]
+    yield "raw", refused(start(*raw, "--gpu"), "no GPU")
+    yield "it makes no folder", None if not to.exists() else "it is there"
+    yield "at", refused(start("at", model, 5, 5, "--gpu"), "no GPU")
+    yield "without the option all is as before", None if start(*raw).returncode == 0 else "it fails"
+    # What else is wrong comes first.
+    for name, args, word in (("a pixel outside", ["at", model, 9999, 5], "outside"), ("a pixel outside and no scene", ["at", "none.gltf", 9999, 5], "outside"), ("nothing to show and no scene", ["raw", "none.gltf", "-o", to], "show"), ("no scene", ["at", "none.gltf", 5, 5], "none.gltf"), ("no camera", [*raw, "--camera", "nobody"], "nobody"), ("no animation", [*raw, "--play", "nothing"], "nothing")):
+        yield name, refused(start(*args, "--gpu"), word)
+    out = start("run", model, input=f'at 5 5 gpu\nraw "{to}/x" show=depth gpu\nat 5 5\ntree\n')
+    got = [json.loads(line) for line in out.stdout.splitlines()]
+    good = len(got) == 5 and all("no GPU" in a.get("error", "") for a in got[1:3]) and "x" in got[3] and "nodes" in got[4] and out.returncode == 0
+    yield "a session goes on", None if good else f"answers {str(got)[:200]} {out.stderr!r}"
+
+
+def checks():
+    shutil.rmtree(OUT, ignore_errors=True)
+    OUT.mkdir(parents=True)
+    gpu.build()
+    yield "the option where it belongs, and nowhere else", "own", flag()
+    yield "at says what raw says, and the software renderer", "own", points()
+    yield "pictures of more than one tile", "own", tiles()
+    yield "a broken picture, where it is needed and where not", "own", broken()
+    yield "a Mac whose GPU is out of reach", "own", without()
