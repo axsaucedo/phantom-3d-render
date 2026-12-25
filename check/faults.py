@@ -153,6 +153,12 @@ FAULTS = [
     ("gpu_emission", "gpu", "on the GPU surfaces give off no light"),
     ("gpu_shares", "gpu_live", "the GPU mixes corners by shares that only nearly add up to 1"),
     ("gpu_tile", "gpu_live", "the GPU leaves out the second tile"),
+    ("gpu_layer", "gpu_live", "the GPU loses the farthest see-through layer"),
+    ("gpu_last_layer", "gpu_live", "the GPU stops one see-through layer too early"),
+    ("gpu_layers_swapped", "gpu_live", "the GPU mixes the two farthest see-through layers in the other order"),
+    ("gpu_behind", "gpu_live", "the GPU shows see-through surfaces that are behind a solid one"),
+    ("gpu_alpha_twice", "gpu_live", "the GPU counts alpha twice"),
+    ("gpu_ground", "gpu_live", "the GPU has no background behind see-through surfaces"),
 ]
 
 

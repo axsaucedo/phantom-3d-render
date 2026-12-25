@@ -149,7 +149,7 @@ def broken():
     half = light.png(light.COLORS)[:120]
     square, uv = [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 0], [1, 0], [1, 1], [0, 1]]
     use = {"index": 0}
-    looks = {"base": {"pbrMetallicRoughness": {"baseColorTexture": use}}, "cut": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "cut away": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "normal": {"normalTexture": use}}
+    looks = {"base": {"pbrMetallicRoughness": {"baseColorTexture": use}}, "cut": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "cut away": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "MASK"}, "normal": {"normalTexture": use}, "clear": {"pbrMetallicRoughness": {"baseColorTexture": use}, "alphaMode": "BLEND"}}
     for name, look in looks.items():
         # A plain square hides the right half.
         made = Made([{"mesh": 0}, {"mesh": 1, "translation": [1, 0, 0.5]}], materials=[look, {}], textures=[{"source": 0}])
@@ -163,7 +163,7 @@ def broken():
         view = "size=60x40 eye=0,0,4 look=0,0,0"
         lines = [f'raw "{to}/a" show=depth {view} gpu', f'raw "{to}/b" show=normal {view} gpu', f"at 20 20 {view} gpu", f"at 35 20 {view} gpu", f'raw "{to}/c" show=node {view} gpu', f'raw "{to}/d" show=normal {view} eye=9,0,4 look=9,0,0 gpu', f'raw "{to}/e" show=node {view} eye=9,0,4 look=9,0,0']
         got = ask(file, lines)
-        needs = {"base": "", "cut": "abce", "cut away": "abce", "normal": "bc"}[name]
+        needs = {"base": "", "cut": "abce", "cut away": "abce", "normal": "bc", "clear": ""}[name]
         # Letters: raw depth, raw normal, at on it, at on what hides it, raw node.
         for key, line, answer in zip("abcxe", ["depth", "normal", "at on it", "at beside it", "node after all that"], got):
             wants = key in needs
@@ -202,16 +202,53 @@ def needed():
     """Each texture of a material broken in turn: the GPU tells of it where the software renderer does, in one session, and that one is started anew for each question."""
     half, names = light.png(light.COLORS)[:120], ["depth", "normal", "base", "emit", "diffuse", "light"]
     slots = {"baseColorTexture": 0, "metallicRoughnessTexture": 0, "normalTexture": 1, "occlusionTexture": 1, "emissiveTexture": 1}
-    for unlit in (False, True):
+    for unlit, clear in ((False, False), (True, False), (False, True)):
         for slot, outside in slots.items():
             look = {slot: {"index": 0}} if outside else {"pbrMetallicRoughness": {slot: {"index": 0}}}
-            made = Made([{"mesh": 0}], materials=[look | {"emissiveFactor": [1, 1, 1]} | ({"extensions": {"KHR_materials_unlit": {}}} if unlit else {})], textures=[{"source": 0}], extensionsUsed=["KHR_materials_unlit"])
+            made = Made([{"mesh": 0}], materials=[look | {"emissiveFactor": [1, 1, 1]} | ({"extensions": {"KHR_materials_unlit": {}}} if unlit else {}) | ({"alphaMode": "BLEND"} if clear else {})], textures=[{"source": 0}], extensionsUsed=["KHR_materials_unlit"])
             made.json["images"] = [{"bufferView": made.view(half), "mimeType": "image/png"}]
             made.mesh([[-1, -1, 0], [1, -1, 0], [1, 1, 0]], [[0, 1, 2]], 0, TEXCOORD_0=made.add([[0, 0], [1, 0], [1, 1]], "VEC2"))
-            file, to = made.save(f"needed-{slot}-{unlit}", OUT), OUT / "needed"
+            file, to = made.save(f"needed-{slot}-{unlit}-{clear}", OUT), OUT / "needed"
             lines = [f'raw "{to}" show={name} size=32x20' for name in names] + [f'draw "{to}.png" size=32x20']
             mine, soft = ask(file, [f"{line} gpu" for line in lines]), [ask(file, [line])[0] for line in lines]
-            yield f"{slot}{', unlit' if unlit else ''}", next((f"{n}: {a} and not {b}" for n, a, b in zip([*names, "draw"], mine, soft) if a != b), None)
+            yield f"{slot}{', unlit' if unlit else ''}{', see-through' if clear else ''}", next((f"{n}: {a} and not {b}" for n, a, b in zip([*names, "draw"], mine, soft) if a != b), None)
+
+
+def layers():
+    """See-through surfaces where equal numbers decide. All are unlit, so the light is the mixed colour and nothing else. By our own rule for the exact ones, and beside the software renderer for all."""
+    rng = np.random.default_rng(7)
+    square = [[-3, -2, 0], [3, -2, 0.5], [3, 2, 1], [-3, 2, 0.5]]
+    red, green, blue = (0.75, 0.25, 0.125), (0.25, 0.5, 0.125), (0.125, 0.25, 1)
+    some = [[rng.uniform(-3, 3, 3) * [1, 1, 0.6] for _ in range(3)] for _ in range(60)]
+    deep = [[[1 + 0.4 * x, 0.8 + 0.4 * y, 0.002 * i] for x, y, _ in square[:3]] for i in range(30)]
+    # The colour, alpha or None for a solid one, and the corners of each, in the order of the file. Then the colour that has to be everywhere in the middle.
+    scenes = {
+        "alpha 1 leaves nothing of what is behind": ([(red, None, 0), (blue, 1, 1)], blue), "alpha 1 on the ground": ([(blue, 1, 1)], blue),
+        "alpha 0 changes nothing": ([(red, None, 0), (blue, 0, 1)], red), "alpha 1 behind alpha 0": ([(blue, 0, 1), (green, 1, 0.5), (red, None, 0)], green),
+        "as deep as a solid one that comes later": ([(blue, 1, 0), (red, None, 0)], blue), "as deep as a solid one that comes first": ([(red, None, 0), (blue, 1, 0)], red),
+        "of three equal ones the first": ([(red, 1, 0), (green, 1, 0), (blue, 1, 0)], red), "three equal ones, half": ([(red, 0.5, 0), (green, 0.5, 0), (blue, 0.5, 0), (blue, None, -1)], (0.75 / 2 + 0.25 / 4 + 0.125 / 4, 0.25 / 2 + 0.5 / 4 + 0.25 / 4, 0.125 / 2 + 0.125 / 4 + 1 / 4)),
+        "behind a solid one": ([(blue, 0.5, -1), (red, None, 0), (green, 0.5, -2)], red), "only the ground behind": ([(blue, 0.3, 0), (green, 0.6, 1)], None),
+        "many that cross": ([(rng.uniform(0, 1, 3).tolist(), float(rng.uniform(0, 1)), points) for points in some], None), "many in one corner": ([(rng.uniform(0, 1, 3).tolist(), 0.2, points) for points in deep] + [(red, None, -1), (green, 0.5, 1)], None),
+    }
+    views = {"": "size=320x200 eye=0.3,0.2,7 look=0,0,0", "flat, ": "size=320x200"}
+    lens = {"cameras": [{"type": "orthographic", "orthographic": {"xmag": 3.2, "ymag": 2, "znear": 0.5, "zfar": 20}}]}
+    for name, (parts, wants) in scenes.items():
+        looks = [{"pbrMetallicRoughness": {"baseColorFactor": [*colour, 1 if alpha is None else alpha]}, "extensions": {"KHR_materials_unlit": {}}, "doubleSided": True, "alphaMode": "OPAQUE" if alpha is None else "BLEND"} for colour, alpha, _ in parts]
+        made = Made([*({"mesh": i} for i in range(len(parts))), {"camera": 0, "translation": [0, 0, 7]}], materials=looks, extensionsUsed=["KHR_materials_unlit"], **lens)
+        for i, (*_, place) in enumerate(parts):
+            made.mesh(place if isinstance(place, list) else np.add(square, [0, 0, place]).tolist(), [[0, 1, 2]] if isinstance(place, list) else [[0, 1, 2], [0, 2, 3]], i)
+        file = made.save(f"layers-{name.replace(' ', '-').replace(',', '')}", OUT)
+        for how, view in (views | ({"in tiles, ": "size=2100x1500 eye=0.3,0.2,7 look=0,0,0"} if name.startswith("many") else {})).items():
+            a, b = OUT / "layers-gpu", OUT / "layers-soft"
+            got = ask(file, [f'{line} {view}{more}' for to, more in ((a, " gpu"), (b, "")) for line in (f'raw "{to}" show=light', f'draw "{to}.png"')])
+            if any("error" in g for g in got):
+                yield how + name, str(got)
+                continue
+            mine, soft = arrays(a)["light"], arrays(b)["light"]
+            far = np.count_nonzero(np.abs(mine - soft).max(-1) > 1e-5) / mine[..., 0].size
+            pixels = np.count_nonzero(np.abs(np.subtract(*(np.asarray(Image.open(f"{f}.png").convert("RGB")).astype(int) for f in (a, b)))).max(-1) > 1) / mine[..., 0].size
+            middle = mine[90:110, 150:170]
+            yield how + name, f"{far:.2%} of the samples and {pixels:.2%} of the pixels differ" if max(far, pixels) > 0.01 else None if wants is None or np.all(middle == np.float32(wants)) else f"{middle[10, 10]} and not {wants}"
 
 
 def finished():
@@ -221,9 +258,10 @@ def finished():
     nodes = [{"translation": [*rng.uniform(-3, 3, 2).tolist(), 2.0], "extensions": {"KHR_lights_punctual": {"light": i}}} for i in range(300)]
     made = Made([{"mesh": 0}, *nodes], extensionsUsed=["KHR_lights_punctual"], extensions={"KHR_lights_punctual": {"lights": lamps}})
     made.mesh([[-4, -4, 0], [4, -4, 0], [4, 4, 0], [-4, 4, 0]], [[0, 1, 2], [0, 2, 3]], 0)
-    helmet, many = shapes.path_of("DamagedHelmet"), made.save("lamps", OUT)
+    helmet, glass, many = shapes.path_of("DamagedHelmet"), shapes.path_of("CompareAlphaCoverage"), made.save("lamps", OUT)
     some = {"smooth 1": (helmet, "size=320x200 smooth=1"), "smooth 3": (helmet, "size=320x200 smooth=3"), "smooth 16": (helmet, "size=100x70 smooth=16"), "tiles of whole pixels": (helmet, "size=1400x700 smooth=3"),
             "one pixel": (helmet, "size=1x1 smooth=5"), "wide": (helmet, "size=9000x4 smooth=2"), "a background": (helmet, "size=300x200 background=0.2,0.5,1.5 exposure=0.4"), "exposure 0": (helmet, "size=30x20 exposure=0"),
+            "as wide as can be": (helmet, "size=16384x16"), "as tall as can be": (helmet, "size=16x16384"), "see-through, wide": (glass, "size=9000x8 smooth=2"), "see-through, smooth 3 in tiles": (glass, "size=900x700 smooth=3"), "see-through, smooth 16": (glass, "size=140x90 smooth=16"),
             "300 lamps": (many, "size=1100x700 eye=0,0,6 look=0,0,0"), "nothing in sight": (helmet, "size=301x207 eye=0,0,9 look=0,0,99")}
     for name, (file, words) in some.items():
         a, b = OUT / "finished-gpu.png", OUT / "finished-soft.png"
@@ -265,5 +303,6 @@ def checks():
     yield "a broken picture, where it is needed and where not", "own", broken()
     yield "what is the same everywhere stays one number", "own", exact()
     yield "a broken texture counts for what needs it", "own", needed()
+    yield "see-through surfaces where equal numbers decide", "own", layers()
     yield "finished pictures", "own", finished()
     yield "a Mac whose GPU is out of reach", "own", without()
