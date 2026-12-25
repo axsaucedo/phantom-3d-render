@@ -1,4 +1,10 @@
 {
+ "budget": {
+  "processor": {"ms_a_picture": 350, "cores": 2.1, "megabytes": 250},
+  "gpu": {"ms_a_picture": 30, "cores": 0.8, "megabytes": 350},
+  "megabytes_written": 0.1,
+  "cores_at_rest": 0.01
+ },
  "about": "From ADR-002. Builders do not change this file. A change needs a line in DECISIONS.md.",
  "rays": {
   "models": 100,
