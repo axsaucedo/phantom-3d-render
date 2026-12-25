@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="959" height="68" viewBox="0 0 959 68" font-family="Menlo, ui-monospace, monospace" font-size="14"><title>target/release/e3d draw tmp/half.glb -o tmp/half.png; target/release/e3d draw $S/Duck/glTF/Duck.gltf -o tmp/duck.png --camera nobody</title><rect width="100%" height="100%" rx="8" fill="#0a0612"/>
+<text x="32.86" y="29.5" fill="#ff5c5c" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✕</text>
+<text x="41.29" y="29.5" fill="#e6e6e6" textLength="834.57" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> tmp/half.glb is broken: GLB_UNEXPECTED_END_OF_CHUNK_DATA byte 60000: The file ends inside a chunk.</text>
+<text x="32.86" y="47.5" fill="#ff5c5c" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✕</text>
+<text x="41.29" y="47.5" fill="#e6e6e6" textLength="126.45" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> no node nobody</text>
+</svg>

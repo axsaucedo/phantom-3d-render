@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1010" height="440" viewBox="0 0 1010 440" font-family="Menlo, ui-monospace, monospace"><title>The parts of e3d</title><defs><marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#969696"/></marker></defs><rect width="100%" height="100%" rx="12" fill="#0a0612"/>
+<rect x="20" y="40" width="170" height="86" rx="10" fill="#10081a" stroke="#969696" stroke-width="2"/>
+<text x="105.0" y="68" fill="#969696" font-size="17" text-anchor="middle">model file</text>
+<text x="105.0" y="94" fill="#e6e6e6" font-size="13" text-anchor="middle">.gltf or .glb</text>
+<text x="105.0" y="114" fill="#e6e6e6" font-size="13" text-anchor="middle">from any other tool</text>
+<rect x="20" y="166" width="170" height="86" rx="10" fill="#10081a" stroke="#969696" stroke-width="2"/>
+<text x="105.0" y="194" fill="#969696" font-size="17" text-anchor="middle">scene file</text>
+<text x="105.0" y="220" fill="#e6e6e6" font-size="13" text-anchor="middle">text, one line</text>
+<text x="105.0" y="240" fill="#e6e6e6" font-size="13" text-anchor="middle">for each thing</text>
+<rect x="20" y="292" width="170" height="86" rx="10" fill="#10081a" stroke="#969696" stroke-width="2"/>
+<text x="105.0" y="320" fill="#969696" font-size="17" text-anchor="middle">e3d run</text>
+<text x="105.0" y="346" fill="#e6e6e6" font-size="13" text-anchor="middle">add, set, move, step</text>
+<text x="105.0" y="366" fill="#e6e6e6" font-size="13" text-anchor="middle">on stdin</text>
+<rect x="270" y="40" width="180" height="132" rx="10" fill="#10081a" stroke="#00b0ff" stroke-width="2"/>
+<text x="360.0" y="68" fill="#00b0ff" font-size="17" text-anchor="middle">src/load</text>
+<text x="360.0" y="94" fill="#e6e6e6" font-size="13" text-anchor="middle">reads the file</text>
+<text x="360.0" y="114" fill="#e6e6e6" font-size="13" text-anchor="middle">checks every number</text>
+<text x="360.0" y="134" fill="#e6e6e6" font-size="13" text-anchor="middle">names each error</text>
+<text x="360.0" y="154" fill="#e6e6e6" font-size="13" text-anchor="middle">decodes textures</text>
+<rect x="270" y="232" width="180" height="146" rx="10" fill="#10081a" stroke="#a870ff" stroke-width="2"/>
+<text x="360.0" y="260" fill="#a870ff" font-size="17" text-anchor="middle">src/scene</text>
+<text x="360.0" y="286" fill="#e6e6e6" font-size="13" text-anchor="middle">the tree of nodes</text>
+<text x="360.0" y="306" fill="#e6e6e6" font-size="13" text-anchor="middle">animations and time</text>
+<text x="360.0" y="326" fill="#e6e6e6" font-size="13" text-anchor="middle">scripts</text>
+<text x="360.0" y="346" fill="#e6e6e6" font-size="13" text-anchor="middle">all state lives here</text>
+<rect x="540" y="136" width="180" height="146" rx="10" fill="#10081a" stroke="#ff5e87" stroke-width="2"/>
+<text x="630.0" y="164" fill="#ff5e87" font-size="17" text-anchor="middle">src/draw</text>
+<text x="630.0" y="190" fill="#e6e6e6" font-size="13" text-anchor="middle">bones and shapes</text>
+<text x="630.0" y="210" fill="#e6e6e6" font-size="13" text-anchor="middle">what is in front</text>
+<text x="630.0" y="230" fill="#e6e6e6" font-size="13" text-anchor="middle">textures and light</text>
+<text x="630.0" y="250" fill="#e6e6e6" font-size="13" text-anchor="middle">on the processor</text>
+<rect x="810" y="136" width="180" height="146" rx="10" fill="#10081a" stroke="#00b0ff" stroke-width="2"/>
+<text x="900.0" y="164" fill="#00b0ff" font-size="17" text-anchor="middle">src/show</text>
+<text x="900.0" y="190" fill="#e6e6e6" font-size="13" text-anchor="middle">pane, half blocks</text>
+<text x="900.0" y="210" fill="#e6e6e6" font-size="13" text-anchor="middle">PNG, mp4, arrays</text>
+<text x="900.0" y="230" fill="#e6e6e6" font-size="13" text-anchor="middle">reports or JSON</text>
+<text x="900.0" y="250" fill="#e6e6e6" font-size="13" text-anchor="middle">compare</text>
+<polyline points="190,83 262,83" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="0" y="0" fill="#969696" font-size="12" text-anchor="middle"></text>
+<polyline points="190,209 230,209 230,280 262,280" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="0" y="0" fill="#969696" font-size="12" text-anchor="middle"></text>
+<polyline points="190,335 262,335" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="0" y="0" fill="#969696" font-size="12" text-anchor="middle"></text>
+<polyline points="360,172 360,224" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="386" y="203" fill="#969696" font-size="12" text-anchor="middle">model</text>
+<polyline points="450,305 495,305 495,235 532,235" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="495" y="326" fill="#969696" font-size="12" text-anchor="middle">a pose</text>
+<polyline points="720,209 802,209" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="760" y="199" fill="#969696" font-size="12" text-anchor="middle">pixels</text>
+<polyline points="900,282 900,350 458,350" fill="none" stroke="#969696" stroke-width="2" marker-end="url(#tip)"/>
+<text x="680" y="370" fill="#969696" font-size="12" text-anchor="middle">keys and passing time move the camera and the scene</text>
+<text x="20" y="420" fill="#969696" font-size="13" text-anchor="start">One program, one process. Nothing is kept between two commands but the files that you name.</text>
+</svg>
