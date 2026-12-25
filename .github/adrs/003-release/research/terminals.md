@@ -1,6 +1,6 @@
 # Which terminals show it?
 
-**Pictures come in Ghostty, in ph, in tmux with `allow-passthrough on`, in tmux inside ph, and through ssh in each of them.** Half blocks come in tmux without passthrough and in a terminal that shows no pictures. In the `screen` of macOS half blocks come too, but in false colours. As it is today, `view` shows pictures only in Ghostty and ph; in tmux it always falls back to half blocks, since its question is not wrapped.
+**Pictures come in Ghostty, in ph, in tmux with `allow-passthrough on`, in tmux inside ph, and through ssh in each of them.** Half blocks come in a terminal that shows no pictures, and should come in tmux without passthrough, where nothing is answered (`view` itself was only run with passthrough on). In the `screen` of macOS half blocks come too, but in false colours. As it is today, `view` shows pictures only in Ghostty and ph; in tmux it always falls back to half blocks, since its question is not wrapped.
 
 Tried on 2026-12-25 with Ghostty 1.4.0, tmux 3.4, screen 4.00.03, OpenSSH 10.6 and the installed ph, at a load of 21 to 122 on 10 cores. All of them were instances of our own: a Ghostty with its own config, a tmux server `e3d-try`, a ph daemon with its own socket, an sshd on 127.0.0.1 with keys made for this and deleted after.
 
@@ -14,11 +14,11 @@ Tried on 2026-12-25 with Ghostty 1.4.0, tmux 3.4, screen 4.00.03, OpenSSH 10.6 a
 | ph in Ghostty | file | whole, 234 of 234 | 1532 answered, 30 of 30 | ph says OK to a file that does not exist |
 | ph in Ghostty | PNG as data | **no picture in 140 of 224 looks** at 30 a second | 273 answered, 30 of 30 | as in Ghostty, but worse |
 | ph in Ghostty | PNG, screen held | whole, 231 of 231 | 30 of 30 | nothing |
-| tmux, passthrough on | file, wrapped | whole | 1715, 30 of 30 | see "tmux" |
+| tmux, passthrough on | file, wrapped | whole, 239 of 239 | 1715, 30 of 30 | see "tmux" |
 | tmux, passthrough on | PNG, wrapped | **no picture in 130 of 194 looks**, at 30 a second in 4 of 226 | 180 to 249, 30 of 30 | as in Ghostty |
 | tmux, passthrough on | PNG, wrapped, held | whole, 211 of 211 | 205 | nothing |
 | tmux, passthrough off | wrapped | nothing | 0 | no answer at all, only silence |
-| tmux, either | `view` as it is | half blocks in true colour | not counted | the question becomes the title of the pane |
+| tmux, passthrough on | `view` as it is | half blocks in true colour | not counted | the question becomes the title of the pane |
 | tmux in ph | file, and PNG held | whole, 233 of 233 and 229 of 229 | 30 of 30 | nothing |
 | ssh in Ghostty | PNG, held | whole, 232 of 232 | 44, 30 of 30 | an answer takes 25 ms here |
 | ssh in ph | PNG, held | whole, 229 of 229 | 30 of 30 | a file would be a blank, see below |
