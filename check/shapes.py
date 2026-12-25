@@ -1,5 +1,5 @@
 """What each pixel sees: Blender's rays on real models, geometry on small files, and e3d against itself."""
-import json, subprocess, sys
+import json, subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
@@ -7,12 +7,8 @@ from urllib.parse import unquote
 import numpy as np
 from PIL import Image
 
-import formulas
+import formulas, reader
 from tool import ASSETS, E3D, LIMITS, ROOT, TMP, Made, arrays, ask, blender, paths, run
-
-# The second opinion of the spike, written from the specification with numpy alone.
-sys.path.append(str(ROOT / ".github/adrs/001-engine-3d/research/spikes/blender-reference"))
-import reader
 
 RAYS = LIMITS["rays"]
 SIZE = (256, 144)
