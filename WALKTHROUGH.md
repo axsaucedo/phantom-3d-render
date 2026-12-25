@@ -86,3 +86,49 @@ target/release/e3d compare tmp/hall.png docs/walkthrough/04-hall-blender.png -o 
 
 - **Right:** the mean is 0.0445. 0 is the same picture, 1 is black against white. The hall is the furthest from Blender of the ten models tried; the other nine are below 0.01.
 - **Broken:** a mean above 0.05, or large bright areas in the difference.
+
+### 4. Light, and surfaces that let light through
+
+```sh
+target/release/e3d draw $S/LightsPunctualLamp/glTF/LightsPunctualLamp.gltf -o tmp/lamp.png
+target/release/e3d draw $S/AlphaBlendModeTest/glTF/AlphaBlendModeTest.gltf -o tmp/see-through.png --eye 0.6,1.6,6.5 --look 0.3,1.1,0
+```
+
+| a lamp in the model | see-through and cut-out |
+|---|---|
+| ![A brass lamp in the shape of a flower, its foot lit by its own bulb](docs/walkthrough/06-lamp.png) | ![Five striped panels on a marble wall: solid, fading, and cut off at three heights](docs/walkthrough/07-see-through.png) |
+
+*The files that the two commands write, 640x400 pixels each.*
+
+- **Right:** the light on the foot comes from the bulb above it. The second panel fades out towards the top, and the last three end at the green arrows.
+- **Broken:** a black lamp, or a panel that does not end at its arrow.
+
+### 5. Any moment of an animation
+
+```sh
+target/release/e3d draw $S/Fox/glTF/Fox.gltf -o tmp/fox.png --play Run --time 0.4 --eye 75,60,130 --look 0,38,0
+target/release/e3d draw $S/MorphStressTest/glTF/MorphStressTest.gltf -o tmp/shapes.png --play TheWave --time 0.6 --eye 0.8,2,3.6 --look 0,0.5,0
+```
+
+| bones | shapes that change |
+|---|---|
+| ![An orange fox in the middle of a leap](docs/walkthrough/08-fox.png) | ![Eight coloured blocks on a board, the left ones stretched high](docs/walkthrough/09-shapes.png) |
+
+*The files that the two commands write, 640x400 pixels each.*
+
+- **Right:** the fox is in one smooth piece in the middle of a stride. The blocks stand in a wave. Another `--time` gives another pose.
+- **Broken:** torn or twisted limbs, or the same pose for every time.
+
+### 6. Make a film
+
+```sh
+target/release/e3d film scenes/street.scene -o tmp/street.mp4 --seconds 4
+open tmp/street.mp4
+```
+
+![The truck with the duck turns slowly while the man runs](docs/walkthrough/10-film.gif)
+
+*The film that the command writes, turned into a GIF of 400x250 pixels and 12 pictures a second with ffmpeg. The film itself has 640x400 and 30. It took 6 seconds on one core.*
+
+- **Right:** the truck turns by 80 degrees in 4 seconds, and the man runs without a jerk.
+- **Broken:** a still picture, or a jump when the man's animation starts again.
