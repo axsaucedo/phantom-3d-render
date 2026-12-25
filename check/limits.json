@@ -38,6 +38,7 @@
   "scenes": {
    "twins": {"judged": 0.99},
    "textured": {"judged": 0.843},
+   "alpha as high as its limit": {"judged": 0.99},
    "3 mm to 100 km": {"judged": 0.99},
    "a floor to the horizon": {"judged": 0.99},
    "an orthographic camera": {"judged": 0.99},
