@@ -12,6 +12,6 @@ What this project may not borrow, so the run cannot import the hard part instead
 
 ## Allowed
 
-Maths (`glam`), JSON (`serde_json`), PNG and JPEG files (`png`, `zune-jpeg`), threads (`rayon`), and for stage 2 the plain binding to Metal: `objc2-metal` with `objc2` and `objc2-foundation`. It draws nothing by itself; the shaders and the passes are ours. Every other crate needs a line in `DECISIONS.md`.
+Maths (`glam`), JSON (`serde_json`), PNG and JPEG files (`png`, `zune-jpeg`), threads (`rayon`), and for stage 2 the plain binding to Metal: `objc2-metal` with `objc2` and `objc2-foundation`. It draws nothing by itself; the shaders and the passes are ours. `memmap2` maps the files of `view` into memory, and `signal-hook` tells it of signals. Every other crate needs a line in `DECISIONS.md`.
 
 Blender, Godot, ffmpeg and FLIP are run as separate programs by the checks. ffmpeg also writes the film. None of their code is copied here.
