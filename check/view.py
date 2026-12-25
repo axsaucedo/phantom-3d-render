@@ -1026,6 +1026,32 @@ def resting():
     t.close()
 
 
+def no_place():
+    """The folder for temporary files is full, or not there. A disk image of 3 MB is the full one: a real disk without a window."""
+    said = lambda t: COLOUR.sub("", t.got.decode(errors="replace").rsplit("\x1b[?1049l", 1)[-1]).replace("\r", "")
+    t = view(TRUCK, env={"TMPDIR": str(FOLDER / "nowhere")})
+    t.listen(20)
+    good = t.code == 1 and str(FOLDER / "nowhere") in said(t) and "TMPDIR" in said(t) and t.screen().modes.get(1049) is False
+    yield "no folder: the error names it and says what to do", None if good else f"exit {t.code}: {said(t)!r}"
+    t.close()
+    image, place = FOLDER / "full.dmg", FOLDER / "full"
+    image.unlink(missing_ok=True)
+    place.mkdir(exist_ok=True)
+    disk = lambda *a: subprocess.run(["/usr/bin/hdiutil", *map(str, a)], capture_output=True, text=True, timeout=120, check=True)
+    disk("create", "-quiet", "-size", "3m", "-fs", "HFS+", "-volname", "e3dfull", image)
+    disk("attach", "-quiet", "-nobrowse", "-mountpoint", place, image)
+    try:
+        t = view(MAN, "--play", "0", env={"TMPDIR": str(place)})
+        t.listen(30)
+        good = t.code == 1 and str(place) in said(t) and "o space left" in said(t) and "TMPDIR" in said(t) and t.screen().modes.get(1049) is False
+        yield "a full disk: the error names it, and nothing crashes", None if good else f"exit {t.code}: {said(t)!r}"
+        t.close()
+        yield "and nothing is left there", None if not list(place.glob("e3d-*")) else f"{list(place.iterdir())}"
+    finally:
+        disk("detach", "-quiet", place)
+        image.unlink()
+
+
 def odd_sizes():
     """Very wide, higher than there are marks for the rows, and a size that changes while pictures are on their way."""
     for rows, columns, high in ((12, 500, 11), (320, 20, 141)):
@@ -1169,6 +1195,7 @@ def checks():
     yield "in the real tmux", "program", in_tmux()
     yield "in the real screen", "program", in_screen()
     yield "rest", "own", resting()
+    yield "no place for the pictures", "program", no_place()
     yield "odd sizes", "own", odd_sizes()
     yield "every way to end it", "program", ending()
     yield "ctrl-z and fg in zsh", "program", stopping()
