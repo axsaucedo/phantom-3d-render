@@ -1,9 +1,11 @@
 """The program as a stranger gets it: packed for other systems, installed, asked for help, and writing files."""
-import hashlib, os, shutil, subprocess, tarfile
+import hashlib, os, resource, shutil, signal, subprocess, tarfile, time
 from pathlib import Path
 
+from PIL import Image
+
 import light
-from tool import CLEAN, ROOT, TMP, Made, ask
+from tool import CLEAN, E3D, ROOT, TMP, Made, ask
 
 LINUX, MAC = "x86_64-unknown-linux-musl", "aarch64-apple-darwin"
 # Nothing is fetched.
@@ -84,10 +86,123 @@ def broken_texture():
     yield "no picture where it failed", None if not (folder / "none.png").exists() else "there is one"
 
 
+def limited(size, keep):
+    """No file may be longer than so many bytes. With `keep` a longer one is an error, as on a full disk, and without the kernel ends the program."""
+    def limit():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN if keep else signal.SIG_DFL)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (size, size))
+    return limit
+
+
+# What writes a file: its words with OUT for the file, and what goes to its stdin.
+KNOT = ROOT / "examples/knot.glb"
+WRITERS = {
+    "draw": (["draw", KNOT, "-o", "OUT", "--size", "64x40"], ""),
+    "film": (["film", KNOT, "-o", "OUT", "--size", "64x40", "--seconds", "0.2"], ""),
+    "raw": (["raw", KNOT, "-o", "DIR", "--show", "depth", "--size", "64x40"], ""),
+    "save": (["run", KNOT], 'save "OUT"\n'),
+    "compare": (["compare", "A", "B", "-o", "OUT"], ""),
+}
+
+
+def writer(name, folder):
+    """The words and the stdin of a command that writes folder/OUT, and that file, which is there already."""
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    out = folder / ("depth.npy" if name == "raw" else "out")
+    out.write_text("before")
+    names = {"OUT": out, "DIR": folder, "A": folder / "a.png", "B": folder / "b.png"}
+    if name == "compare":
+        for file, colour in (("A", 9), ("B", 200)):
+            Image.new("RGB", (64, 40), (colour, 0, 0)).save(names[file])
+    words, stdin = WRITERS[name]
+    return [E3D, *(names.get(w, w) for w in words)], stdin.replace("OUT", str(out)), out
+
+
+def listing(folder):
+    return {p.name for p in folder.iterdir()}
+
+
+def settled(folder, want):
+    """What is in the folder once it is what it should be, or after 10 s."""
+    end = time.time() + 10
+    while listing(folder) != want and time.time() < end:
+        time.sleep(0.02)
+    return listing(folder)
+
+
+def whole():
+    for name in WRITERS:
+        for keep in (True, False):
+            words, stdin, out = writer(name, TMP / "command/whole")
+            before = listing(out.parent)
+            got = subprocess.run(words, input=stdin, capture_output=True, text=True, env=CLEAN, timeout=300, preexec_fn=limited(8, keep), restore_signals=False)
+            # ffmpeg writes the film, so e3d lives on and says why it has none.
+            told = got.returncode == -signal.SIGXFSZ if not keep and name != "film" else "cannot write" in (got.stdout if name == "save" else got.stderr)
+            left = settled(out.parent, before)
+            why = None if told else f"exit {got.returncode}: {got.stdout}{got.stderr[:200]}"
+            why = why or (None if out.exists() and out.read_text(errors="replace") == "before" else "the file that was there is gone")
+            yield f"{name}, {'no room' if keep else 'ended by the kernel'}", why or (None if left == before else f"left behind: {left - before}")
+
+
+def film_ended():
+    """A real film, ended in its middle. The one that was there stays, and nothing lies beside it."""
+    folder = TMP / "command/ended"
+    for name in ("TERM", "INT", "HUP", "KILL"):
+        words, _, out = writer("film", folder)
+        program = subprocess.Popen([*words[:-1], "60"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=CLEAN)
+        end = time.time() + 60
+        # ffmpeg has started once there is something in the file.
+        while not any(p.stat().st_size for p in folder.glob(".e3d-*")) and time.time() < end and program.poll() is None:
+            time.sleep(0.02)
+        during = listing(folder) - {"out"}, out.read_bytes()[:10]
+        program.send_signal(getattr(signal, "SIG" + name))
+        code = program.wait(60)
+        left = settled(folder, {"out"})
+        good = len(during[0]) == 1 and during[1] == b"before" == out.read_bytes() and code == -getattr(signal, "SIG" + name) and left == {"out"}
+        yield name, None if good else f"exit {code}, during it {during}, left {left}"
+
+
+def places():
+    """What cannot be replaced by another file is written as it is."""
+    folder = TMP / "command/places"
+    words, _, out = writer("draw", folder)
+    to = lambda place, **more: subprocess.run([place if w == out else w for w in words], capture_output=True, env=CLEAN, timeout=60, **more)
+    png = b"\x89PNG"
+    out.chmod(0o640)
+    yield "a file keeps its mode", None if to(out).returncode == 0 and out.stat().st_mode & 0o777 == 0o640 and out.read_bytes()[:4] == png else oct(out.stat().st_mode)
+    out.write_text("before")
+    out.chmod(0o440)
+    got = to(out)
+    yield "a file that is read-only stays", None if got.returncode == 1 and out.read_text() == "before" else f"exit {got.returncode}"
+    out.chmod(0o640)
+    for name, target in {"a link to a file": "out", "a link to a file that is not there yet": "new"}.items():
+        link = folder / f"link to {target}"
+        link.symlink_to(target)
+        got = to(link)
+        yield name, None if got.returncode == 0 and link.is_symlink() and (folder / target).read_bytes()[:4] == png else f"exit {got.returncode}: {got.stderr}"
+    got = to("/dev/stdout")
+    yield "/dev/stdout, a pipe", None if got.returncode == 0 and got.stdout[:4] == png and got.stdout.endswith(b'{"ok":true}\n') else f"exit {got.returncode}: {got.stdout[:20]}"
+    with open(folder / "shell", "wb") as file:
+        got = subprocess.run([*words[:4], "/dev/stdout", *words[5:]], stdout=file, stderr=subprocess.PIPE, env=CLEAN)
+    yield "/dev/stdout, a file", None if got.returncode == 0 and b"PNG" in (folder / "shell").read_bytes()[:8] else f"exit {got.returncode}: {got.stderr}"
+    got = to("/dev/null")
+    yield "/dev/null", None if got.returncode == 0 and Path("/dev/null").is_char_device() else f"exit {got.returncode}: {got.stderr}"
+    os.mkfifo(folder / "pipe")
+    reader = subprocess.Popen(["/bin/cat", folder / "pipe"], stdout=subprocess.PIPE)
+    got = to(folder / "pipe")
+    yield "a named pipe", None if got.returncode == 0 and reader.communicate(timeout=60)[0][:4] == png else f"exit {got.returncode}: {got.stderr}"
+    want = {"out", "new", "link to out", "link to new", "shell", "pipe"}
+    yield "nothing beside them", None if settled(folder, want) == want else f"{listing(folder)}"
+
+
 def checks():
     (TMP / "command").mkdir(parents=True, exist_ok=True)
     yield "make install puts a program that works in a folder", "program", install()
     yield "the package of cargo holds only what is needed", "program", package()
     yield "a broken texture does not spoil the rest of a session", "program", broken_texture()
+    yield "a file is whole or as it was, and nothing is beside it", "own", whole()
+    yield "a film that is ended leaves the one before", "own", film_ended()
+    yield "links, pipes and devices as places to write", "own", places()
     yield "packed for macOS", "spec", pack(MAC)
     yield "packed for Linux, which is not run here", "spec", pack(LINUX)
