@@ -297,6 +297,46 @@ time target/release/e3d draw $S/FlightHelmet/glTF/FlightHelmet.gltf -o tmp/fligh
 - **Right:** about 0.6 seconds for 94,722 triangles on one core, most of it for reading and decoding the textures. The fixed measure of this run, 100,000 triangles at 640x400, takes about 75 ms of processor time a picture. Its limit is 250 ms.
 - **Broken:** several seconds on a quiet machine.
 
+### 18. Draw the same picture on the GPU
+
+```sh
+time target/release/e3d draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/one.png --threads 1
+time target/release/e3d draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/gpu.png --gpu
+target/release/e3d compare tmp/one.png tmp/gpu.png
+```
+
+![Two times, 3.58 and 0.94 seconds, then a report with a mean of 0.0001 and a largest value of 0.1006](docs/walkthrough/24-gpu.svg)
+
+*The three commands in sh, 90 columns. A rendering of the program's real output, not a photograph of a window.* *The first picture is drawn by one core, the second by the GPU.*
+
+- **Right:** the mean is 0.0001, so no eye tells the two pictures apart. The report still says "different", since a few pixels at edges are. The GPU needs less than a second, one core more than three. In a second run the GPU took 0.55 seconds.
+- **Broken:** a mean above 0.001, or a GPU that is slower than one core here.
+
+The gain is in the drawing. Reading the file, decoding the textures, starting the GPU and writing the PNG take their time as well. So a small picture is faster without `--gpu`, when all cores draw it. These are milliseconds for the whole command, measured on this Mac at a load of about 8:
+
+| model and size | one core | all cores | GPU |
+|---|---|---|---|
+| CesiumMan, 640x400 | 49 | 27 | 67 |
+| CesiumMan, 3840x2160 | 852 | 203 | 167 |
+| Sponza, 640x400 | 324 | 150 | 280 |
+| Sponza, 1920x1080 | 1088 | 268 | 355 |
+| Sponza, 3840x2160 | 2995 | 715 | 587 |
+
+Use `--gpu` for `view` in a large pane, for films and for very large pictures. On a Mac without a GPU that Metal can use, the command writes nothing and says one line: `there is no GPU that Metal can use`. We could not show that here.
+
+### 19. Watch a large pane on the GPU
+
+Make the pane as large as your screen, then type:
+
+```sh
+target/release/e3d view scenes/street.scene --gpu --size 1920x1080
+```
+
+It looks like the picture of step 1, with finer edges, and has the same keys. Without `--size`, `view` draws at most 640x400 pixels and the terminal enlarges them.
+
+- **Right:** it moves evenly at 30 pictures a second. A pseudo-terminal of 1920x1100 pixels counted 30.2, and 23.3 without `--gpu`.
+- **Broken:** it jerks on a quiet machine, or it looks other than without `--gpu`.
+
 ## Try it on your own things
 
 Start with `check` on a model of your own:

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="791" height="392" viewBox="0 0 791 392" font-family="Menlo, ui-monospace, monospace" font-size="14"><title>time target/release/e3d draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/one.png --threads 1; echo; time target/release/e3d draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/gpu.png --gpu; echo; target/release/e3d compare tmp/one.png tmp/gpu.png</title><rect width="100%" height="100%" rx="8" fill="#0a0612"/>
+<text x="32.86" y="29.5" fill="#29c979" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">●</text>
+<text x="49.72" y="29.5" fill="#b82cff" textLength="92.73" lengthAdjust="spacingAndGlyphs" xml:space="preserve">tmp/one.png</text>
+<text x="150.88" y="29.5" fill="#969696" textLength="75.87" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1920x1080</text>
+<text x="16.00" y="65.5" fill="#e6e6e6" textLength="33.72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">real</text>
+<text x="66.58" y="65.5" fill="#e6e6e6" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  0m3.580s</text>
+<text x="16.00" y="83.5" fill="#e6e6e6" textLength="33.72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">user</text>
+<text x="66.58" y="83.5" fill="#e6e6e6" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  0m3.478s</text>
+<text x="16.00" y="101.5" fill="#e6e6e6" textLength="25.29" lengthAdjust="spacingAndGlyphs" xml:space="preserve">sys</text>
+<text x="66.58" y="101.5" fill="#e6e6e6" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  0m0.085s</text>
+<text x="32.86" y="137.5" fill="#29c979" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">●</text>
+<text x="49.72" y="137.5" fill="#b82cff" textLength="92.73" lengthAdjust="spacingAndGlyphs" xml:space="preserve">tmp/gpu.png</text>
+<text x="150.88" y="137.5" fill="#969696" textLength="75.87" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1920x1080</text>
+<text x="16.00" y="173.5" fill="#e6e6e6" textLength="33.72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">real</text>
+<text x="66.58" y="173.5" fill="#e6e6e6" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  0m0.940s</text>
+<text x="16.00" y="191.5" fill="#e6e6e6" textLength="33.72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">user</text>
+<text x="66.58" y="191.5" fill="#e6e6e6" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  0m0.751s</text>
+<text x="16.00" y="209.5" fill="#e6e6e6" textLength="25.29" lengthAdjust="spacingAndGlyphs" xml:space="preserve">sys</text>
+<text x="66.58" y="209.5" fill="#e6e6e6" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  0m0.137s</text>
+<rect x="33" width="109" y="232" height="18" fill="#370d4d"/>
+<text x="32.86" y="245.5" fill="#b82cff" textLength="109.59" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> e3d compare </text>
+<text x="150.88" y="245.5" fill="#b82cff" textLength="522.66" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+<text x="681.97" y="245.5" fill="#969696" textLength="75.87" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1920x1080</text>
+<text x="32.86" y="281.5" fill="#fbb729" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">▲</text>
+<text x="41.29" y="281.5" fill="#e6e6e6" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> different</text>
+<text x="32.86" y="299.5" fill="#969696" textLength="42.15" lengthAdjust="spacingAndGlyphs" xml:space="preserve">first</text>
+<text x="91.87" y="299.5" fill="#e6e6e6" textLength="101.16" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> tmp/one.png</text>
+<text x="32.86" y="317.5" fill="#969696" textLength="50.58" lengthAdjust="spacingAndGlyphs" xml:space="preserve">second</text>
+<text x="91.87" y="317.5" fill="#e6e6e6" textLength="101.16" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> tmp/gpu.png</text>
+<text x="32.86" y="353.5" fill="#969696" textLength="33.72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">mean</text>
+<text x="91.87" y="353.5" fill="#e6e6e6" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 0.0001</text>
+<text x="159.31" y="353.5" fill="#969696" textLength="590.10" lengthAdjust="spacingAndGlyphs" xml:space="preserve">──────────────────────────────────────────────────────────────────────</text>
+<text x="32.86" y="371.5" fill="#969696" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve">largest</text>
+<text x="91.87" y="371.5" fill="#e6e6e6" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> 0.1006</text>
+<text x="159.31" y="371.5" fill="#b82cff" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━</text>
+<text x="218.32" y="371.5" fill="#969696" textLength="531.09" lengthAdjust="spacingAndGlyphs" xml:space="preserve">───────────────────────────────────────────────────────────────</text>
+</svg>

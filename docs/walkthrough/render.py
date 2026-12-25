@@ -31,6 +31,7 @@ SHOTS = [
     ("21-plain", 90, 0, f"{E3D} at scenes/street.scene 300 105 | cat; NO_COLOR=1 {E3D} check $S/Duck/glTF/Duck.gltf"),
     ("22-halves", 80, 26, f"TERM=xterm-256color {E3D} view scenes/street.scene", [2.5, " ", 0.6]),
     ("23-time", 90, 0, f"time {E3D} draw $S/FlightHelmet/glTF/FlightHelmet.gltf -o tmp/flight.png --threads 1"),
+    ("24-gpu", 90, 0, f"time {E3D} draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/one.png --threads 1; echo; time {E3D} draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/gpu.png --gpu; echo; {E3D} compare tmp/one.png tmp/gpu.png"),
 ]
 
 
