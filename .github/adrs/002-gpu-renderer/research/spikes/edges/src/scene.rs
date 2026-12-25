@@ -93,3 +93,47 @@ impl Scene {
         out
     }
 
+    /// Notes how a part is cut out, and gives the number of the note.
+    fn cut(&mut self, part: usize, file: &File) -> usize {
+        let material = self.shapes.parts[part].material.clone();
+        let Alpha::Mask(least) = material.alpha else { return 0 };
+        let mut cut = [(least as f32).to_bits(), 0, 0, 0, 0, 0, 0, 0];
+        let bytes = material.base_texture.as_ref().and_then(|t| Some((t, file.image(t.picture.number)?)));
+        // A JPEG has no alpha.
+        if let Some((texture, bytes)) = bytes.filter(|(_, b)| !b.starts_with(b"\xff\xd8")) {
+            let (width, height, alphas) = alphas(bytes);
+            let wrap = texture.wrap.map(|w| match w {
+                Wrap::Repeat => 0,
+                Wrap::Mirror => 1,
+                Wrap::Clamp => 2,
+            });
+            cut = [cut[0], self.alphas.len() as u32, width, height, wrap[0], wrap[1], texture.nearest as u32, 1];
+            self.alphas.extend(alphas);
+        }
+        self.cuts.push(cut);
+        self.cuts.len() - 1
+    }
+}
+
+/// `Picture` keeps its texels to itself, so the file is decoded once more, as in src/draw/texture.rs.
+fn alphas(bytes: &[u8]) -> (u32, u32, Vec<f32>) {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND);
+    let mut reader = decoder.read_info().unwrap();
+    let mut data = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut data).unwrap();
+    let (channels, wide) = (info.color_type.samples(), info.bit_depth == png::BitDepth::Sixteen);
+    let alpha = |texel: &[u8]| match (channels, wide) {
+        (1 | 3, _) => 1.0,
+        (n, false) => texel[n - 1] as f32 / 255.0,
+        (n, true) => u16::from_be_bytes([texel[n * 2 - 2], texel[n * 2 - 1]]) as f32 / 65535.0,
+    };
+    (info.width, info.height, data[..info.buffer_size()].chunks_exact(channels * if wide { 2 } else { 1 }).map(alpha).collect())
+}
+
+/// As `Texture::moved`, which is private.
+pub fn moved(texture: &Texture, [u, v]: [f64; 2]) -> [f64; 2] {
+    let (sin, cos) = texture.turn.sin_cos();
+    let (u, v) = (u * texture.scale[0], v * texture.scale[1]);
+    [cos * u + sin * v + texture.offset[0], cos * v - sin * u + texture.offset[1]]
+}
