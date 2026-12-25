@@ -170,9 +170,6 @@ impl Options {
     fn on_gpu<T>(&self, tree: &Tree, globals: &[DMat4], smooth: usize, mixed: bool, work: impl FnOnce(&Ask) -> Result<T, String>) -> Result<T, String> {
         let shapes = Shapes::of(tree, globals);
         let view = self.view(tree, globals, &shapes)?.turned(&shapes, self.turned);
-        if mixed && shapes.parts.iter().any(|p| p.material.alpha == read::Alpha::Blend) {
-            return Err("the GPU cannot draw see-through surfaces yet".into());
-        }
         let lights = Lights::of(tree, globals, view.forward, self.ambient);
         work(&Ask { shapes: &shapes, view: &view, lights: &lights, ground: self.grounds(), exposure: self.exposure, size: [self.width, self.height], smooth })
     }
