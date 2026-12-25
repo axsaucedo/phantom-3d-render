@@ -102,3 +102,59 @@ fn answer(gpu: &Gpu, path: &str, asked: &Asked) -> Result<String, String> {
     ))
 }
 
+/// What the steps say about the samples that were judged.
+#[derive(Default)]
+struct Found {
+    odd: usize,
+    depth: (usize, f64),
+    aside: (usize, f64),
+    left: Vec<String>,
+}
+
+impl Found {
+    fn add(&mut self, other: &Other, step: Step, depth: f64) {
+        let grow = |to: &mut (usize, f64), by: f64| *to = (to.0 + 1, to.1.max(by));
+        match step {
+            Step::Depth(d) => grow(&mut self.depth, d),
+            Step::Aside(d) => grow(&mut self.aside, d),
+            Step::Nothing => {}
+        }
+        // The step of a corner that is rounded to 1/256 of a pixel, and as much again.
+        if step == Step::Nothing || matches!(step, Step::Aside(d) if d > 1.0 / 256.0) {
+            self.left.push(format!(r#"{{"at":{:?},"gpu":{},"soft":{},"step":{},"depth":"{depth:.1e}"}}"#, other.at, word(other.gpu), word(other.soft), if let Step::Aside(d) = step { d } else { 9.0 }));
+        }
+    }
+
+    fn json(&self) -> String {
+        let left = self.left.iter().take(4).cloned().collect::<Vec<_>>().join(",");
+        format!(
+            r#""copy_wrong":{},"by_depth":[{},{:.2e}],"by_step":[{},{:.5}],"left":{},"which":[{left}]"#,
+            self.odd, self.depth.0, self.depth.1, self.aside.0, self.aside.1, self.left.len()
+        )
+    }
+}
+
+fn word(face: Option<usize>) -> String {
+    face.map_or("null".into(), |f| f.to_string())
+}
+
+/// Samples that see through a closed shape without dents: in a row, nothing between the first and the last that is hit.
+fn holes(hit: &[bool], width: usize) -> usize {
+    let inside = |row: &[bool]| match (row.iter().position(|h| *h), row.iter().rposition(|h| *h)) {
+        (Some(a), Some(b)) => row[a..b].iter().filter(|h| !**h).count(),
+        _ => 0,
+    };
+    hit.chunks(width.max(1)).map(inside).sum()
+}
+
+fn main() {
+    let gpu = Gpu::new().unwrap_or_else(|e| {
+        eprintln!("edges: {e}");
+        std::process::exit(1)
+    });
+    for line in std::io::stdin().lines() {
+        let words = words(&line.unwrap()).unwrap();
+        let asked = pairs(&words[1..]).unwrap().into_iter().collect();
+        println!("{}", answer(&gpu, &words[0], &asked).unwrap_or_else(|e| format!(r#"{{"error":{e:?}}}"#)));
+    }
+}
