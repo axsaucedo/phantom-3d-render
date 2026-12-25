@@ -1,9 +1,10 @@
 //! Draws a scene on the GPU: blocks that are packed at once, tiles of them, and short pieces of work, since the same GPU draws the owner's screen.
 
 use super::metal::{Buffer, Metal, Target};
-use super::pack::{Block, Faces, Four, Part, cut_by, flat_scale};
+use super::pack::{Block, Faces, Four, Part, flat_scale, four, lamps, wanted};
+use crate::draw::light::Lights;
 use crate::draw::shapes::{Drawn, Shapes};
-use crate::draw::texture::Picture;
+use crate::draw::texture::{Picture, Texture, linear};
 use crate::draw::view::View;
 use glam::DVec3;
 use std::cell::RefCell;
@@ -13,20 +14,26 @@ use std::sync::Arc;
 /// Samples along a side: what 32 bits can count well enough, and what is drawn at once.
 const BLOCK: usize = 16384;
 const TILE: usize = 2048;
-/// The most triangles in a piece of work, and the most samples that they may cover together. No clock has a say, so the same command gives the same bytes.
+/// The most triangles in a piece of work, the most samples that they may cover together, and the most lamps on samples in a piece of light, where the
+/// textures count as 8 lamps. No clock has a say, so the same command gives the same bytes.
 const TRIANGLES: usize = 500_000;
 const SAMPLES: f64 = 64e6;
+const LAMPS: usize = 40_000_000;
 /// The flag of a picture that cannot be decoded, as in draw.metal.
 const BROKEN: u32 = 16;
+/// What the GPU works out, by the names of `raw` and in the order of draw.metal. The rest is worked out here from the depth.
+const TERMS: [&str; 8] = ["normal", "base", "metal", "rough", "diffuse", "specular", "emit", "light"];
 
 pub struct Ask<'a> {
     pub shapes: &'a Shapes,
     pub view: &'a View,
+    pub lights: &'a Lights,
+    /// The light at the top and at the bottom where nothing is.
+    pub ground: [DVec3; 2],
+    pub exposure: f64,
+    /// In pixels, and how many samples each has along a side.
     pub size: [usize; 2],
-    /// Also the direction after smoothing and normal map.
-    pub normals: bool,
-    /// Only this pixel, as it is in the whole picture.
-    pub only: Option<[usize; 2]>,
+    pub smooth: usize,
 }
 
 /// The surface at a pixel.
@@ -35,7 +42,8 @@ pub struct Seen<'a> {
     pub distance: f64,
     pub position: DVec3,
     pub face: DVec3,
-    pub normal: [f32; 3],
+    /// What the GPU worked out, if it did.
+    pub term: [f32; 3],
 }
 
 /// `Tile` in draw.metal.
@@ -48,12 +56,41 @@ struct Tile {
     shift: [f32; 2],
     origin: [u32; 2],
     wide: u32,
-    normals: u32,
+    smooth: u32,
+    axes: [Four; 3],
+    lens: Four,
+    ground: Four,
+    step: Four,
+    show: u32,
+    lamps: u32,
+    none: [u32; 2],
+}
+
+/// The kernels of light.metal.
+const KERNELS: [&str; 2] = ["terms", "picture"];
+
+/// What is wanted of the samples.
+#[derive(Clone, Copy)]
+enum Want<'a> {
+    /// Terms of all pixels, or of one.
+    Terms(&'a [String], Option<[usize; 2]>),
+    Picture,
+}
+
+/// A part of a tile that is done: where its first sample is in the picture and in the tile, and how many columns and rows it has.
+struct Done<'t> {
+    from: [usize; 2],
+    origin: [usize; 2],
+    area: [usize; 2],
+    target: &'t Target,
+    faces: &'t Faces,
 }
 
 /// What stays from one picture to the next. Triangles do not, since they would grow stale.
 struct Gpu {
     metal: Metal,
+    /// From stored colours to linear light, for 8 bits and then for 16.
+    curve: Buffer,
     texels: Buffer,
     pictures: Vec<Loaded>,
 }
@@ -61,26 +98,55 @@ struct Gpu {
 /// A picture and where it is in `Gpu::texels`, or why it is not. It is held, so no other can take its place in memory.
 type Loaded = (Arc<Picture>, Result<[u32; 4], String>);
 
-/// Gives `each` the column and the row of every pixel that sees something, in any order.
-pub fn surfaces<'a>(ask: &Ask<'a>, each: impl FnMut([usize; 2], Seen<'a>)) -> Result<(), String> {
-    thread_local!(static KEPT: RefCell<Option<Gpu>> = const { RefCell::new(None) });
-    KEPT.with_borrow_mut(|kept| {
-        let gpu = match kept {
-            Some(gpu) => gpu,
-            None => kept.insert(Gpu::new()?),
-        };
-        gpu.surfaces(ask, each)
+thread_local!(static KEPT: RefCell<Option<Gpu>> = const { RefCell::new(None) });
+
+fn with<T>(work: impl FnOnce(&mut Gpu) -> Result<T, String>) -> Result<T, String> {
+    KEPT.with_borrow_mut(|kept| match kept {
+        Some(gpu) => work(gpu),
+        None => work(kept.insert(Gpu::new()?)),
     })
+}
+
+/// Gives `each` the number of a term in `show`, and the column and the row of a pixel that sees something, in any order. `only` asks for one pixel.
+pub fn surfaces<'a>(ask: &Ask<'a>, show: &[String], only: Option<[usize; 2]>, mut each: impl FnMut(usize, [usize; 2], Seen<'a>)) -> Result<(), String> {
+    with(|gpu| {
+        gpu.tiles(ask, Want::Terms(show, only), |term, done| {
+            for (x, y) in (0..done.area[1]).flat_map(|y| (0..done.area[0]).map(move |x| (x, y))) {
+                let at = [done.from[0] + x, done.from[1] + y];
+                if let Some(seen) = seen(ask, done, (done.origin[1] + y) * done.target.row + done.origin[0] + x, at) {
+                    each(term, at, seen);
+                }
+            }
+        })
+    })
+}
+
+/// Red, green and blue of each pixel.
+pub fn picture(ask: &Ask) -> Result<Vec<u8>, String> {
+    let mut out = vec![0; ask.size[0] * ask.size[1] * 3];
+    with(|gpu| {
+        gpu.tiles(ask, Want::Picture, |_, done| {
+            let ([x, y], [width, height], row) = (done.from.map(|n| n / ask.smooth), done.area.map(|n| n / ask.smooth), done.target.row / ask.smooth);
+            for i in 0..height {
+                let to = &mut out[((y + i) * ask.size[0] + x) * 3..][..width * 3];
+                for (to, word) in to.chunks_exact_mut(3).zip(&done.target.out()[i * row..]) {
+                    to.copy_from_slice(&word.to_le_bytes()[..3]);
+                }
+            }
+        })
+    })?;
+    Ok(out)
 }
 
 impl Gpu {
     fn new() -> Result<Gpu, String> {
-        let mut source = include_str!("draw.metal").to_string();
+        let mut source = concat!(include_str!("draw.metal"), include_str!("light.metal")).to_string();
         while let Some((before, (name, after))) = source.split_once("FAULT(").and_then(|(b, a)| Some((b, a.split_once(')')?))) {
             source = format!("{before}{}{after}", crate::fault(&format!("gpu_{name}")));
         }
-        let metal = Metal::new(&source)?;
-        Ok(Gpu { texels: metal.buffer::<u32>(&[])?, metal, pictures: vec![] })
+        let metal = Metal::new(&source, KERNELS)?;
+        let curve: Vec<f32> = [255, 65535].iter().flat_map(|most| (0..=*most).map(|i| linear(f64::from(i) / f64::from(*most)) as f32)).collect();
+        Ok(Gpu { curve: metal.buffer(&curve)?, texels: metal.buffer::<u32>(&[])?, metal, pictures: vec![] })
     }
 
     /// Brings the pictures to the GPU, if they are not the ones that are there.
@@ -95,96 +161,134 @@ impl Gpu {
         Ok(())
     }
 
-    fn surfaces<'a>(&mut self, ask: &Ask<'a>, mut each: impl FnMut([usize; 2], Seen<'a>)) -> Result<(), String> {
-        let (shapes, view) = (ask.shapes, ask.view);
-        let mut wanted: Vec<Arc<Picture>> = vec![];
-        for m in shapes.parts.iter().map(|p| &p.material) {
-            for texture in cut_by(m).into_iter().chain(m.normal_texture.as_ref().filter(|_| ask.normals)) {
-                if !wanted.iter().any(|w| Arc::ptr_eq(w, &texture.picture)) {
-                    wanted.push(texture.picture.clone());
-                }
+    /// Draws the picture and gives `done` each tile, for each term that is wanted.
+    fn tiles(&mut self, ask: &Ask, want: Want, mut done: impl FnMut(usize, &Done)) -> Result<(), String> {
+        let shapes = ask.shapes;
+        let shows = |names: &[&str]| if let Want::Terms(show, _) = want { show.iter().any(|n| names.contains(&n.as_str())) } else { true };
+        let (painted, bent) = (shows(&TERMS[1..]), shows(&["normal", "diffuse", "specular", "light"]));
+        let mut pictures: Vec<Arc<Picture>> = vec![];
+        for texture in shapes.parts.iter().flat_map(|p| wanted(&p.material, painted, bent)).flatten() {
+            if !pictures.iter().any(|p| Arc::ptr_eq(p, &texture.picture)) {
+                pictures.push(texture.picture.clone());
             }
         }
-        self.load(wanted)?;
-        let place = |texture: &crate::draw::texture::Texture| {
+        self.load(pictures)?;
+        let place = |texture: &Texture| {
             let number = self.pictures.iter().position(|(p, _)| Arc::ptr_eq(p, &texture.picture)).expect("all are loaded");
             (self.pictures[number].1.clone().unwrap_or([0, 0, 0, BROKEN]), number)
         };
         let (mut parts, mut uv, mut colors) = (vec![], vec![], vec![]);
         for part in &shapes.parts {
             let firsts: Vec<usize> = part.uv.iter().map(|set| (uv.len(), uv.extend_from_slice(set)).0).collect();
-            parts.push(Part::new(part, ask.normals, &firsts, colors.len(), place));
+            parts.push(Part::new(part, wanted(&part.material, painted, bent), &firsts, colors.len(), place));
             colors.extend_from_slice(&part.colors);
         }
-        let bend = |i: usize| {
-            let [normal, tangent] = [shapes.normals[i], shapes.tangents[i]].map(DVec3::normalize_or_zero);
-            [normal.extend(0.0).as_vec4().to_array(), tangent.extend(shapes.hands[i]).as_vec4().to_array()]
-        };
-        let bends: Vec<[Four; 2]> = (0..if ask.normals { shapes.points.len() } else { 0 }).map(bend).collect();
+        let bend = |i: usize| [four(shapes.normals[i].normalize_or_zero(), 0.0), four(shapes.tangents[i].normalize_or_zero(), shapes.hands[i])];
+        let bends: Vec<[Four; 2]> = (0..if bent { shapes.points.len() } else { 0 }).map(bend).collect();
         let (parts, uv, colors, bends) = (self.metal.buffer(&parts)?, self.metal.buffer(&uv)?, self.metal.buffer(&colors)?, self.metal.buffer(&bends)?);
+        let lamps = self.metal.buffer(&lamps(ask.lights, ask.view))?;
 
-        for from in corners(ask.size, BLOCK).filter(|from| holds(*from, BLOCK, ask.only)) {
-            let block = Block { from, size: [0, 1].map(|i| (ask.size[i] - from[i]).min(BLOCK)), whole: ask.size };
-            let faces = block.faces(shapes, view);
+        let (whole, side) = (ask.size.map(|s| s * ask.smooth), BLOCK / ask.smooth * ask.smooth);
+        let only = if let Want::Terms(_, only) = want { only } else { None };
+        for from in corners(whole, side).filter(|from| holds(*from, side, only)) {
+            let block = Block { from, size: [0, 1].map(|i| (whole[i] - from[i]).min(side)), whole };
+            let faces = block.faces(shapes, ask.view);
             let (tris, corners, numbers) = (self.metal.buffer(&faces.tris)?, self.metal.buffer(&faces.corners)?, self.metal.buffer(&faces.numbers)?);
-            let buffers = [&tris, &parts, &uv, &colors, &self.texels, &bends, &corners, &numbers];
-            self.block(ask, &block, &faces, &buffers, &mut each)?;
+            let buffers = [&tris, &parts, &uv, &colors, &self.texels, &bends, &self.curve, &lamps, &corners, &numbers];
+            self.block(ask, want, &block, &faces, &buffers, &mut done)?;
         }
         Ok(())
     }
 
-    fn block<'a>(&self, ask: &Ask<'a>, block: &Block, faces: &Faces, buffers: &[&Buffer; 8], each: &mut impl FnMut([usize; 2], Seen<'a>)) -> Result<(), String> {
-        let (view, size) = (ask.view, block.size.map(|s| s.min(TILE)));
-        let mut target = self.metal.target(size, ask.normals, self.pictures.len())?;
+    fn block(&self, ask: &Ask, want: Want, block: &Block, faces: &Faces, buffers: &[&Buffer; 10], done: &mut impl FnMut(usize, &Done)) -> Result<(), String> {
+        let side = TILE / ask.smooth * ask.smooth;
+        let size = block.size.map(|s| s.min(side));
+        let (show, only) = if let Want::Terms(show, only) = want { (show, only.map(|p| [p[0] - block.from[0], p[1] - block.from[1]])) } else { (&[][..], None) };
+        let show: Vec<u32> = show.iter().map(|name| TERMS.iter().position(|t| t == name).map_or(0, |i| i as u32 + 1)).collect();
+        let room = if matches!(want, Want::Picture) {
+            1
+        } else if show.iter().any(|s| *s > 0) {
+            3
+        } else {
+            0
+        };
+        let mut target = self.metal.target(size, room, self.pictures.len())?;
         let pieces = pieces(&faces.samples, (size[0] * size[1]) as f64);
-        // Where every picture is whole and no normal is asked for, there is nothing to work out.
-        let terms = ask.normals || self.pictures.iter().any(|p| p.1.is_err());
-        let only = ask.only.map(|p| [p[0] - block.from[0], p[1] - block.from[1]]);
-        for (number, from) in corners(block.size, TILE).enumerate().filter(|(_, from)| holds(*from, TILE, only)) {
+        let broken = self.pictures.iter().any(|p| p.1.is_err());
+        for (number, from) in corners(block.size, side).enumerate().filter(|(_, from)| holds(*from, side, only)) {
             // One pixel is drawn like the whole tile, so it sees what it sees there, but no other is asked about.
             let (origin, area) = match only {
                 Some(p) => ([p[0] - from[0], p[1] - from[1]], [1, 1]),
-                None => ([0, 0], [0, 1].map(|i| (block.size[i] - from[i]).min(TILE))),
+                None => ([0, 0], [0, 1].map(|i| (block.size[i] - from[i]).min(side))),
             };
-            let tile = self.tile(ask, block, from, size, origin, target.row);
+            let mut tile = tile(ask, block, from, size, target.row);
             // The larger depth is the nearer one, but not in a flat view.
-            let smaller = view.flat != crate::fault("gpu_farther");
+            let smaller = ask.view.flat != crate::fault("gpu_farther");
             for (i, piece) in pieces.iter().enumerate().filter(|_| number != 1 || !crate::fault("gpu_tile")) {
                 self.metal.fill(&mut target, &tile, buffers, piece.clone(), i == 0, smaller)?;
             }
-            if terms {
-                self.metal.terms(&mut target, &tile, &buffers[..6], area)?;
+            let mut give = |term, target: &Target| done(term, &Done { from: [0, 1].map(|i| block.from[i] + from[i] + origin[i]), origin, area, target, faces });
+            if matches!(want, Want::Picture) {
+                self.light(1, &mut target, &mut tile, buffers, origin, area)?;
+                give(0, &target);
             }
-            let at = |x: usize, y: usize| [block.from[0] + from[0] + x, block.from[1] + from[1] + y];
-            for (x, y) in (origin[1]..origin[1] + area[1]).flat_map(|y| (origin[0]..origin[0] + area[0]).map(move |x| (x, y))) {
-                if let Some(seen) = seen(ask, faces, &target, y * target.row + x, at(x, y)) {
-                    each(at(x, y), seen);
+            for (term, show) in show.iter().enumerate() {
+                tile.show = *show;
+                // Without a term there is only to see which broken pictures are needed, and once is enough.
+                if *show > 0 || broken && term == 0 {
+                    self.light(0, &mut target, &mut tile, buffers, origin, area)?;
                 }
+                give(term, &target);
             }
         }
         let broken = target.marks().iter().zip(&self.pictures).find_map(|(mark, (picture, place))| Some((picture.number, place.as_ref().err().filter(|_| *mark > 0)?)));
         broken.map_or(Ok(()), |(number, why)| Err(format!("image {number} cannot be decoded: {why}")))
     }
 
-    fn tile(&self, ask: &Ask, block: &Block, from: [usize; 2], size: [usize; 2], origin: [usize; 2], row: usize) -> Tile {
-        let (view, [x, y], [w, h], [wide, high]) = (ask.view, from.map(|n| n as f64), size.map(|n| n as f64), block.size.map(|n| n as f64));
-        let depths = if view.flat { [view.near, view.far].map(|z| z * flat_scale(view)) } else { [view.near / view.far, 1.0] };
-        Tile {
-            from: [x as f32, y as f32],
-            depths: depths.map(|d| d as f32),
-            scale: [wide / w, high / h].map(|n| n as f32),
-            shift: [(wide - 2.0 * x - w) / w, (h - high + 2.0 * y) / h].map(|n| n as f32),
-            origin: origin.map(|n| n as u32),
-            wide: row as u32,
-            normals: ask.normals.into(),
+    /// Runs a kernel over a part of a tile, in pieces of some rows.
+    fn light(&self, kernel: usize, target: &mut Target, tile: &mut Tile, buffers: &[&Buffer; 10], [x, y]: [usize; 2], area: [usize; 2]) -> Result<(), String> {
+        // The first counts samples and the second pixels.
+        let side = if kernel == 1 { tile.smooth as usize } else { 1 };
+        let [width, height] = area.map(|n| n / side);
+        let rows = (LAMPS / (area[0] * side * (tile.lamps as usize + 8))).max(1);
+        for row in (0..height).step_by(rows) {
+            tile.origin = [x as u32, (y + row) as u32];
+            self.metal.run(kernel, target, tile, &buffers[..8], [width, rows.min(height - row)])?;
         }
+        Ok(())
+    }
+}
+
+fn tile(ask: &Ask, block: &Block, from: [usize; 2], size: [usize; 2], row: usize) -> Tile {
+    let (view, [x, y], [w, h], [wide, high]) = (ask.view, from.map(|n| n as f64), size.map(|n| n as f64), block.size.map(|n| n as f64));
+    let depths = if view.flat { [view.near, view.far].map(|z| z * flat_scale(view)) } else { [view.near / view.far, 1.0] };
+    let first = [0, 1].map(|i| block.from[i] + from[i]);
+    let (right, up) = view.at(block.whole[0], block.whole[1], first[0], first[1]);
+    let next = 2.0 * view.tall / block.whole[1] as f64;
+    let step = (ask.ground[1] - ask.ground[0]) / ask.size[1] as f64;
+    Tile {
+        from: [x as f32, y as f32],
+        depths: depths.map(|d| d as f32),
+        scale: [wide / w, high / h].map(|n| n as f32),
+        shift: [(wide - 2.0 * x - w) / w, (h - high + 2.0 * y) / h].map(|n| n as f32),
+        origin: [0, 0],
+        wide: row as u32,
+        smooth: ask.smooth as u32,
+        axes: [four(view.right, view.flat.into()), four(view.up, ask.lights.ambient), four(view.forward, if view.flat { 1.0 / flat_scale(view) } else { view.near })],
+        lens: [right, up, next, -next].map(|n| n as f32),
+        ground: four(ask.ground[0] + step * ((first[1] / ask.smooth) as f64 + 0.5), ask.exposure / (ask.smooth * ask.smooth) as f64),
+        step: four(step, 0.0),
+        show: 0,
+        lamps: ask.lights.lamps.len() as u32,
+        none: [0; 2],
     }
 }
 
 /// What the GPU says of a sample, and the rest as in `Frame::surface`.
-fn seen<'a>(ask: &Ask<'a>, faces: &Faces, target: &Target, at: usize, [x, y]: [usize; 2]) -> Option<Seen<'a>> {
-    let (number, depth) = (target.hits()[at * 2].checked_sub(1)? as usize, f64::from(f32::from_bits(target.hits()[at * 2 + 1])));
-    let (shapes, view, (triangle, away)) = (ask.shapes, ask.view, faces.from[number]);
+fn seen<'a>(ask: &Ask<'a>, done: &Done, at: usize, [x, y]: [usize; 2]) -> Option<Seen<'a>> {
+    let [number, depth] = [0, 1].map(|i| done.target.hits()[at * 2 + i]);
+    let (shapes, view, (triangle, away)) = (ask.shapes, ask.view, done.faces.from[number.checked_sub(1)? as usize]);
+    let depth = f64::from(f32::from_bits(depth));
     let depth = if view.flat { depth / flat_scale(view) } else { view.near / depth };
     let triangle = &shapes.triangles[triangle];
     let [a, b, c] = triangle.points.map(|p| shapes.points[p as usize]);
@@ -194,7 +298,7 @@ fn seen<'a>(ask: &Ask<'a>, faces: &Faces, target: &Target, at: usize, [x, y]: [u
         distance: view.distance(x, y, depth),
         position: view.place(x, y, depth),
         face: (b - a).cross(c - a).normalize_or_zero() * if away { -1.0 } else { 1.0 },
-        normal: if ask.normals { [0, 1, 2].map(|i| f32::from_bits(target.terms()[at * 3 + i])) } else { [0.0; 3] },
+        term: [0, 1, 2].map(|i| done.target.out().get(at * 3 + i).map_or(0.0, |n| f32::from_bits(*n))),
     })
 }
 
