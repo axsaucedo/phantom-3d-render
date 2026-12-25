@@ -136,3 +136,57 @@ fn size(bytes: &[u8]) -> (usize, usize, bool) {
     (info.width as usize, info.height as usize, info.bit_depth == png::BitDepth::Sixteen)
 }
 
+/// Everything that changes with the pose or the camera.
+pub struct Pose {
+    pub buffers: [Buffer; 10],
+    pub tris: Vec<Tri>,
+}
+
+pub struct Ask<'a> {
+    pub size: [usize; 2],
+    pub smooth: usize,
+    pub ambient: f64,
+    pub ground: [DVec3; 2],
+    pub on: &'a [&'a str],
+}
+
+pub fn pose(gpu: &Gpu, tree: &Tree, globals: &[DMat4], shapes: &Shapes, view: &View, pictures: &Pictures, ask: &Ask) -> Pose {
+    let (w, h) = ((ask.size[0] * ask.smooth) as f64, (ask.size[1] * ask.smooth) as f64);
+    let wide = view.tall * w / h;
+    // The same grid as in src/draw/fill.rs, so that corners that are written twice stay one.
+    let seen: Vec<DVec3> = shapes.points.iter().map(|p| view.seen(*p)).collect();
+    let far = shapes.points.iter().map(|p| p.distance(view.eye) + view.eye.length()).filter(|d| d.is_finite()).fold(1e-100, f64::max);
+    let grid = (40.0 - far.log2().ceil()).exp2();
+
+    let (mut uv, mut colors, mut parts, mut sets) = (vec![], vec![], vec![], vec![]);
+    for part in &shapes.parts {
+        let m = &part.material;
+        let firsts: Vec<usize> = part.uv.iter().map(|set| (uv.len(), uv.extend_from_slice(set)).0).collect();
+        let tex = textures(m).map(|(texture, color)| {
+            let Some(t) = texture else { return Tex::default() };
+            let key = Arc::as_ptr(&t.picture);
+            let [first, w, h, sixteen] = pictures.places[&key];
+            let set = firsts.get(if ask.on.contains(&"second_uv") { 0 } else { t.set });
+            let flags = 1 | sixteen * 2 | u32::from(t.nearest) * 4 | u32::from(set.is_some()) * 8;
+            // Whole turns of a repeated picture change nothing, and in 64 bits they are taken off without a loss.
+            let offset = [0, 1].map(|i| if matches!(t.wrap[i], Wrap::Clamp) { t.offset[i] } else { t.offset[i].rem_euclid(2.0) });
+            Tex {
+                at: [first, w, h, set.map_or(0, |s| *s as u32)],
+                kind: [flags, way(t.wrap[0]), way(t.wrap[1]), pictures.samplers.get(&(key, color)).copied().unwrap_or(0)],
+                turn: matrix(t, ask.on).map(|x| x as f32),
+                offset: [offset[0] as f32, offset[1] as f32, 0.0, 0.0],
+            }
+        });
+        let cut = if let Alpha::Mask(least) = m.alpha { least as f32 } else { -1.0 };
+        parts.push(Part {
+            base: m.base.map(|c| c as f32),
+            emit: four(m.emit, 0.0),
+            values: [m.metal, m.rough, m.normal_scale, m.occlusion].map(|x| x as f32),
+            cut: [cut, f32::from(m.unlit), 0.0, 0.0],
+            first: [colors.len() as u32, u32::from(!part.colors.is_empty()), part.first, 0],
+            tex,
+        });
+        colors.extend_from_slice(&part.colors);
+        sets.push(m.normal_texture.as_ref().and_then(|t| part.uv.get(t.set)));
+    }
+
