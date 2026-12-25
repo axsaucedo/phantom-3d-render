@@ -140,3 +140,127 @@ def scenes():
     return out
 
 
+# --- the judge ----------------------------------------------------------------------
+
+class judge:
+    """The program of check/gpu/, one for each thread, which stays open."""
+    own, all = threading.local(), []
+
+    def __new__(cls, line):
+        if not hasattr(cls.own, "program"):
+            cls.own.program = subprocess.Popen([JUDGE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            cls.all.append(cls.own.program)
+        cls.own.program.stdin.write(line + "\n")
+        cls.own.program.stdin.flush()
+        return json.loads(cls.own.program.stdout.readline() or '{"error": "the judge ended"}')
+
+    @classmethod
+    def end(cls):
+        for program in cls.all:
+            program.stdin.close()
+            program.wait(60)
+        cls.all, cls.own = [], threading.local()
+
+
+def build():
+    subprocess.run(["cargo", "build", "-q", "--release", "-j", "2", "--manifest-path", ROOT / "check/gpu/Cargo.toml", "--target-dir", ROOT / "target/judge"], check=True)
+
+
+def wrong(name, got):
+    """What is wrong with an answer of the judge, or None."""
+    if "error" in got:
+        return got["error"]
+    hit, least = max(got["hit"], 1), GPU["scenes"][name]
+    say = "; ".join(f"{w['term']} at {w['at'][0]},{w['at'][1]} is {w['by']:.3g} limits off" for w in got["worst"])
+    if got["wrong"] or not got["whole"]:
+        return f"{got['wrong']} samples{'' if got['whole'] else ' and more'} are wrong: {say}"
+    if got["judged"] / hit < least["judged"]:
+        return f"only {got['judged'] / hit:.4f} of the samples can be judged, and {least['judged']} have to be"
+    if got["step"] / hit > GPU["excused"]:
+        return f"{got['step']} of {hit} samples need a step"
+    if got["plane"] / hit > max(GPU["excused"], least.get("plane", 0)):
+        return f"{got['plane']} of {hit} samples have another order in one plane"
+    if picture := got.get("picture"):
+        if picture["wrong"]:
+            return f"{picture['wrong']} pixels are not those of their samples, the worst at {picture['worst']['at']} by {picture['worst']['by']:.3g} limits"
+        # Another order in one plane may change whole areas of the picture.
+        if "plane" in least:
+            return None
+        if picture["near"] / picture["pixels"] < GPU["near"]:
+            return f"only {picture['near'] / picture['pixels']:.4f} of the pixels are within a step of 8 bits"
+        if got["flip"] > GPU["flip"]:
+            return f"the finished picture has a FLIP of {got['flip']:.4f}"
+    return None
+
+
+def ask_scene(scene, show, draw, flag, how=ask):
+    """The real program writes the arrays and the picture, and the judge looks at them."""
+    name, file, options, size, _ = scene
+    folder = OUT / name.replace(" ", "-")
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    lines, smooth = [f'raw "{folder}/raw" show={",".join(show)} size={size} threads=1 {options}{flag}'], f'picture="{folder}/draw.png" smooth=2'
+    if draw := draw and size != SMALL:
+        half = "x".join(str(int(n) // 2) for n in size.split("x"))
+        lines.append(f'draw "{folder}/draw.png" size={half} smooth=2 threads=1 {options}{flag}')
+    if bad := [a["error"] for a in how(file, lines) if "error" in a]:
+        return {"error": bad[0]}
+    got = judge(f'"{file}" size={size} raw="{folder}/raw" {smooth if draw else ""} {options}')
+    if draw and "picture" in got:
+        run("draw", file, "-o", folder / "soft.png", "--size", half, *(f"--{o}" for o in options.split()))
+        got["flip"] = json.loads(run("compare", folder / "soft.png", folder / "draw.png").stdout)["flip"]
+    shutil.rmtree(folder)
+    return got
+
+
+def judged(some, show, draw, flag, how=ask):
+    def one(scene):
+        try:
+            return scene[0], wrong(scene[0], ask_scene(scene, show, draw, flag, how))
+        except Exception as e:
+            return scene[0], f"{type(e).__name__}: {e}"
+
+    with ThreadPoolExecutor(2) as pool:
+        yield from pool.map(one, some)
+
+
+def checks():
+    build()
+    assert set(BUILT) <= {*ARRAYS, "clear", "draw"}, "an unknown word in BUILT"
+    built = BUILT or [*ARRAYS, "clear", "draw"]
+    show, clear, draw = [a for a in ARRAYS if a in built], "clear" in built, "draw" in built
+    every = scenes()
+    every_shown = [s for s in every if clear or not s[4]]
+    # The judge first: what the software renderer itself writes has to be right.
+    yield "the judge passes the software renderer's own arrays", "own", judged([s for s in every if s[3] == "640x400"], ARRAYS, True, "")
+    bad = {"an unknown word": "smoth=2", "an unknown array": f'raw="{ROOT / "check"}"'}
+    file = every[0][1]
+    yield "the judge refuses what it does not know", "own", [(k, None if "error" in judge(f'"{file}" size=8x8 {v}') else "it answers") for k, v in bad.items()]
+    yield "made scenes as the software renderer has them", "own", judged([s for s in every_shown if s[3] == "640x400"], show, draw, " gpu")
+    yield "models as the software renderer has them", "own", judged([s for s in every_shown if s[3] == SMALL], show, draw, " gpu")
+    yield "large models as the software renderer has them", "own", judged([s for s in every_shown if s[3] == LARGE], show, draw, " gpu")
+    judge.end()
+    if set(light.LAYERS) <= set(built):
+        # The same cases as in light.py, with the word gpu in each line.
+        light.ask = lambda file, lines: ask(file, [f"{line} gpu" for line in lines])
+        try:
+            for name, source, cases in light.by_formula():
+                # The broken file is started without a session, so it would only ask the software renderer again.
+                if source != "own":
+                    yield f"GPU: {name}", source, list(cases)
+        finally:
+            light.ask = ask
+
+
+if __name__ == "__main__":
+    build()
+    found = {}
+    for name, file, options, size, _ in scenes():
+        got = judge(f'"{file}" size={size} {options}')
+        if "error" in got:
+            sys.exit(f"{name}: {got['error']}")
+        share = lambda n: n / max(got["hit"], 1)
+        # A step may show a neighbour that is judged no better, so as many samples as may need a step are taken off.
+        found[name] = {"judged": max(math.floor((share(got["judged"]) - GPU["excused"]) * 1000) / 1000, 0)} | ({"plane": math.ceil(share(got["tied"]) * 1000) / 1000} if share(got["tied"]) > GPU["excused"] else {})
+        print(name, got, file=sys.stderr)
+    print(",\n".join(f"   {json.dumps(k)}: {json.dumps(v)}" for k, v in found.items()))

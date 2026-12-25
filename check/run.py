@@ -49,12 +49,14 @@ def main():
         record = args[i + 1]
         del args[i : i + 2]
     every = sorted(p.stem for p in HERE.glob("*.py") if p.stem not in ("run", "tool", "faults", "formulas", "pictures") and not p.stem.startswith("blender_"))
+    # Until gpu.py says that --gpu can show something, it only runs by its name.
+    usual = [t for t in every if t != "gpu" or importlib.import_module("gpu").BUILT]
     if unknown := set(args) - set(every):
         sys.exit(f"no topic {', '.join(sorted(unknown))}; there are {', '.join(every)}")
 
     title("make test")
     total, passed_cases, broken = defaultdict(lambda: [0, 0]), [], 0
-    for topic in args or every:
+    for topic in args or usual:
         start = time.time()
         found = importlib.import_module(topic).checks()
         while True:
