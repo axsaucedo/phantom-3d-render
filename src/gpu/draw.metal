@@ -7,8 +7,12 @@ struct Tile {
     float2 from; float least, most; float2 scale, shift; uint2 origin; uint wide, smooth;
     float4 right, up, forward, lens; // Behind the first three: whether the view is flat, the ambient light, and what turns a depth into metres.
     float4 ground, step;             // The light of the first row where nothing is, with the exposure, and what the next row has more.
-    uint show, lamps, none[2];
+    uint show, lamps, layer, pictures; // Behind the marks of the pictures stand the most layers of a sample, and whether they were not as many as counted.
 };
+// What is filled or lit: the nearest of all, the nearest solid one, or see-through ones from the back. The first of those are counted too.
+enum { ALL, SOLID, FIRST, MORE };
+enum { UNLIT = 1, BLEND = 2 };
+constant uint FINISHED = ~0u; // In place of a number where no layer is left.
 // The planes give the depth and the share of each corner. Behind them stand the two numbers of that sample.
 struct Tri { float4 depth, a, b, c, face, right, top; uint4 ids; };
 struct Tex { uint4 where, kind; float4 turn; float2 offset, none; };
@@ -139,12 +143,19 @@ static float4 corners(thread const Scene &s, device const Part &part, uint3 c, f
     return part.first.y ? mixed(all[c.x], all[c.y], all[c.z], share) : 1;
 }
 
+// The same in every shader to the last bit, since what is as deep as something else is told by it.
+static float deep(device const Tri &t, float3 at) {
+#pragma METAL fp math_mode(safe)
+    return fma(t.depth.x, at.x, fma(t.depth.y, at.y, t.depth.z));
+}
+
 fragment Hit fill(Corner in [[stage_in]], INPUTS) {
     device const Tri &t = tris[in.number];
     float3 at = float3(in.at.xy + tile.from - float2(t.depth.w, t.a.w), 1);
-    float depth = dot(t.depth.xyz, at);
+    float depth = deep(t, at);
     if (!(depth >= tile.least && depth <= tile.most)) discard_fragment();
     device const Part &part = parts[t.ids.w];
+    if (tile.layer == SOLID && part.first.w & BLEND) discard_fragment();
     // One with a broken texture stays, so that the kernel finds it if nothing hides it.
     if (part.least >= 0 && !(part.tex[BASE_MAP].kind.x & BROKEN) && !FAULT(cutoff)) {
         Scene s = SCENE(nullptr);
@@ -153,4 +164,23 @@ fragment Hit fill(Corner in [[stage_in]], INPUTS) {
         if (cut(part, corners(s, part, c, share).w, texel(s, part.tex[BASE_MAP], c, share, false).w, most(part.tex[BASE_MAP]))) discard_fragment();
     }
     return { uint2(in.number + 1, as_type<uint>(depth)), depth };
+}
+
+// The farthest see-through triangle in front of the layer below, or of the solid one. Of two at the same depth the first is in front.
+fragment Hit layer(Corner in [[stage_in]], INPUTS, device const uint2 *hits [[buffer(11)]], device atomic_uint *count [[buffer(12)]], device atomic_uint *marks [[buffer(13)]]) {
+    device const Tri &t = tris[in.number];
+    float depth = deep(t, float3(in.at.xy + tile.from - float2(t.depth.w, t.a.w), 1));
+    uint i = uint(in.at.y) * tile.wide + uint(in.at.x), number = in.number + 1;
+    uint2 below = hits[i];
+    float there = as_type<float>(below.y);
+    bool front = below.x == 0 || (tile.right.w ? depth < there : depth > there) || (depth == there && (FAULT(twins) ? number > below.x : number < below.x));
+    if (FAULT(behind) && tile.layer == FIRST) front = true;
+    if (!(depth >= tile.least && depth <= tile.most && front && below.x != FINISHED)) {
+        discard_fragment();
+    } else if (tile.layer == FIRST) {
+        uint layers = atomic_fetch_add_explicit(&count[i], 1, memory_order_relaxed) + 1;
+        device atomic_uint &most = marks[tile.pictures];
+        if (layers > atomic_load_explicit(&most, memory_order_relaxed)) atomic_fetch_max_explicit(&most, layers, memory_order_relaxed);
+    }
+    return { uint2(number, as_type<uint>(depth)), depth };
 }

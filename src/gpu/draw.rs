@@ -63,7 +63,8 @@ struct Tile {
     step: Four,
     show: u32,
     lamps: u32,
-    none: [u32; 2],
+    layer: u32,
+    pictures: u32,
 }
 
 /// The kernels of light.metal.
@@ -193,7 +194,7 @@ impl Gpu {
         for from in corners(whole, side).filter(|from| holds(*from, side, only)) {
             let block = Block { from, size: [0, 1].map(|i| (whole[i] - from[i]).min(side)), whole };
             let faces = block.faces(shapes, ask.view);
-            let (tris, corners, numbers) = (self.metal.buffer(&faces.tris)?, self.metal.buffer(&faces.corners)?, self.metal.buffer(&faces.numbers)?);
+            let (tris, corners, numbers) = (self.metal.buffer(&faces.tris)?, self.metal.buffer(&faces.strips[0].corners)?, self.metal.buffer(&faces.strips[0].numbers)?);
             let buffers = [&tris, &parts, &uv, &colors, &self.texels, &bends, &self.curve, &lamps, &corners, &numbers];
             self.block(ask, want, &block, &faces, &buffers, &mut done)?;
         }
@@ -213,7 +214,7 @@ impl Gpu {
             0
         };
         let mut target = self.metal.target(size, room, self.pictures.len())?;
-        let pieces = pieces(&faces.samples, (size[0] * size[1]) as f64);
+        let pieces = pieces(&faces.strips[0].samples, (size[0] * size[1]) as f64);
         let broken = self.pictures.iter().any(|p| p.1.is_err());
         for (number, from) in corners(block.size, side).enumerate().filter(|(_, from)| holds(*from, side, only)) {
             // One pixel is drawn like the whole tile, so it sees what it sees there, but no other is asked about.
@@ -280,7 +281,8 @@ fn tile(ask: &Ask, block: &Block, from: [usize; 2], size: [usize; 2], row: usize
         step: four(step, 0.0),
         show: 0,
         lamps: ask.lights.lamps.len() as u32,
-        none: [0; 2],
+        layer: 0,
+        pictures: 0,
     }
 }
 

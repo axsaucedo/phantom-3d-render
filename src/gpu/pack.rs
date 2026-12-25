@@ -58,7 +58,13 @@ pub struct Faces {
     pub tris: Vec<Tri>,
     /// The number of each in `Shapes`, and whether its front looks away.
     pub from: Vec<(usize, bool)>,
-    /// What is filled: three corners for each piece of a triangle, in the clip space of the block, and the number of the triangle.
+    /// All of them, and once more those that are see-through.
+    pub strips: [Strip; 2],
+}
+
+/// What is filled: three corners for each piece of a triangle, in the clip space of the block, and the number of the triangle.
+#[derive(Default)]
+pub struct Strip {
     pub corners: Vec<[f32; 2]>,
     pub numbers: Vec<u32>,
     /// How many samples each piece may cover.
@@ -112,10 +118,12 @@ impl Block {
             }
             let (low, high) = points.iter().fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), p| (low.min(*p), high.max(*p)));
             let samples = (high.min(DVec2::ONE) - low.max(DVec2::NEG_ONE)).max(DVec2::ZERO).element_product() / 4.0 * (self.size[0] * self.size[1]) as f64;
-            for k in 2..points.len() {
-                out.corners.extend([points[0], points[k - 1], points[k]].map(|p| p.as_vec2().to_array()));
-                out.numbers.push(out.tris.len() as u32);
-                out.samples.push(samples);
+            for strip in &mut out.strips[..if part.material.alpha == Alpha::Blend { 2 } else { 1 }] {
+                for k in 2..points.len() {
+                    strip.corners.extend([points[0], points[k - 1], points[k]].map(|p| p.as_vec2().to_array()));
+                    strip.numbers.push(out.tris.len() as u32);
+                    strip.samples.push(samples);
+                }
             }
             out.tris.push(self.tri(view, shapes, triangle, seen, edges, side));
             out.from.push((number, side < 0.0));
@@ -223,7 +231,7 @@ impl Part {
             alpha: [m.base[3] as f32, (m.base[3] - f64::from(m.base[3] as f32)) as f32],
             least: if let Alpha::Mask(least) = m.alpha { least as f32 } else { -1.0 },
             bumps: m.normal_scale as f32,
-            first: [color as u32, u32::from(!part.colors.is_empty()), part.first, m.unlit.into()],
+            first: [color as u32, u32::from(!part.colors.is_empty()), part.first, u32::from(m.unlit) | u32::from(m.alpha == Alpha::Blend) << 1],
             base: four(DVec3::new(m.base[0], m.base[1], m.base[2]), 0.0),
             emit: four(if m.unlit { DVec3::ZERO } else { m.emit }, 0.0),
             more: [m.rough, m.metal, m.occlusion, 0.0].map(|x| x as f32),
