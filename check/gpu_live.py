@@ -251,6 +251,30 @@ def layers():
             yield how + name, f"{far:.2%} of the samples and {pixels:.2%} of the pixels differ" if max(far, pixels) > 0.01 else None if wants is None or np.all(middle == np.float32(wants)) else f"{middle[10, 10]} and not {wants}"
 
 
+def sessions():
+    """Each picture of a session is the same bytes as that of a new process, which hears the same lines and draws only once. Pictures with and without the flag come in turns, so nothing of the one may stay in the other."""
+    duck, truck, helmet, man = (f'file="{shapes.path_of(n)}"' for n in ("Duck", "CesiumMilkTruck", "DamagedHelmet", "CesiumMan"))
+    # Duck, truck and man have one texture each, and take each other's place between two pictures, so the number of textures does not tell them apart.
+    lines = ["add eye camera pos=3,2,5 look=0,0.5,0", "add sun sun turn=-40,30,0 power=2", f"add one model {duck} scale=0.7", "set one pos=0.5,0,0", f"remove one; add two model {truck}", "play two 0", "step 0.3", "step 0.4", "add node node pos=0,1,0 turn=0,50,0",
+             "move two node", f"add three model {helmet} pos=-1.5,0,0", "script three spin speed=90", "step 0.5", f"remove node; add four model {man}", "play four 0", "step 0.6", "remove three", "set sun power=5", "stop four"]
+    size, here = "size=320x200", OUT / "sessions"
+    shutil.rmtree(here, ignore_errors=True)
+    here.mkdir()
+    empty = here / "empty.scene"
+    empty.write_text("")
+    questions = lambda i: [f'draw "{here}/{i}.png" {size} gpu', f'draw "{here}/{i}-soft.png" {size}', f'raw "{here}/{i}" show=depth,normal,base,light {size} gpu']
+    many = ask(empty, [part for i, line in enumerate(lines) for part in (*line.split("; "), *questions(i))])
+    bad = [a for a in many if "error" in a]
+    yield "every line is taken", None if not bad else str(bad[0])
+    for i, line in enumerate(lines):
+        so_far = "; ".join(lines[: i + 1]).split("; ")
+        ask(empty, [*so_far, f'draw "{here}/new.png" {size} gpu'])
+        ask(empty, [*so_far, f'raw "{here}/new" show=depth,normal,base,light {size} gpu'])
+        alike = (here / "new.png").read_bytes() == (here / f"{i}.png").read_bytes()
+        yield line.replace(str(shapes.ASSETS), ""), "draw differs" if not alike else None if held(here / "new") == held(here / str(i)) else "raw differs"
+    yield "the pictures are not all one", None if len({(here / f"{i}.png").read_bytes() for i in range(len(lines))}) > 12 else "nearly all are the same"
+
+
 def memory():
     """A session whose textures come and go stays as large as they are. What is asked is the kernel's own number for what the process holds."""
     helmet, scene = shapes.path_of("DamagedHelmet"), tool.start()
@@ -351,6 +375,7 @@ def checks():
     yield "a broken texture counts for what needs it", "own", needed()
     yield "see-through surfaces where equal numbers decide", "own", layers()
     yield "more lamps than one thread of the GPU takes", "own", lamps()
+    yield "a session draws what a new process draws", "own", sessions()
     yield "the memory of a long session", "own", memory()
     yield "finished pictures", "own", finished()
     yield "a Mac whose GPU is out of reach", "own", without()

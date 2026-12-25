@@ -159,6 +159,7 @@ FAULTS = [
     ("gpu_behind", "gpu_live", "the GPU shows see-through surfaces that are behind a solid one"),
     ("gpu_alpha_twice", "gpu_live", "the GPU counts alpha twice"),
     ("gpu_lamps", "gpu_live", "the GPU leaves out the lamps after the first ten thousand"),
+    ("gpu_stale", "gpu_live", "the GPU goes on with the textures of the picture before"),
     ("gpu_ground", "gpu_live", "the GPU has no background behind see-through surfaces"),
 ]
 

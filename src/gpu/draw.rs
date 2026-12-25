@@ -170,7 +170,9 @@ impl Gpu {
         // Their full room at once: macOS keeps large blocks that have grown, also after they are given back.
         let mut texels = Vec::with_capacity(wanted.iter().map(|p| p.count()).sum());
         let pictures = wanted.into_iter().map(|p| (p.clone(), p.words(&mut texels))).collect();
-        self.texels = self.metal.buffer(&texels)?;
+        if !crate::fault("gpu_stale") || self.pictures.is_empty() {
+            self.texels = self.metal.buffer(&texels)?;
+        }
         self.pictures = pictures;
         Ok(())
     }
