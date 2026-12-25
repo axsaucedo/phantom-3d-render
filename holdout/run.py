@@ -3,7 +3,10 @@
 # ///
 """Holdout checks: written from the intents and COMMANDS.md by someone who does not build. Builders do not read this folder.
 
-uv run holdout/run.py [--intent N] [--detail] [E3D_PATH]      default target/release/e3d
+uv run holdout/run.py [--intent N] [--gpu] [--detail] [E3D_PATH]      default target/release/e3d
+
+N is 1 to 14 for version 1 and G1 to G6 for the GPU renderer. --gpu asks the questions of intents 2 to 12 again with every
+picture drawn by the GPU: their answers are formulas and not the software renderer.
 
 Prints passed of total for each intent. --detail names the failing cases, for the orchestrator only.
 Where the answers come from: "program" is the live Khronos validator, ffprobe or NVIDIA's FLIP, "spec" is geometry worked out in scenes.py from the
@@ -13,13 +16,14 @@ import argparse, collections, concurrent.futures, itertools, json, os, pty, rand
 from pathlib import Path
 import numpy as np
 from PIL import Image
-import broken, lab, live, motion, screen, surfaces
+import broken, gpu, lab, live, motion, screen, surfaces
 from scenes import camera, local, look, node, quat, truth, walk, write
 
 ROOT = Path(__file__).resolve().parent.parent
 TMP = ROOT / "tmp" / "holdout"
 ASSETS = Path(os.environ.get("ENGINE_ASSETS", ROOT / "tmp" / "assets"))
 results, escaped = [], []
+GPU, DRAWS = False, ("draw", "raw", "at", "film", "view")
 
 
 def record(intent, source, name, problem):
@@ -34,7 +38,14 @@ def attempt(check, *args):
         return f"{type(e).__name__}: {e}"
 
 
+def flagged(args):
+    return (*args, "--gpu") if GPU and args and args[0] in DRAWS else args
+
+
 def cli(*args, folder=None, **more):
+    args = flagged(args)
+    if GPU and args[0] == "run" and "input" in more:
+        more["input"] = "".join(line + " gpu" * (line.split(" ")[0] in DRAWS) + "\n" for line in more["input"].splitlines())
     p = subprocess.run([str(E3D), *map(str, args)], capture_output=True, text=True, timeout=600, cwd=folder or TMP, **more)
     if "\x1b" in p.stdout + p.stderr:
         escaped.append(args[0])
@@ -44,7 +55,7 @@ def cli(*args, folder=None, **more):
 def terminal(*args, **more):
     """What e3d sends to a terminal of its own."""
     here, there = pty.openpty(); known = {k: v for k, v in os.environ.items() if k not in ("PH_PANE", "NO_COLOR")}
-    p = subprocess.Popen([str(E3D), *map(str, args)], stdin=there, stdout=there, stderr=there, cwd=TMP, env={**known, "TERM": "xterm-256color", **more}); os.close(there); out = b""
+    p = subprocess.Popen([str(E3D), *map(str, flagged(args))], stdin=there, stdout=there, stderr=there, cwd=TMP, env={**known, "TERM": "xterm-256color", **more}); os.close(there); out = b""
     try:
         while select.select([here], [], [], 60)[0] and (part := os.read(here, 65536)):
             out += part
@@ -510,22 +521,25 @@ def ordinary():
             record(intent, "own", f"a real model in the short form: {name}", attempt(check))
 
 
-INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 5: surfaces.intent5, 6: surfaces.intent6, 7: motion.intent7, 8: live.intent8, 9: live.intent9, 10: screen.intent10, 11: screen.intent11, 12: intent12, 13: screen.intent13, 14: screen.intent14}
+INTENTS = {1: intent1, 2: intent2, 3: intent3, 4: intent4, 5: surfaces.intent5, 6: surfaces.intent6, 7: motion.intent7, 8: live.intent8, 9: live.intent9, 10: screen.intent10, 11: screen.intent11, 12: intent12, 13: screen.intent13, 14: screen.intent14, **gpu.INTENTS}
 if __name__ == "__main__":
-    a = argparse.ArgumentParser(); a.add_argument("e3d", nargs="?", default=ROOT / "target" / "release" / "e3d"); a.add_argument("--intent", type=int, choices=INTENTS); a.add_argument("--detail", action="store_true"); a = a.parse_args()
-    E3D, WANTED, sessions = Path(a.e3d).resolve(), {a.intent} if a.intent else set(INTENTS), []
+    a = argparse.ArgumentParser(); a.add_argument("e3d", nargs="?", default=ROOT / "target" / "release" / "e3d"); a.add_argument("--intent", type=lambda s: s if s in INTENTS else int(s), choices=INTENTS); a.add_argument("--gpu", action="store_true"); a.add_argument("--detail", action="store_true"); a = a.parse_args()
+    order = lambda wanted: sorted(wanted, key=lambda i: (isinstance(i, str), i)); GPU = a.gpu
+    E3D, WANTED, sessions = Path(a.e3d).resolve(), {a.intent} if a.intent else set(range(2, 13)) if a.gpu else set(INTENTS), []
+    if a.gpu and a.intent not in (None, *range(2, 13)):
+        sys.exit("--gpu goes with the intents 2 to 12")
     if not E3D.exists():
         sys.exit(f"no program at {E3D}")
     shutil.rmtree(TMP / "out", ignore_errors=True); (TMP / "out").mkdir(parents=True)  # an old picture must not answer for a new one
     lab.use(sys.modules[__name__])
-    for i in sorted(WANTED):
+    for i in order(WANTED):
         INTENTS[i]()
     ordinary()
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         list(pool.map(Session.play, sessions))
     for intent, source, name, check in lab.after:  # these look at several pictures at once
         record(intent, source, name, attempt(check))
-    for i in sorted(WANTED):
+    for i in order(WANTED):
         record(i, "own", "no escape character in a pipe", f"in {sorted(set(escaped))}" if escaped else None)
-    show([(i, [r for r in results if r[0] == i]) for i in sorted(WANTED)], a.detail)
+    show([(i, [r for r in results if r[0] == i]) for i in order(WANTED)], a.detail)
     sys.exit(any(r[3] for r in results))

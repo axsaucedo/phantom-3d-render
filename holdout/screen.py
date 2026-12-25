@@ -165,12 +165,18 @@ def intent13():
 
 # ---- 14. speed ----
 
-def intent14():
-    k = lab.run; d = scenes(); rows, cols = 224, 224; v, u = np.mgrid[:rows + 1, :cols + 1]; a, b = v / rows * np.pi, u / cols * 2 * np.pi; r = 1 + 0.12 * np.sin(6 * a) * np.sin(9 * b)
+def stone():
+    """A wavy ball of 100352 triangles with a texture and a lamp."""
+    d = scenes(); rows, cols = 224, 224; v, u = np.mgrid[:rows + 1, :cols + 1]; a, b = v / rows * np.pi, u / cols * 2 * np.pi; r = 1 + 0.12 * np.sin(6 * a) * np.sin(9 * b)
     p = np.stack([r * np.sin(a) * np.cos(b), r * np.cos(a), r * np.sin(a) * np.sin(b)], -1).reshape(-1, 3); i = (np.arange(rows)[:, None] * (cols + 1) + np.arange(cols)).ravel(); j = i + cols + 1; tri = np.r_[np.c_[i, i + 1, j], np.c_[i + 1, j + 1, j]]  # 100352 triangles
     y, x = np.mgrid[:512, :512]; f = lab.File(); skin = f.paint(rough=0.5, base={"index": f.picture(np.stack([(x ^ y) % 256, x // 2, 255 - y // 2], -1).astype(np.uint8))}, doubleSided=True)
     prim = {"attributes": {"POSITION": f.accessor(p, "VEC3", bounds=True), "NORMAL": f.accessor(p / np.linalg.norm(p, axis=1, keepdims=True), "VEC3"), "TEXCOORD_0": f.accessor(np.c_[(u / cols).ravel(), (v / rows).ravel()], "VEC2")}, "indices": f.accessor(tri.ravel(), "SCALAR", 5125), "material": skin}
-    f.put("stone", mesh=f.add("meshes", {"primitives": [prim]})); f.lamp("point", translation=[3, 3, 4], intensity=60); f.j["extensionsUsed"] = ["KHR_lights_punctual"]; f.save(d / "stone.glb", "glb"); out = k.TMP / "out"
+    f.put("stone", mesh=f.add("meshes", {"primitives": [prim]})); f.lamp("point", translation=[3, 3, 4], intensity=60); f.j["extensionsUsed"] = ["KHR_lights_punctual"]; f.save(d / "stone.glb", "glb")
+    return d
+
+
+def intent14():
+    k = lab.run; d = stone(); out = k.TMP / "out"
 
     def spent(count):
         """Processor time of one e3d that draws count pictures, each from a place of its own."""
@@ -203,7 +209,7 @@ APART = re.compile(r"\x1b[_P\]].*?(?:\x1b\\|\x07)|\x1b\[[<>=][0-9;:]*[a-zA-Z]|\x
 
 class Pane:
     """A terminal of our own with a shell in it that runs e3d view. shows: it can show pictures by the kitty protocol, else it is plain."""
-    def __init__(s, *args, cols=80, rows=24, shows=False, **more):
+    def __init__(s, *args, cols=80, rows=24, shows=False, under=(), **more):
         import pyte
         k = s.k = lab.run; s.notes = k.TMP / "out" / f"pane{time.monotonic_ns()}"; s.notes.mkdir(); s.shows = shows; s.screen = pyte.Screen(cols, rows); s.stream = pyte.Stream(s.screen); s.raw = b""; s.rest = b""; s.pictures = []; s.parts = None
         s.master, slave = pty.openpty(); s.size(cols, rows); known = {n: v for n, v in os.environ.items() if n not in ("PH_PANE", "NO_COLOR", "TMUX", "KITTY_WINDOW_ID", "TERM_PROGRAM", "GHOSTTY_RESOURCES_DIR")}
@@ -211,7 +217,7 @@ class Pane:
         def own():
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
         script = 'trap : INT; /bin/stty -g >"$0/before"; "$@"; echo $? >"$0/code"; /bin/stty -g >"$0/after"'
-        s.p = subprocess.Popen(["/bin/sh", "-c", script, str(s.notes), str(k.E3D), "view", *map(str, args)], stdin=slave, stdout=slave, stderr=slave, cwd=k.TMP, start_new_session=True, preexec_fn=own, env={**known, "TERM": "xterm-kitty" if shows else "xterm-256color", "COLORTERM": "truecolor", **more}); os.close(slave)
+        s.p = subprocess.Popen(["/bin/sh", "-c", script, str(s.notes), *under, str(k.E3D), *map(str, k.flagged(("view", *args)))], stdin=slave, stdout=slave, stderr=slave, cwd=k.TMP, start_new_session=True, preexec_fn=own, env={**known, "TERM": "xterm-kitty" if shows else "xterm-256color", "COLORTERM": "truecolor", **more}); os.close(slave)
 
     def size(s, cols, rows):
         fcntl.ioctl(s.master, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, *((cols * 8, rows * 16) if s.shows else (0, 0))))
@@ -315,7 +321,9 @@ class Pane:
 
     def end(s, key):
         """Types the key that ends it. Says what is not as it was before."""
-        s.type(key); s.until(lambda: (s.notes / "after").exists() and (s.notes / "after").read_text().strip()); s.read(0.2); text = s.raw.decode("utf-8", "replace"); modes = {}
+        if key:
+            s.type(key)
+        s.until(lambda: (s.notes / "after").exists() and (s.notes / "after").read_text().strip()); s.read(0.2); text = s.raw.decode("utf-8", "replace"); modes = {}
         for names, on in re.findall(r"\x1b\[\?([0-9;]+)([hl])", text):
             modes.update({n: on for n in names.split(";")})
         left = [n for n, on in modes.items() if on != ("h" if n in ("25", "7") else "l")]; note = lambda n: re.sub(r"lflag=(\w+)", lambda m: f"lflag={int(m[1], 16) & ~0x20000000:x}", (s.notes / n).read_text().strip()) if (s.notes / n).exists() else "still running"; c = s.screen.cursor.attrs
@@ -447,6 +455,6 @@ def intent10():
         step("a terminal with pictures gets the picture of draw", lambda: at(p, Guess(totem, turns[:9]), (0, 0), 0)); step("and after a key", lambda: (p.press("\x1b[D"), at(p, Guess(totem, turns[:9]), (signs.get("side", 10), 0), 0))[1]); step("and ends", lambda: p.end("q"))
 
     def piped():
-        q = subprocess.run([str(k.E3D), "view", str(totem)], stdin=subprocess.DEVNULL, capture_output=True, timeout=LONG)
+        q = subprocess.run([str(k.E3D), *k.flagged(("view", str(totem)))], stdin=subprocess.DEVNULL, capture_output=True, timeout=LONG)
         return None if b"\x1b" not in q.stdout + q.stderr else "sends escape characters into a pipe"
     step("in a pipe it ends by itself, without one escape character", piped); step("refuses a scene that is not there", lambda: refused(k.cli("view", d / "nothing.glb")))
