@@ -25,7 +25,7 @@ ffmpeg is a separate program that `film` starts. It is not packed with ours.
 
 **miniz_oxide is there twice,** 0.8.9 for `png` and 0.9.1 for `flate2`. That goes away when `png` moves on.
 
-All others are the newest that the index knows. Nobody looked for known security faults: `cargo audit` needs its database, which is a download.
+All others are the newest that the index knows. `cargo audit` finds nothing in `Cargo.lock`, with the copy of its database on this Mac, which is from 2026-04-20. A newer one is a download.
 
 ## Licences of everything in Cargo.lock
 
