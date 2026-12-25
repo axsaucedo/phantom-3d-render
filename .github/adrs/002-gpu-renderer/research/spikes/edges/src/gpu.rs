@@ -37,7 +37,7 @@ pub struct Tile {
     pub depths: [f32; 2],
     pub farther: bool,
     pub later: bool,
-    /// Throws the memory of the triangles away before the GPU reads it, so that the work ends in an error.
+    /// Waits for what never comes, so that the work ends in an error. The GPU has nothing to do meanwhile.
     pub broken: bool,
 }
 
@@ -136,6 +136,10 @@ impl Gpu {
             depth.setClearDepth(if tile.farther { 1.0 } else { 0.0 });
             depth.setStoreAction(MTLStoreAction::DontCare);
             let commands = self.queue.commandBuffer().ok_or("the GPU takes no work")?;
+            if tile.broken {
+                let never = self.device.newSharedEvent().ok_or("the GPU has no events")?;
+                commands.encodeWaitForEvent_value(ProtocolObject::from_ref(&*never), 1);
+            }
             let encoder = commands.renderCommandEncoderWithDescriptor(&pass).ok_or("the GPU takes no work")?;
             encoder.setRenderPipelineState(&ready.pipeline);
             encoder.setDepthStencilState(Some(&ready.order[if tile.farther { 2 } else { tile.later as usize }]));
@@ -167,9 +171,6 @@ impl Gpu {
                         &ready.picture, 0, 0, none, MTLSize { width, height, depth: 1 }, &ready.shared, 0, ready.row, ready.row * height)
                 };
                 blit.endEncoding();
-            }
-            if tile.broken {
-                faces.setPurgeableState(MTLPurgeableState::Empty);
             }
             commands.commit();
             commands.waitUntilCompleted();
