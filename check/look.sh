@@ -36,10 +36,10 @@ echo
 now 'an error'
 "$e3d" check
 if [ -t 0 ] && [ -t 1 ]; then
-  now 'view: a walking man, then a truck. Turn them with the arrow keys, stop time with space, and go on with q'
+  now 'view: a walking man, then the scene file. Turn them with the arrow keys, stop time with space, and go on with q'
   sleep 3
   "$e3d" view "$man" --play 0
-  "$e3d" view "$truck" --play 0
+  "$e3d" view "$out/street.scene"
 else
   now 'view needs a terminal, so it is left out here'
 fi
