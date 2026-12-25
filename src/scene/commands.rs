@@ -29,14 +29,19 @@ pub struct Options {
     eye: Option<DVec3>,
     look: Option<DVec3>,
     fov: Option<f64>,
-    play: Option<String>,
-    time: Option<f64>,
+    pub play: Option<String>,
+    pub time: Option<f64>,
     ambient: Option<f64>,
     exposure: f64,
     background: Option<DVec3>,
-    threads: usize,
+    pub threads: usize,
     smooth: usize,
     show: Vec<String>,
+    /// How far the keys of `view` have turned the camera, see `View::turned`.
+    pub turned: [f64; 3],
+    /// Of a film.
+    pub fps: f64,
+    pub seconds: f64,
 }
 
 impl Default for Options {
@@ -56,6 +61,9 @@ impl Default for Options {
             threads: 0,
             smooth: 2,
             show: vec![],
+            turned: [0.0; 3],
+            fps: 30.0,
+            seconds: 5.0,
         }
     }
 }
@@ -83,7 +91,9 @@ impl Options {
             ("exposure", _) => self.exposure = number().filter(|n| *n >= 0.0).ok_or(bad("a number from 0"))?,
             ("background", _) => self.background = Some(three().ok_or(bad("R,G,B"))?),
             ("threads", _) => self.threads = count(1024).ok_or(bad("a number from 1 to 1024"))?,
-            ("smooth", "draw") => self.smooth = count(SMOOTHEST).ok_or(bad("a number from 1 to 16"))?,
+            ("fps", "film") => self.fps = number().filter(|n| *n > 0.0 && *n <= 1000.0).ok_or(bad("pictures a second, up to 1000"))?,
+            ("seconds", "film") => self.seconds = number().filter(|n| *n >= 0.0).ok_or(bad("a number from 0"))?,
+            ("smooth", "draw" | "film" | "view") => self.smooth = count(SMOOTHEST).ok_or(bad("a number from 1 to 16"))?,
             ("show", "raw") => {
                 self.show = value.split(',').map(String::from).collect();
                 if let Some(name) = self.show.iter().find(|n| !SHOWN.contains(&n.as_str())) {
@@ -168,12 +178,17 @@ fn decoded(tree: &Tree) -> Result<(), String> {
 
 /// Writes a picture.
 pub fn draw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
+    files::png(to, options.width, options.height, &picture(tree, options)?)
+}
+
+/// Red, green and blue of each pixel, as a screen takes them.
+pub fn picture(tree: &Tree, options: &Options) -> Result<Vec<u8>, String> {
     let tree = &*options.posed(tree)?;
     let globals = tree.globals();
     let (width, height, smooth) = (options.width, options.height, options.smooth);
     let pixels = options.on_threads(|| {
         let shapes = Shapes::of(tree, &globals);
-        let view = options.view(tree, &globals, &shapes)?;
+        let view = options.view(tree, &globals, &shapes)?.turned(&shapes, options.turned);
         let lights = Lights::of(tree, &globals, view.forward, options.ambient);
         let frame = Frame::new(&shapes, &view, width * smooth, height * smooth, 16 * smooth);
         let band = |band: usize| {
@@ -186,7 +201,7 @@ pub fn draw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
         Ok::<_, String>((0..frame.bands()).into_par_iter().flat_map_iter(band).collect::<Vec<u8>>())
     })??;
     decoded(tree)?;
-    files::png(to, width, height, &pixels)
+    Ok(pixels)
 }
 
 fn eight(c: f64) -> u8 {

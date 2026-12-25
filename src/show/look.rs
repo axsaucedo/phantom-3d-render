@@ -19,6 +19,19 @@ pub const GROUND_BOTTOM: Rgb = [38, 24, 72];
 pub const BRIGHT: Rgb = [230, 230, 230];
 pub const DIM: Rgb = [150, 150, 150];
 
+/// How different two pixels are, from 0 to 1, as a colour: from the ground through ph's deep neon, purple and pink to white.
+pub fn difference(value: f64) -> Rgb {
+    const STEPS: [Rgb; 5] = [GROUND, NEON_DEEP, THREE[0], THREE[2], [255; 3]];
+    let at = value.clamp(0.0, 1.0) * 4.0;
+    let step = (at as usize).min(3);
+    let mix = |a: u8, b: u8| {
+        let (a, b, share) = (f64::from(a), f64::from(b), at - step as f64);
+        let straight = a + (b - a) * share;
+        (if crate::fault("flip_steps") { (a * a + (b * b - a * a) * share).sqrt() } else { straight }).round() as u8
+    };
+    std::array::from_fn(|i| mix(STEPS[step][i], STEPS[step + 1][i]))
+}
+
 /// Whatever moves takes this many milliseconds, along `ease`.
 pub const MOVE: u32 = 200;
 
@@ -90,16 +103,33 @@ impl Look {
         (0..cells).map(|i| self.paint(self.glow(i), "━")).collect()
     }
 
+    /// A bar of `cells` that is full up to `share`. What is full glows.
+    pub fn bar(self, share: f32, cells: usize) -> String {
+        let full = (share.clamp(0.0, 1.0) * cells as f32).round() as usize;
+        self.line(full) + &self.paint(DIM, &"─".repeat(cells - full))
+    }
+
+    /// The mark of a state on its way there: it turns.
+    pub fn turning(self, state: State, step: usize) -> String {
+        self.paint(state.mark().0, &State::Working(step).mark().1.to_string())
+    }
+
     pub fn mark(self, state: State) -> String {
         let (colour, mark) = state.mark();
         self.paint(colour, &mark.to_string())
     }
 
+    /// A name that glows on a ground of its own.
+    pub fn segment(self, name: &str) -> String {
+        let [r, g, b] = if self == Look::Ph { NEON_DEEP } else { GROUND };
+        let ground = if self == Look::Plain { String::new() } else { format!("\x1b[48;2;{r};{g};{b}m") };
+        ground + &self.paint(self.glow(0), &format!(" {name} "))
+    }
+
     /// The first row of a report: its name in a lit segment, a line across, and `right` at the end.
     pub fn title(self, name: &str, right: &str) -> String {
-        let [r, g, b] = if self == Look::Ph { NEON_DEEP } else { GROUND };
         let cells = width().saturating_sub(name.chars().count() + right.chars().count() + 8);
-        format!("  \x1b[48;2;{r};{g};{b}m{} {} {}", self.paint(self.glow(0), &format!(" {name} ")), self.line(cells), self.paint(DIM, right))
+        format!("  {} {} {}", self.segment(name), self.line(cells), self.paint(DIM, right))
     }
 
     /// `text` in rows that fit the terminal, each `indent` blanks from the left.
