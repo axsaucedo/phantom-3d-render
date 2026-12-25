@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Runs e3d in a pseudo-terminal and writes what it shows as an SVG: render.py CLONE [NAME...]
+"""Runs e3d in a pseudo-terminal and writes what it shows as an SVG: render.py [NAME...]
 
-CLONE is a clone after "make setup" and "make build". The commands are those of WALKTHROUGH.md, run from its root.
+The commands are those of WALKTHROUGH.md, with the full paths of the checkout on the owner's Mac, run from /.
 A picture that e3d view sends with the kitty protocol is put where the terminal would show it. Nothing here is drawn by hand.
 """
 import base64, fcntl, html, os, re, select, struct, subprocess, sys, termios, time, unicodedata, zlib
@@ -14,24 +14,25 @@ KEYS = {"left": "\x1b[D", "right": "\x1b[C", "up": "\x1b[A", "down": "\x1b[B"}
 PLACE, HALF = chr(0x10EEEE), chr(0x2580)
 TOKEN = re.compile(r"\x1b_G([^;\x1b]*);?([^\x1b]*)\x1b\\|\x1b\[([?>=]?)([0-9;]*)([@-~])|\x1b.|(.)", re.S)
 HALF_SENT = re.compile(r"\x1b(\[[?>=]?[0-9;]*|_[^\x1b]*\x1b?)?$")
-S = "tmp/assets/samples/Models"
+ROOT = "engine-3d"
+S = f"{ROOT}/tmp/assets/samples/Models"
 
 # name, columns, rows (0: as many as it needs), what is typed, and for view the seconds to wait and the keys to press
-E3D = "target/release/e3d"
+E3D = f"{ROOT}/target/release/e3d"
 SHOTS = [
-    ("01-view", 100, 32, f"{E3D} view scenes/street.scene", [2.5, "right", "right", 0.6, " ", 0.6]),
-    ("05-compare", 90, 0, f"{E3D} compare tmp/hall.png docs/walkthrough/04-hall-blender.png -o tmp/difference.png"),
-    ("12-tree", 90, 0, f"{E3D} tree $S/Fox/glTF/Fox.gltf"),
-    ("13-at", 90, 0, f"{E3D} at scenes/street.scene 300 105"),
-    ("15-run", 90, 0, f"{E3D} run scenes/street.scene < tmp/lines"),
-    ("17-scripts", 100, 0, f"{E3D} run < tmp/script-lines"),
-    ("18-check", 90, 0, f"{E3D} check $S/Duck/glTF/Duck.gltf $S/SheenChair/glTF/SheenChair.gltf tmp/half.glb"),
-    ("19-broken", 110, 0, f"{E3D} draw tmp/half.glb -o tmp/half.png; {E3D} draw $S/Duck/glTF/Duck.gltf -o tmp/duck.png --camera nobody"),
-    ("20-raw", 90, 0, "uv run -q --no-project --with numpy python -c \"import numpy; d = numpy.load('tmp/numbers/depth.npy'); print(d.shape, d[200, 320])\"; " + f"{E3D} at $S/Duck/glTF/Duck.gltf 320 200"),
-    ("21-plain", 90, 0, f"{E3D} at scenes/street.scene 300 105 | cat; NO_COLOR=1 {E3D} check $S/Duck/glTF/Duck.gltf"),
-    ("22-halves", 80, 26, f"TERM=xterm-256color {E3D} view scenes/street.scene", [2.5, " ", 0.6]),
-    ("23-time", 90, 0, f"time {E3D} draw $S/FlightHelmet/glTF/FlightHelmet.gltf -o tmp/flight.png --threads 1"),
-    ("24-gpu", 90, 0, f"time {E3D} draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/one.png --threads 1; echo; time {E3D} draw $S/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/gpu.png --gpu; echo; {E3D} compare tmp/one.png tmp/gpu.png"),
+    ("01-view", 100, 32, f"{E3D} view {ROOT}/scenes/street.scene", [2.5, "right", "right", 0.6, " ", 0.6]),
+    ("05-compare", 110, 0, f"{E3D} compare {ROOT}/tmp/hall.png {ROOT}/docs/walkthrough/04-hall-blender.png -o {ROOT}/tmp/difference.png"),
+    ("12-tree", 90, 0, f"{E3D} tree {S}/Fox/glTF/Fox.gltf"),
+    ("13-at", 90, 0, f"{E3D} at {ROOT}/scenes/street.scene 300 105"),
+    ("15-run", 90, 0, f"{E3D} run {ROOT}/scenes/street.scene < {ROOT}/tmp/lines"),
+    ("17-scripts", 100, 0, f"{E3D} run < {ROOT}/tmp/script-lines"),
+    ("18-check", 120, 0, f"{E3D} check {S}/Duck/glTF/Duck.gltf {S}/SheenChair/glTF/SheenChair.gltf {ROOT}/tmp/half.glb"),
+    ("19-broken", 130, 0, f"{E3D} draw {ROOT}/tmp/half.glb -o {ROOT}/tmp/half.png; {E3D} draw {S}/Duck/glTF/Duck.gltf -o {ROOT}/tmp/duck.png --camera nobody"),
+    ("20-raw", 90, 0, f"uv run -q --no-project --with numpy python -c \"import numpy; d = numpy.load('{ROOT}/tmp/numbers/depth.npy'); print(d.shape, d[200, 320])\"; " + f"{E3D} at {S}/Duck/glTF/Duck.gltf 320 200"),
+    ("21-plain", 120, 0, f"{E3D} at {ROOT}/scenes/street.scene 300 105 | cat; NO_COLOR=1 {E3D} check {S}/Duck/glTF/Duck.gltf"),
+    ("22-halves", 80, 26, f"TERM=xterm-256color {E3D} view {ROOT}/scenes/street.scene", [2.5, " ", 0.6]),
+    ("23-time", 90, 0, f"time {E3D} draw {S}/FlightHelmet/glTF/FlightHelmet.gltf -o {ROOT}/tmp/flight.png --threads 1"),
+    ("24-gpu", 90, 0, f"time {E3D} draw {S}/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o {ROOT}/tmp/one.png --threads 1; echo; time {E3D} draw {S}/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o {ROOT}/tmp/gpu.png --gpu; echo; {E3D} compare {ROOT}/tmp/one.png {ROOT}/tmp/gpu.png"),
 ]
 
 
@@ -134,15 +135,15 @@ class Screen:
         return "\n".join(out) + "\n</svg>\n"
 
 
-def shot(clone, name, columns, rows, typed, keys=()):
-    """Types a command into a shell at the root of the clone and keeps the screen as it is after the last key, or at the end."""
+def shot(name, columns, rows, typed, keys=()):
+    """Types a command into a shell in / and keeps the screen as it is after the last key, or at the end."""
     pictures = not name.endswith("halves")
     master, tty = os.openpty()
     fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", rows or 200, columns, columns * 10, (rows or 200) * 20))
-    env = {k: os.environ[k] for k in ("PATH",)} | {"HOME": os.environ["HOME"], "TMPDIR": str(clone / "tmp"), "LANG": "en_US.UTF-8", "TERM": "xterm-ghostty", "RAYON_NUM_THREADS": "1", "S": S}
+    env = {k: os.environ[k] for k in ("PATH",)} | {"HOME": os.environ["HOME"], "TMPDIR": f"{ROOT}/tmp", "LANG": "en_US.UTF-8", "TERM": "xterm-ghostty", "RAYON_NUM_THREADS": "1"}
     # In a ph pane e3d takes the neon colours that ph's shader lights.
     env |= {"PH_PANE": "1"} if pictures else {}
-    program = subprocess.Popen(["/bin/sh", "-c", typed], cwd=clone, env=env, stdin=tty, stdout=tty, stderr=tty, start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
+    program = subprocess.Popen(["/bin/sh", "-c", typed], cwd="/", env=env, stdin=tty, stdout=tty, stderr=tty, start_new_session=True, preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
     screen, letters = Screen(columns), __import__("codecs").getincrementaldecoder("utf-8")("replace")
     # A terminal without pictures answers what it is and nothing about pictures.
     answer = lambda text: os.write(master, text.encode()) if pictures or text.startswith("\x1b[?62") else None
@@ -173,5 +174,5 @@ def shot(clone, name, columns, rows, typed, keys=()):
 
 if __name__ == "__main__":
     for each in SHOTS:
-        if not sys.argv[2:] or each[0] in sys.argv[2:]:
-            shot(Path(sys.argv[1]).resolve(), *each)
+        if not sys.argv[1:] or each[0] in sys.argv[1:]:
+            shot(*each)
