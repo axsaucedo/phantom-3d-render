@@ -29,6 +29,7 @@ pub mod draw {
 
 pub mod gpu {
     pub mod draw;
+    #[cfg_attr(not(target_os = "macos"), path = "none.rs")]
     mod metal;
     mod pack;
 }

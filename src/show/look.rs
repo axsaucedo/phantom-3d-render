@@ -165,13 +165,16 @@ pub fn fail(json: bool, why: &str) {
     }
 }
 
+/// Asks and sets the terminal. On a Mac the one of the system, since another of that name may stand before it. Linux systems have it in different places.
+pub const STTY: &str = if cfg!(target_os = "macos") { "/bin/stty" } else { "stty" };
+
 /// The columns a report may use: those of the terminal, at most 100. stty asks for them, so that nothing here needs unsafe code.
 pub fn width() -> usize {
     static WIDTH: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *WIDTH.get_or_init(|| {
         let ask = || {
             let terminal = std::fs::File::open("/dev/tty").ok()?;
-            let out = std::process::Command::new("/bin/stty").arg("size").stdin(terminal).stderr(std::process::Stdio::null()).output().ok()?;
+            let out = std::process::Command::new(STTY).arg("size").stdin(terminal).stderr(std::process::Stdio::null()).output().ok()?;
             String::from_utf8(out.stdout).ok()?.split_whitespace().nth(1)?.parse().ok()
         };
         ask().filter(|n| *n > 0).unwrap_or(80).clamp(40, 100)
