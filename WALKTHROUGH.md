@@ -23,13 +23,13 @@ You need git, Rust 1.95 or newer, and npm for the first command, which fetches t
 ```sh
 git clone git@github.com:axsaucedo/engine-3d.git
 cd engine-3d
-make setup    # 5 minutes, needs the network
-make build    # 1 minute
+make setup
+make build
 S=tmp/assets/samples/Models
 ```
 
-- `make setup` fetches the public Khronos sample models into `tmp/assets`. It took 4 minutes 53 seconds, loads about 900 MB and fills 2 GB. It is needed once. The checkout on this Mac already has the models, so you can skip it there.
-- `make build` took 38 seconds, with the crates already on this Mac. The first time on another machine it also loads them.
+- `make setup` needs the network and about 5 minutes. It fetches the public Khronos sample models into `tmp/assets`. It took 4 minutes 53 seconds, loads about 900 MB and fills 2 GB. It is needed once. The checkout on this Mac already has the models, so you can skip it there.
+- `make build` needs up to a minute. It took 38 seconds, with the crates already on this Mac. The first time on another machine it also loads them.
 - `S` is a short name for the folder of the models. Every step below uses it, so set it again in a new pane.
 
 Without the models, step 1 ends with `There is no file ...CesiumMilkTruck.gltf`. Then run `make setup`.
