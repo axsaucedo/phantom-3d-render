@@ -1,5 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build run test lint count look holdout faults
+.PHONY: help setup build run test lint count look pictures holdout faults
+
+# e3d takes every core unless told otherwise, and some checks run two at once. Others share this machine.
+test faults holdout pictures: export RAYON_NUM_THREADS := 1
 E3D := target/release/e3d
 ASSETS := $(or $(ENGINE_ASSETS),tmp/assets)
 
@@ -33,6 +36,9 @@ count: ## commits since the first one: product, checks, records
 
 look: build ## show every screen of the program, for the owner to judge
 	@sh check/look.sh $(E3D) $(ASSETS)
+
+pictures: build ## ten models beside Blender Cycles: tmp/pictures/index.html
+	@uv run -q check/pictures.py
 
 holdout: build ## run the checks that no builder reads
 	@uv run -q holdout/run.py
