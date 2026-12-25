@@ -23,6 +23,8 @@ TRUCK = ASSETS / "samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf"
 SCREENS = {
     "check": ["check", *FILES], "help": ["--help"], "tree": ["tree", TRUCK], "at": ["at", TRUCK, "320", "200"], "at nothing": ["at", TRUCK, "0", "0"],
     "draw": ["draw", TRUCK, "-o", TMP / "look.png", "--size", "32x20"], "raw": ["raw", TRUCK, "-o", TMP / "look", "--show", "depth", "--size", "32x20"],
+    "film": ["film", TRUCK, "-o", TMP / "look.mp4", "--size", "32x20", "--seconds", "0.5", "--play", "Wheels", "--threads", "2"],
+    "compare": ["compare", TMP / "look.png", TMP / "look.png"],
     "an error": ["check"], "a refusal": ["tree", FILES[1]],
 }
 
@@ -90,7 +92,7 @@ def checks():
             why = drawn(text, in_ph)
             if not screen.startswith("a") or screen.startswith("at"):  # an error line has its red mark and no title
                 # One row has a name that glows and no title.
-                if in_ph and not (NEON if screen not in ("draw", "raw") else {(184, 44, 255)}) <= colours:
+                if in_ph and not (NEON if screen not in ("draw", "raw", "film") else {(184, 44, 255)}) <= colours:
                     why = why or "no neon inside ph"
                 if not in_ph and not any(mixed(c) for c in colours):
                     why = why or "no purple outside ph"

@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy==2.3.5", "pillow==12.0.0"]
+# dependencies = ["flip-evaluator==1.7", "numpy==2.3.5", "pillow==12.0.0"]
 # ///
 """Plants one fault at a time in a test build and shows that a check notices: a case that passed does not pass any more.
 
@@ -83,6 +83,27 @@ FAULTS = [
     ("tangent", "light", "the sign of a tangent is ignored"),
     ("emission", "light", "surfaces give off no light"),
     ("spot_way", "light", "a spot shines the other way"),
+    ("film_again", "film", "a film shows its second frame twice"),
+    ("film_short", "film", "a film has one frame too few"),
+    ("film_rate", "film", "a film runs one picture a second faster"),
+    ("film_colours", "film", "a film has the colours of old television and does not say so"),
+    ("film_loop", "film", "the animation in a film does not start again"),
+    ("film_asleep", "film", "the scripts of a scene file do not run"),
+    ("film_asleep", "view", "the scripts of a scene file do not run"),
+    ("view_keys", "view", "the arrow keys turn the other way round"),
+    ("view_short", "view", "the camera stops one step before its place"),
+    ("view_left", "view", "the terminal is not put back"),
+    ("view_alternate", "view", "the alternate screen stays on at the end"),
+    ("view_files", "view", "the files of the pictures stay behind"),
+    ("view_even", "view", "the camera moves at an even speed"),
+    ("view_jump", "view", "a second key starts from where the first one started"),
+    ("view_rest", "view", "pictures are sent when nothing moves"),
+    ("view_time", "view", "space does not stop time"),
+    ("neon", "view", "neon outside ph, and none inside"),
+    ("flip_filter", "compare", "FLIP does not look from a distance: its filter of the eye is left out"),
+    ("flip_degree", "compare", "FLIP counts 60 pixels a degree and not 67"),
+    ("flip_edges", "compare", "FLIP does not mind edges and points"),
+    ("flip_steps", "compare", "the colours of the difference are mixed in linear light"),
     ("children_first", "living", "enter runs children before their parent"),
     ("parent_first", "living", "ready runs a parent before its children"),
     ("ready_again", "living", "ready comes again after a move"),

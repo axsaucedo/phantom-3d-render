@@ -76,6 +76,18 @@ fn jpeg(bytes: &[u8]) -> Result<Texels, String> {
     Ok(Texels { width, height, data: Data::Eight(four(&data, 3, u8::MAX)) })
 }
 
+/// A PNG as a screen without a ground of its own shows it: over black, with 8 bits. Its width, its height and its pixels.
+pub fn over_black(bytes: &[u8]) -> Result<(usize, usize, Vec<[u8; 3]>), String> {
+    let texels = png(bytes)?;
+    let lay = |[r, g, b, a]: [u8; 4]| [r, g, b].map(|c| ((c as u32 * a as u32 * 2 + 255) / 510) as u8);
+    let pixels = match texels.data {
+        Data::Eight(data) => data.into_iter().map(lay).collect(),
+        // The high byte, as other programs that read 16 bits as 8 do.
+        Data::Sixteen(data) => data.into_iter().map(|p| lay(p.map(|c| (c >> 8) as u8))).collect(),
+    };
+    Ok((texels.width, texels.height, pixels))
+}
+
 /// Grey counts for all three colours, and what has no alpha is opaque.
 fn four<T: Copy>(data: &[T], channels: usize, most: T) -> Vec<[T; 4]> {
     let one = |c: &[T]| match *c {

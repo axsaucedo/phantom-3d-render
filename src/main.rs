@@ -5,6 +5,7 @@ use e3d::scene::commands::{self, Options};
 use e3d::scene::world::World;
 use e3d::show::look::{BRIGHT, DIM, Look, State, clean, fail};
 use e3d::show::report::{self, count};
+use e3d::show::{compare, film, stage::Stage, view};
 use serde_json::Value;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
@@ -37,7 +38,8 @@ fn main() -> ExitCode {
             Ok(true)
         }
         "check" => check_files(look, &args[1..]),
-        "draw" | "raw" | "at" | "tree" | "run" => scene(look, command, &args[1..]),
+        "draw" | "raw" | "at" | "tree" | "run" | "film" | "view" => scene(look, command, &args[1..]),
+        "compare" => compare(look, &args[1..]),
         name if COMMANDS.iter().any(|c| c.0 == name) => Err(format!("{name} is not built yet")),
         name => Err(format!("there is no command {name}; e3d help lists them")),
     };
@@ -84,7 +86,7 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
             None => (option, args.next().ok_or(format!("{arg} needs a value"))?.as_str()),
         };
         match (name, command) {
-            ("o", "draw" | "raw") => to = Some(value),
+            ("o", "draw" | "raw" | "film") => to = Some(value),
             (_, "tree" | "run") => return Err(format!("{command} has no option {arg}")),
             _ => options.set(command, name, value)?,
         }
@@ -98,10 +100,17 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         return Err(usage());
     }
     let to = Path::new(match command {
-        "draw" | "raw" => to.ok_or_else(usage)?,
+        "draw" | "raw" | "film" => to.ok_or_else(usage)?,
         _ => "",
     });
     let world = World::open(names[0])?;
+    if command == "view" {
+        let name = Path::new(names[0]).file_stem().unwrap_or_default().to_string_lossy();
+        return view::view(Stage::new(world, options)?, &name, look).map(|()| true);
+    }
+    if command == "film" {
+        return film(look, Stage::new(world, options)?, to);
+    }
     let tree = world.tree();
     let rows = match command {
         "tree" if look == Look::Plain => vec![commands::tree_json(tree)],
@@ -125,6 +134,46 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         }
     };
     say(&rows.join("\n"));
+    Ok(true)
+}
+
+/// In a terminal a bar shows how far it is, and at the end the name of the film stands in its place.
+fn film(look: Look, stage: Stage, to: &Path) -> Result<bool, String> {
+    let (width, height, fps, cells) = (stage.options.width, stage.options.height, stage.options.fps, 40);
+    let count = film::film(stage, to, |done, all| {
+        if look != Look::Plain {
+            let bar = look.bar(done as f32 / all as f32, cells);
+            print!("  {} {bar} {}\r", look.mark(State::Working(done / 3)), look.paint(DIM, &format!("{done} of {all}")));
+            let _ = std::io::stdout().flush();
+        }
+    })?;
+    if look == Look::Plain {
+        say(commands::OK);
+    } else {
+        let facts = format!("{width}x{height} {} {:.2} s", report::count(count, "picture"), count as f64 / fps);
+        let name = clean(&to.to_string_lossy());
+        let rest = (cells + 24).saturating_sub(name.chars().count() + facts.len());
+        say(&format!("  {} {} {}{:rest$}", look.mark(State::Done), look.paint(look.glow(0), &name), look.paint(DIM, &facts), ""));
+    }
+    Ok(true)
+}
+
+fn compare(look: Look, args: &[String]) -> Result<bool, String> {
+    let (mut names, mut to, mut args) = (vec![], None, args.iter());
+    while let Some(arg) = args.next() {
+        match arg.strip_prefix("--").or(arg.strip_prefix('-')) {
+            None => names.push(arg.as_str()),
+            Some("o") => to = Some(args.next().ok_or("-o needs a value")?.as_str()),
+            Some(option) => to = Some(option.strip_prefix("o=").ok_or(format!("compare has no option {arg}"))?),
+        }
+    }
+    let [a, b] = names[..] else { return Err("compare takes A.png B.png [-o DIFF.png]".into()) };
+    let found = compare::compare(a, b, to.map(Path::new))?;
+    if look == Look::Plain {
+        say(&found.json());
+    } else {
+        say(&report::compare(look, &found, [a, b], to).join("\n"));
+    }
     Ok(true)
 }
 
