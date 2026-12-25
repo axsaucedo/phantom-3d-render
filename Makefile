@@ -45,6 +45,9 @@ look: build ## show every screen of the program, for the owner to judge
 	@$(E3D) draw tmp/look/street.scene -o tmp/look/street.png; echo
 	@$(E3D) check; true
 
+pictures: build ## ten models beside Blender Cycles: tmp/pictures/index.html
+	@uv run -q check/pictures.py
+
 holdout: build ## run the checks that no builder reads
 	@uv run -q holdout/run.py
 
