@@ -2,6 +2,13 @@
 name = "e3d"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.90" # the oldest that was tried
+description = "A renderer for glTF scenes that shows them in a terminal pane, and writes pictures, films and numbers"
+license = "MIT"
+repository = "https://github.com/axsaucedo/renderer-3d"
+keywords = ["gltf", "renderer", "terminal", "3d", "kitty"]
+categories = ["command-line-utilities", "graphics", "rendering"]
+include = ["/src", "/examples/*.glb", "/examples/*.scene", "/README.md", "/COMMANDS.md", "/LICENSE"]
 publish = false
 
 [features]
