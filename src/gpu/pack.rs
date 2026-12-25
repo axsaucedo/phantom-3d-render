@@ -5,7 +5,7 @@ use crate::draw::shapes::{Drawn, Shapes, Triangle};
 use crate::draw::texture::{Texture, Wrap};
 use crate::draw::view::View;
 use crate::load::read::{Alpha, Kind, Material};
-use glam::{DVec2, DVec3, Vec2};
+use glam::{DVec2, DVec3, DVec4, Vec2};
 
 pub type Four = [f32; 4];
 
@@ -95,15 +95,25 @@ impl Block {
         let grid = if crate::fault("gpu_grid") { f64::INFINITY } else { (40.0 - far.log2().ceil()).exp2() };
         let pixel = 2.0 * view.tall / self.whole[1] as f64;
         let mut out = Faces::default();
+        let (near, wide) = (self.sides(view, 1.01), self.sides(view, 2.0));
+        let outside = |sides: &[DVec4; 5], p: DVec4| sides.iter().fold(0u8, |bits, side| bits << 1 | u8::from(side.dot(p) < 0.0));
+        // Most triangles share their points, and most of a large scene is out of sight, so each point is looked at once: which sides of the block it is
+        // beyond, and which of twice the block.
+        let point = |(i, p): (usize, &DVec3)| {
+            let at = view.seen(*p);
+            let mut at = if grid.is_finite() { (at * grid).round() / grid } else { at };
+            if crate::fault("gpu_corner") && i % 100 == 0 {
+                at.x += 0.1 * pixel * if view.flat { 1.0 } else { at.z };
+            }
+            (at, outside(&near, at.extend(1.0)), outside(&wide, at.extend(1.0)))
+        };
+        let points: Vec<(DVec3, u8, u8)> = shapes.points.iter().enumerate().map(point).collect();
         for (number, triangle) in shapes.triangles.iter().enumerate() {
-            let seen = triangle.points.map(|p| {
-                let at = view.seen(shapes.points[p as usize]);
-                let mut at = if grid.is_finite() { (at * grid).round() / grid } else { at };
-                if crate::fault("gpu_corner") && p % 100 == 0 {
-                    at.x += 0.1 * pixel * if view.flat { 1.0 } else { at.z };
-                }
-                at
-            });
+            let [a, b, c] = triangle.points.map(|p| &points[p as usize]);
+            if a.1 & b.1 & c.1 != 0 {
+                continue;
+            }
+            let (seen, whole) = ([a.0, b.0, c.0], a.2 | b.2 | c.2 == 0);
             let [a, b, c] = if view.flat { seen.map(|p| p.truncate().extend(1.0)) } else { seen };
             let edges = [b.cross(c), c.cross(a), a.cross(b)];
             let side = a.dot(edges[0]);
@@ -112,7 +122,8 @@ impl Block {
             if !(side.abs() > 0.0 && side.is_finite()) || away && !part.material.double_sided {
                 continue;
             }
-            let points = self.clipped(view, seen);
+            let cut = if whole { vec![] } else { self.clipped(view, &wide, seen) };
+            let points = if whole { &seen.map(|p| self.place(view, p))[..] } else { &cut };
             if points.len() < 3 {
                 continue;
             }
@@ -132,19 +143,10 @@ impl Block {
     }
 
     /// The part of a triangle in and round the block, in its clip space. In 32 bits a corner far outside has too few digits for the edge that crosses it.
-    fn clipped(&self, view: &View, seen: [DVec3; 3]) -> Vec<DVec2> {
-        let (middle, half) = self.window(view);
-        let deep = |p: DVec3| if view.flat { 1.0 } else { p.z };
-        // Twice the block on each side, so that few triangles are cut. Nearer than half the near plane nothing is drawn.
-        let sides: [&dyn Fn(DVec3) -> f64; 5] = [
-            &|p| if view.flat { 1.0 } else { p.z - view.near / 2.0 },
-            &|p| (middle.x + 2.0 * half.x) * deep(p) - p.x,
-            &|p| p.x - (middle.x - 2.0 * half.x) * deep(p),
-            &|p| (middle.y + 2.0 * half.y) * deep(p) - p.y,
-            &|p| p.y - (middle.y - 2.0 * half.y) * deep(p),
-        ];
+    fn clipped(&self, view: &View, sides: &[DVec4; 5], seen: [DVec3; 3]) -> Vec<DVec2> {
         let mut points = seen.to_vec();
-        for inside in sides {
+        for side in sides {
+            let inside = |p: DVec3| side.dot(p.extend(1.0));
             if points.iter().all(|p| inside(*p) >= 0.0) {
                 continue;
             }
@@ -162,7 +164,24 @@ impl Block {
             }
             points = out;
         }
-        points.into_iter().map(|p| (p.truncate() / deep(p) - middle) / half).collect()
+        points.into_iter().map(|p| self.place(view, p)).collect()
+    }
+
+    /// Where a point is in the clip space of the block.
+    fn place(&self, view: &View, p: DVec3) -> DVec2 {
+        let (middle, half) = self.window(view);
+        (p.truncate() / if view.flat { 1.0 } else { p.z } - middle) / half
+    }
+
+    /// The near side and the four round the block, which is taken so many times as large. Each gives less than 0 for what is beyond it.
+    fn sides(&self, view: &View, times: f64) -> [DVec4; 5] {
+        let ((middle, half), flat) = (self.window(view), view.flat);
+        // Nearer than half the near plane nothing is drawn.
+        let near = if flat { DVec4::W } else { DVec4::new(0.0, 0.0, 1.0, -view.near / 2.0) };
+        // Beyond the end `to` of an axis. How wide the block is grows with the depth, but not in a flat view.
+        let beyond = |axis: DVec3, sign: f64, to: f64| (axis * -sign).extend(0.0) + if flat { DVec4::W } else { DVec4::Z } * sign * to;
+        let (low, high) = (middle - half * times, middle + half * times);
+        [near, beyond(DVec3::X, 1.0, high.x), beyond(DVec3::X, -1.0, low.x), beyond(DVec3::Y, 1.0, high.y), beyond(DVec3::Y, -1.0, low.y)]
     }
 
     fn tri(&self, view: &View, shapes: &Shapes, triangle: &Triangle, seen: [DVec3; 3], edges: [DVec3; 3], side: f64) -> Tri {
