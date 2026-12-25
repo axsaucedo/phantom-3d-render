@@ -10,4 +10,6 @@
 - 2026-12-24: Under load a `ph` command can start a second daemon on a socket that is not ready yet. Three were left by the planted fault runs, so the check ends all on its own socket.
 - 2026-12-24: Reading the variable of the planted fault at every pixel made a film with a fault take minutes. It is read once now.
 - 2026-12-24: A program without unsafe code cannot be told that the size of the terminal has changed. `view` asks stty twice a second, which costs less than 2% of a processor at rest.
+- 2026-12-25: A script cannot go back in time. So when space stops time, `view` goes on to the next hundredth of a second and not back to the last one, and the picture can be drawn again from the time in the line.
+- 2026-12-25: A clock that runs in a scene where nothing moves makes a new picture each time, all the same. The check of the rest noticed it at once.
 - 2026-12-24: `view` puts the terminal back after `q`, ctrl-c and an error, but not when it is killed from outside, since that needs a signal handler.
