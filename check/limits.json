@@ -1,5 +1,11 @@
 {
- "about": "The limits of the checks, set before the code that has to keep them was written. Nobody loosens one to make a check pass: a change needs a reason that does not come from the code.",
+ "about": "The limits of the checks, set before the code that has to keep them was written, but for `budget`, which was measured first and has room for a busy machine. Nobody loosens one to make a check pass: a change needs a reason that does not come from the code.",
+ "budget": {
+  "processor": {"ms_a_picture": 350, "cores": 2.1, "megabytes": 250},
+  "gpu": {"ms_a_picture": 30, "cores": 0.8, "megabytes": 350},
+  "megabytes_written": 0.1,
+  "cores_at_rest": 0.01
+ },
  "rays": {
   "models": 100,
   "share": 0.999,

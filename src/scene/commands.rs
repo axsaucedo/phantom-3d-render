@@ -10,6 +10,7 @@ use crate::scene::animate;
 use crate::scene::tree::{Node, Tree};
 use crate::show::files;
 use crate::show::look::{GROUND_BOTTOM, GROUND_TOP, me};
+use crate::show::pane::Way;
 use glam::{DMat4, DVec3};
 use rayon::prelude::*;
 use serde_json::Value;
@@ -45,6 +46,10 @@ pub struct Options {
     /// Of a film.
     pub fps: f64,
     pub seconds: f64,
+    /// Of view: how it shows pictures, or None to ask the terminal.
+    pub pictures: Option<Way>,
+    /// The seconds without a key after which time stops there, or 0.
+    pub rest: f64,
 }
 
 impl Default for Options {
@@ -68,6 +73,8 @@ impl Default for Options {
             turned: [0.0; 3],
             fps: 30.0,
             seconds: 5.0,
+            pictures: None,
+            rest: 600.0,
         }
     }
 }
@@ -97,6 +104,16 @@ impl Options {
             ("threads", _) => self.threads = count(1024).ok_or(bad("a number from 1 to 1024"))?,
             ("fps", "film") => self.fps = number().filter(|n| *n > 0.0 && *n <= 1000.0).ok_or(bad("pictures a second, up to 1000"))?,
             ("seconds", "film") => self.seconds = number().filter(|n| *n >= 0.0).ok_or(bad("a number from 0"))?,
+            ("rest", "view") => self.rest = number().filter(|n| *n >= 0.0).ok_or(bad("seconds from 0, where 0 is never"))?,
+            ("pictures", "view") => {
+                self.pictures = match value {
+                    "auto" => None,
+                    "file" => Some(Way::File),
+                    "stream" => Some(Way::Stream),
+                    "cells" => Some(Way::Cells),
+                    _ => return Err(bad("auto, file, stream or cells")),
+                }
+            }
             ("smooth", "draw" | "film" | "view") => self.smooth = count(SMOOTHEST).ok_or(bad("a number from 1 to 16"))?,
             ("show", "raw") => {
                 self.show = value.split(',').map(String::from).collect();
