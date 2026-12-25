@@ -163,7 +163,7 @@ fn stty(args: &[&str]) -> Option<String> {
 fn size() -> Option<(usize, usize)> {
     let out = stty(&["size"])?;
     let (rows, columns) = out.split_once(' ')?;
-    Some((columns.parse().ok().filter(|n| *n > 0)?, rows.parse().ok().filter(|n| *n > 1)?))
+    Some((columns.parse().ok().filter(|n| *n > 0)?, rows.parse().ok().filter(|n| *n > 0)?))
 }
 
 /// The terminal while the scene is in it. It is put back when this goes away.
@@ -192,7 +192,8 @@ impl Drop for Pane {
             return;
         }
         let picture = if self.pictures { format!("\x1b_Ga=d,d=I,i={},q=2\x1b\\", self.number) } else { String::new() };
-        let _ = write(&format!("{picture}\x1b[0m\x1b[?25h\x1b[?1049l"));
+        let back = if crate::fault("view_alternate") { "" } else { "\x1b[?1049l" };
+        let _ = write(&format!("{picture}\x1b[0m\x1b[?25h{back}"));
         stty(&[&self.before]);
         // macOS marks a terminal that takes whole lines again until somebody reads from it. The thread that listens does so, and is given the time.
         for _ in 0..20 {
@@ -310,7 +311,7 @@ impl Line {
             room -= if fits { cells } else { 0 };
             fits
         };
-        let mut out = format!("  {mark}");
+        let mut out = " ".repeat(columns.saturating_sub(1).min(2)) + &mark;
         if take(self.name.chars().count() + 3) {
             out += &format!(" {}", look.segment(&self.name));
         }
@@ -391,7 +392,11 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
         if let Some(from) = since.filter(|_| stage.lives()) {
             stage.go(clock + now.duration_since(from).as_secs_f64())?;
         }
-        (stage.options.width, stage.options.height) = pane.picture_size(most);
+        // In a single row there is only the line.
+        let room = pane.size.1 > 1;
+        if room {
+            (stage.options.width, stage.options.height) = pane.picture_size(most);
+        }
         stage.options.turned = camera.at(now);
         let at = stage.time();
         // At the end of a loop the bar slides back. What a scene file plays has no common end, and the bar is full.
@@ -411,7 +416,7 @@ pub fn view(mut stage: Stage, name: &str, look: Look) -> Result<(), String> {
             (last, last_line) = (None, String::new());
         }
         let wanted = Some((stage.options.turned, at));
-        if last != wanted || crate::fault("view_rest") {
+        if room && (last != wanted || crate::fault("view_rest")) {
             let pixels = stage.picture()?;
             out += &pane.picture(&stage.options, &pixels)?;
             last = wanted;
