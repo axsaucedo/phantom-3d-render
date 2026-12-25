@@ -1,5 +1,6 @@
 //! The command line of COMMANDS.md.
 
+use crate::help;
 use crate::load::{check::check, open};
 use crate::scene::commands::{self, Options};
 use crate::scene::world::World;
@@ -11,37 +12,39 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-const COMMANDS: [(&str, &str, &str); 9] = [
-    ("check", "FILE...", "what is wrong with glTF files"),
-    ("draw", "SCENE -o OUT.png", "one picture"),
-    ("raw", "SCENE -o DIR --show A,B", "numbers for each pixel"),
-    ("at", "SCENE X Y", "what is at a pixel"),
-    ("tree", "SCENE", "every node and every animation"),
-    ("run", "[SCENE]", "one-line commands, one JSON line back for each"),
-    ("film", "SCENE -o OUT.mp4 --fps N --seconds S", "a film"),
-    ("view", "SCENE", "the scene in a pane, turned with the keys"),
-    ("compare", "A.png B.png [-o DIFF.png]", "how different two pictures are"),
-];
-
 pub fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let json = args.iter().any(|a| a == "--json");
     args.retain(|a| a != "--json");
     let look = Look::new(json, std::io::stdout().is_terminal());
     let Some(command) = args.first() else {
-        help(look);
+        say(&help::all(look));
         return ExitCode::FAILURE;
     };
+    let asks = |a: &String| a == "--help" || a == "-h";
+    // `help draw` and `draw --help` are the same.
+    let about = if asks(command) || command == "help" { args.get(1) } else { args[1..].iter().any(asks).then_some(command) };
+    let nothing = |name: &str| Err(format!("there is no command {name}; {} help lists them", me()));
     let done = match command.as_str() {
+        _ if about.is_some_and(|c| !asks(c)) => match about.and_then(|c| help::command(look, c)) {
+            Some(text) => {
+                say(&text);
+                Ok(true)
+            }
+            None => nothing(about.map_or("", |c| c)),
+        },
         "help" | "--help" | "-h" => {
-            help(look);
+            say(&help::all(look));
+            Ok(true)
+        }
+        "version" | "--version" | "-V" => {
+            say(&format!("{} {}", me(), env!("CARGO_PKG_VERSION")));
             Ok(true)
         }
         "check" => check_files(look, &args[1..]),
         "draw" | "raw" | "at" | "tree" | "run" | "film" | "view" => scene(look, command, &args[1..]),
         "compare" => compare(look, &args[1..]),
-        name if COMMANDS.iter().any(|c| c.0 == name) => Err(format!("{name} is not built yet")),
-        name => Err(format!("there is no command {name}; {} help lists them", me())),
+        name => nothing(name),
     };
     match done {
         Ok(true) => ExitCode::SUCCESS,
@@ -57,17 +60,6 @@ pub fn main() -> ExitCode {
 fn say(line: &str) {
     if writeln!(std::io::stdout(), "{line}").is_err() {
         std::process::exit(1);
-    }
-}
-
-fn help(look: Look) {
-    if look != Look::Plain {
-        say(&format!("{}\n", look.title(me(), "a 3D engine for a pane")));
-    }
-    let wide = COMMANDS.iter().map(|c| c.1.len()).max().unwrap_or(0);
-    for (name, takes, what) in COMMANDS {
-        let name = look.paint(look.glow(0), &format!("{name:<8}"));
-        say(&format!("  {name} {} {}", look.paint(BRIGHT, &format!("{takes:<wide$}")), look.paint(DIM, what)));
     }
 }
 
@@ -101,8 +93,7 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
             _ => options.set(command, name, value)?,
         }
     }
-    let takes = COMMANDS.iter().find(|c| c.0 == command).map_or("", |c| c.1);
-    let usage = || format!("{command} takes {takes}");
+    let usage = || help::usage(command);
     if command == "run" {
         return if names.len() > 1 { Err(usage()) } else { run(names.first().copied()) };
     }
@@ -183,7 +174,7 @@ fn compare(look: Look, args: &[String]) -> Result<bool, String> {
             Some(option) => to = Some(option.strip_prefix("o=").ok_or(format!("compare has no option {arg}"))?),
         }
     }
-    let [a, b] = names[..] else { return Err("compare takes A.png B.png [-o DIFF.png]".into()) };
+    let [a, b] = names[..] else { return Err(help::usage("compare")) };
     let found = compare::compare(a, b, to.map(Path::new))?;
     if look == Look::Plain {
         say(&found.json());

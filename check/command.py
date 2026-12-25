@@ -1,11 +1,11 @@
 """The program as a stranger gets it: packed for other systems, installed, asked for help, and writing files."""
-import hashlib, os, resource, shutil, signal, subprocess, tarfile, time
+import hashlib, os, re, resource, shutil, signal, subprocess, tarfile, time, tomllib
 from pathlib import Path
 
 from PIL import Image
 
-import light
-from tool import CLEAN, E3D, ROOT, TMP, Made, ask, terminal
+import light, look
+from tool import CLEAN, E3D, ROOT, TMP, Made, ask, run, terminal
 
 KNOT = ROOT / "examples/knot.glb"
 LINUX, MAC = "x86_64-unknown-linux-musl", "aarch64-apple-darwin"
@@ -68,6 +68,70 @@ def names():
             if words[0] in ("nonsense", "check") and len(words) == 1 or "needs" in str(words[-1]):
                 out = subprocess.run([program, *words], capture_output=True, text=True, env=CLEAN)
                 yield f"{name} {words[0]} in a pipe", None if out.stderr.startswith(f"{name}: ") and other not in out.stderr else out.stderr
+
+
+def helped():
+    """What the help says, in a pipe, in a terminal, and by each way to ask for it."""
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
+    for word in ("version", "--version", "-V"):
+        out = run(word)
+        yield word, None if (out.returncode, out.stdout, out.stderr) == (0, f"e3d {version}\n", "") else f"exit {out.returncode}: {out.stdout}{out.stderr}"
+    whole, bare = run("help"), run()
+    same = [run(word).stdout == whole.stdout for word in ("--help", "-h")]
+    yield "help, --help and -h", None if whole.returncode == 0 and not whole.stderr and all(same) else f"exit {whole.returncode}, the same: {same}"
+    yield "alone it prints the list and fails", None if (bare.returncode, bare.stdout) == (1, whole.stdout) else f"exit {bare.returncode}"
+    page = (ROOT / "COMMANDS.md").read_text()
+    commands = re.findall(r"^e3d (\w+)(?: (.*?))?(?:  |$)", page.split("```")[1], re.M)
+    yield "the commands of COMMANDS.md", None if len(commands) == 9 and all(name in whole.stdout and takes in whole.stdout for name, takes in commands) else f"{commands}"
+    options = set(re.findall(r"(--[a-z]+) ?[A-Z`]", page)) - {"--help", "--version"}
+    yield "the options of COMMANDS.md", None if len(options) > 15 and all(o in whole.stdout for o in options) else f"{[o for o in options if o not in whole.stdout]}"
+    for name, takes in commands:
+        out = run("help", name)
+        others = [run(name, "--help"), run(name, "-h"), run("--help", name), run(name, "x", "--size", "3x3", "--help")]
+        good = out.returncode == 0 and not out.stderr and f"e3d {name} {takes}".strip() in out.stdout and "For example" in out.stdout and all((o.returncode, o.stdout) == (0, out.stdout) for o in others)
+        yield f"{name}", None if good else f"exit {out.returncode}: {out.stdout[:200]}{out.stderr}"
+        for in_ph in (False, True):
+            for size in ((40, 100), (40, 60)):
+                text, code = terminal("help", name, env={"PH_PANE": "1"} if in_ph else {}, size=size)
+                # An example has to be copied in one piece.
+                long = max(len(l) for l in look.COLOUR.sub("", text).split("For example")[0].split("\n"))
+                why = look.drawn(text, in_ph) or (None if long <= size[1] else f"a row of {long} cells")
+                yield f"{name} in {'ph' if in_ph else 'a terminal'} with {size[1]} columns", why if code == 0 else f"exit {code}"
+    out = run("help", "dance")
+    yield "help of nothing", None if out.returncode == 1 and not out.stdout and "there is no command dance" in out.stderr else f"exit {out.returncode}: {out.stdout}{out.stderr}"
+
+
+def examples():
+    """Each example of the help, typed into a shell in a folder that has nothing but examples/, as a fresh clone."""
+    folder = TMP / "command/clone"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    (folder / "examples").symlink_to(ROOT / "examples")
+    (folder / "e3d").symlink_to(E3D)
+    env = CLEAN | {"PATH": f"{folder}:{CLEAN['PATH']}", "RAYON_NUM_THREADS": "2"}
+    wrote = {"draw": "deep.png", "raw": "knot-numbers/depth.npy", "run": "knot.png", "film": "deep.mp4", "compare": "difference.png"}
+    for name in ("check", "draw", "raw", "at", "tree", "run", "film", "view", "compare"):
+        lines = run("help", name).stdout.split("For example\n")[1]
+        out = subprocess.run(["/bin/sh", "-e", "-c", lines], capture_output=True, text=True, env=env, cwd=folder, timeout=600)
+        if name == "view":  # topic view shows scenes; here there is only a pipe
+            good = "needs a terminal" in out.stderr
+        else:
+            good = out.returncode == 0 and out.stdout and not out.stderr and '"error"' not in out.stdout and (name not in wrote or (folder / wrote[name]).stat().st_size > 100)
+        yield name, None if good else f"exit {out.returncode}: {out.stdout[:200]}{out.stderr[:200]}"
+
+
+def defaults():
+    """An option given with the default that the help names changes nothing."""
+    text, folder = run("help", "film").stdout, TMP / "command"
+    named = {name: value for name, value in re.findall(r"--(\w+) .*\(default ([\dx]+)\)", text) if name not in ("fov", "time")}
+    yield "there are five", None if set(named) == {"size", "exposure", "smooth", "fps", "seconds"} else f"{named}"
+    for name, value in named.items():
+        command, ending = ("film", "mp4") if name in ("fps", "seconds") else ("draw", "png")
+        files = [folder / f"default{i}.{ending}" for i in (0, 1)]
+        size = ["--size", "64x40"] if ending == "mp4" else []
+        for file, more in zip(files, ([], [f"--{name}", value])):
+            assert run(command, KNOT, "-o", file, *size, *more).returncode == 0
+        yield f"--{name} {value}", None if files[0].read_bytes() == files[1].read_bytes() else "another file"
 
 
 def package():
@@ -220,6 +284,9 @@ def checks():
     (TMP / "command").mkdir(parents=True, exist_ok=True)
     yield "make install puts a program that works in a folder", "program", install()
     yield "e3d and gltfpane, each by its own name", "own", names()
+    yield "help and version, however one asks", "own", helped()
+    yield "the examples of the help run in a fresh clone", "program", examples()
+    yield "the defaults that the help names", "program", defaults()
     yield "the package of cargo holds only what is needed", "program", package()
     yield "a broken texture does not spoil the rest of a session", "program", broken_texture()
     yield "a file is whole or as it was, and nothing is beside it", "own", whole()
