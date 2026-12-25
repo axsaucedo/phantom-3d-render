@@ -7,3 +7,4 @@
 - 2026-12-25: A worker finished its fix in ten minutes and then followed side questions for another 40, while the orchestrator waited for its report. The overseer had to point at it. Look at the branch every 15 minutes, gate what is committed, and tell the worker to stop.
 - 2026-12-25: Two runs of the same checks in one worktree break each other, because they share `tmp/check`. The red lines looked like real failures.
 - 2026-12-25: The orchestrator changed an answer in an outdated check and had to take it back. The rule is to record it and leave it.
+- 2026-12-25: The orchestrator merged a new file into `check/` after running one topic only, and the runner took it for a topic and broke off. Run everything after every merge, also after a small one.

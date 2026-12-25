@@ -15,11 +15,13 @@ target/release/e3d check tmp/assets/samples/Models/Duck/glTF/Duck.gltf
 target/release/e3d draw tmp/assets/samples/Models/BrainStem/glTF/BrainStem.gltf -o tmp/brainstem.png
 target/release/e3d tree tmp/assets/samples/Models/CesiumMilkTruck/glTF/CesiumMilkTruck.gltf
 target/release/e3d draw scenes/street.scene -o tmp/street.png
+target/release/e3d view scenes/street.scene    # in a ph pane: arrow keys turn, q ends
 make look     # every screen of the program
+make pictures # ten models beside Blender Cycles
 make test     # the checks
 ```
 
-`e3d check` says what is wrong with a glTF file, by the names of the Khronos validator. `draw`, `raw`, `at`, `tree` and `run` take a glTF file or a scene file. The other commands of [COMMANDS.md](COMMANDS.md) say so while they are not built yet.
+`e3d check` says what is wrong with a glTF file, by the names of the Khronos validator. `draw`, `raw`, `at`, `tree` and `run` take a glTF file or a scene file. `view` shows one in a terminal pane, `film` writes it as an mp4, and `compare` says how far two pictures differ. [COMMANDS.md](COMMANDS.md) has every command.
 
 ## Write a scene
 
