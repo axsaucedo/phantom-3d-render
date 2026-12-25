@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="791" height="140" viewBox="0 0 791 140" font-family="Menlo, ui-monospace, monospace" font-size="14"><title>target/release/e3d run scenes/street.scene &lt; tmp/lines</title><rect width="100%" height="100%" rx="8" fill="#0a0612"/>
+<text x="16.00" y="29.5" fill="#e6e6e6" textLength="92.73" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;ok&quot;:true}</text>
+<text x="16.00" y="47.5" fill="#e6e6e6" textLength="185.46" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;ok&quot;:true,&quot;time&quot;:0.5}</text>
+<text x="16.00" y="65.5" fill="#e6e6e6" textLength="92.73" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;ok&quot;:true}</text>
+<text x="16.00" y="83.5" fill="#e6e6e6" textLength="92.73" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;ok&quot;:true}</text>
+<text x="16.00" y="101.5" fill="#e6e6e6" textLength="92.73" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;ok&quot;:true}</text>
+<text x="16.00" y="119.5" fill="#e6e6e6" textLength="278.19" lengthAdjust="spacingAndGlyphs" xml:space="preserve">{&quot;error&quot;:&quot;no node street/nobody&quot;}</text>
+</svg>
