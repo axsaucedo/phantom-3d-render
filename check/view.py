@@ -379,12 +379,16 @@ def low_window(name):
 
 
 def low_in_ph():
-    """Somebody squeezes the window of ph until the pane has hardly a row, starts view there, types, and pulls it up again."""
+    """Somebody squeezes the window of ph until the pane has one row, starts view there, types, and pulls it up again."""
+    # A window of 5 rows leaves the pane one. Below that ph does not tell the pane its size any more.
     with low_window("low") as (window, pane, ph):
-        window.resize(3, 160)
+        window.resize(5, 160)
         window.listen(2)
-        ph("send", pane, f"stty size; {E3D} view {TRUCK} --threads 2 {' '.join(SEEN)}" + '; echo "ended"_$?', "--enter")
+        ph("send", pane, f"stty size > {FOLDER}/low/size; {E3D} view {TRUCK} --threads 2 {' '.join(SEEN)}" + '; echo "ended"_$?', "--enter")
         window.listen(3)
+        told = (FOLDER / "low/size").read_text().split()
+        yield "the pane has one row", None if told[0] == "1" else f"{told}"
+        yield "no picture comes without room for it", None if not window.pictures else f"{window.pictures[-1][3]}"
         window.key("right")
         window.listen(1)
         before = len(window.pictures)
@@ -394,7 +398,7 @@ def low_in_ph():
         want = drawn(TRUCK, size, own_camera(*turned(*CAMERA, middle(TRUCK), ["right"])))[0] if came else b""
         yield "started low, turned and pulled up: the picture is that of draw", same(picture, want) if came and size[1] > 100 else f"{size}, {ph('read', pane)[-200:]!r}"
         before = len(window.pictures)
-        window.resize(3, 160)
+        window.resize(5, 160)
         window.listen(2)
         window.key("left")
         window.listen(1)
