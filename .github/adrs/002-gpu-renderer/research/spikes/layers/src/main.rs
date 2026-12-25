@@ -59,7 +59,7 @@ impl Job<'_> {
             // The count is a second witness: a surface that gets lost between the layers shows here, without e3d.
             let counts = self.gpu.counts(&self.ready);
             let some = |(i, n): (usize, &f32)| inside(i, counts.len() / h).is_some_and(|at| lists[at].len() - 1 != *n as usize);
-            **wrong += if spent.most > 0 { counts.iter().enumerate().filter(|c| some(*c)).count() } else { 0 };
+            **wrong += counts.iter().enumerate().filter(|c| some(*c)).count();
         }
         Ok(spent)
     }

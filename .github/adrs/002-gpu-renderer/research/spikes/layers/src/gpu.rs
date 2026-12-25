@@ -251,7 +251,7 @@ impl Gpu {
             self.pass(&work, ready, tile, (&ready.one, None, [solid, clear]), &ready.counts.0, 0, Some(&pictures[0].0))?;
             spent.count += self.done(&work, spent)?;
             // SAFETY: as above.
-            let most = unsafe { top.read() } as usize - (fault == "last") as usize;
+            let most = (unsafe { top.read() } as usize).saturating_sub((fault == "last") as usize);
             spent.most = spent.most.max(most);
 
             let (turns, mut below, mut next, mut some) = (pictures.len() - 1, 0, 0, if fault == "swapped" { 2 } else { 1 });
