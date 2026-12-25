@@ -36,7 +36,7 @@ Without the models, step 1 ends with `There is no file ...CesiumMilkTruck.gltf`.
 
 ## Feature tour
 
-Type everything from the root of the clone, in a ph pane. Files that you make go into `tmp/`, which git ignores.
+Type everything from the root of the clone, in a ph pane. Files that you make go into `tmp/`, which git ignores. Only step 9 makes one elsewhere, and says how to remove it.
 
 ### 1. Watch a scene in your pane
 
@@ -44,7 +44,7 @@ Type everything from the root of the clone, in a ph pane. Files that you make go
 target/release/e3d view scenes/street.scene
 ```
 
-Press the right arrow twice, then space. `+` and `-` go closer and further, space goes on, `q` ends.
+Press the right arrow twice, then space. `+` and `-` go closer and further, space goes on, `q` ends. The truck turns by itself, so your picture shows another side of it than this one.
 
 ![A pane with a white truck that carries a yellow duck, a running man beside it, and a purple line of keys at the bottom](docs/walkthrough/01-view.svg)
 
@@ -60,7 +60,7 @@ target/release/e3d draw $S/DamagedHelmet/glTF/DamagedHelmet.gltf -o tmp/helmet.p
 open tmp/helmet.png
 ```
 
-![A worn pilot's helmet with a blue visor, scratched metal and glowing signs](docs/walkthrough/02-helmet.png)
+![A worn pilot's helmet with a dark green visor, scratched metal and glowing signs](docs/walkthrough/02-helmet.png)
 
 *The file that the command writes, 640x400 pixels.*
 
@@ -100,7 +100,7 @@ target/release/e3d draw $S/AlphaBlendModeTest/glTF/AlphaBlendModeTest.gltf -o tm
 
 *The files that the two commands write, 640x400 pixels each.*
 
-- **Right:** the light on the foot comes from the bulb above it. The second panel fades out towards the top, and the last three end at the green arrows.
+- **Right:** the light on the foot comes from the bulb above it. The shade is plain white, because the bulb inside it is brighter than a picture can show. The second panel fades out towards the top, and the last three end at the green arrows.
 - **Broken:** a black lamp, or a panel that does not end at its arrow.
 
 ### 5. Any moment of an animation
@@ -252,7 +252,7 @@ target/release/e3d at $S/Duck/glTF/Duck.gltf 320 200
 
 *The second and the third command, 90 columns. A rendering of the program's real output, not a photograph of a window.*
 
-- **Right:** both name the same distance, 6.604. `tmp/numbers` has one file for each word after `--show`, and the names of the nodes.
+- **Right:** both name the same distance, 6.604. The first time, uv loads numpy from the network. `tmp/numbers` has one file for each word after `--show`, and the names of the nodes.
 - **Broken:** two different distances.
 
 ### 15. Use it from another program
@@ -271,7 +271,7 @@ NO_COLOR=1 target/release/e3d check $S/Duck/glTF/Duck.gltf
 
 ### 16. Watch it where there are no pictures
 
-In a terminal that cannot show pictures, such as the Terminal app of macOS, the same command draws with half blocks. Type it there:
+In a terminal that cannot show pictures, such as the Terminal app of macOS, the same command draws with half blocks. Go to the root of the clone there and type:
 
 ```sh
 target/release/e3d view scenes/street.scene
