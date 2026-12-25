@@ -27,7 +27,7 @@ Depth and place are parts of the distance. The others are plain numbers, divided
 | emit | 0 | 4.6e-5 | 8.7e-5 | DamagedHelmet |
 | light | 3.6e-7 | 9.5e-5 | 2.1e-3 | Sponza, as above |
 
-Points that see the same triangle in both, of those that hit something: DamagedHelmet 99.972%, Sponza 99.971, TextureSettingsTest 99.998, TextureTransformTest 99.998, NormalTangentMirrorTest 99.984, NormalTangentTest 99.971, MetalRoughSpheres 99.788, LightsPunctualLamp 99.952, AlphaBlendModeTest 99.997, Fox 99.977, UnlitTest 99.997, CesiumMan 99.962, the made scene 100.000. Checked too: street 99.973, a sheet of a million triangles 99.826. **Some points see the triangle beside it,** of the same node at the same depth: 1 to 264 in each of the 13 scenes, and 1782 on the sheet. More than half of those in the 13 scenes are over a limit, since their normal or uv is another. They belong to the rule for edges, or e3d has to be asked about the triangle that the GPU saw.
+Points that see the same triangle in both, of those that hit something: DamagedHelmet 99.972%, Sponza 99.971, TextureSettingsTest 99.998, TextureTransformTest 99.998, NormalTangentMirrorTest 99.984, NormalTangentTest 99.971, MetalRoughSpheres 99.788, LightsPunctualLamp 99.952, AlphaBlendModeTest 99.997, Fox 99.977, UnlitTest 99.997, CesiumMan 99.962, the made scene 100.000. Checked too: street 99.973, a sheet of a million triangles 99.826. **Some points see the triangle beside it,** of the same node at the same depth: 1 to 264 in each of the 13 scenes, and 1782 on the sheet. Of the 640 in the 13 scenes 303 are over a limit, since their normal or uv is another. They belong to the rule for edges, or e3d has to be asked about the triangle that the GPU saw.
 
 **Finished picture:** of 256,000 pixels at most 162 differ by one step of 8 bits, and none by more, in the 12 samples. 4 to 298 pixels are not counted, since one of their four points sees another triangle. The made scene has 12,933 pixels that differ by two steps or more, all within the limit, from the texture that repeats a thousand times.
 
@@ -40,13 +40,13 @@ Also needed: places seen from the eye and not from the origin, and the direction
 
 ## 2. Our own mixing against the sampler
 
-The sampler is not good enough. Its median for base is 5e-5 to 9e-5, against 2e-7 of our own, and its 99.9th part 5e-4 to 1.4e-3, against 1e-4 at most. 1.66 million points in 12 scenes are over the limit. It also does not decode 16 bit colours. It is not reliably faster either: the light pass takes 0.45 to 0.7 of our time on Sponza, and 2.3 to 3.1 times as long on CesiumMan at the two larger sizes. **Use our own.**
+The sampler is not good enough. Its median for base is 5e-5 to 9e-5, against at most 5e-7 of our own, and its 99.9th part 5e-4 to 1.4e-3, against 1e-4 at most. 1.66 million points in 12 scenes are over the limit. It also does not decode 16 bit colours. It is not reliably faster either: the light pass takes a little under half of our time on Sponza, and 2.3 to 3.1 times as long on CesiumMan at the two larger sizes. **Use our own.**
 
 ## 3. Safe against fast arithmetic
 
 - `fast` and `relaxed` undo the trick for uv far from 0: 104,000 points of the made scene are over the limit. Nothing else is.
 - **`relaxed` with `#pragma METAL fp math_mode(safe)` in the function that reads a texture passes everything,** and Sponza needs 0.6 to 0.7 of the time of the light pass in `safe`. This is what I would build.
-- `fast` is at most a little faster than that. Apple documents that it assumes no infinity. A lamp without a range drew right with it even so, both with an infinite range and with one over the range, which is a plain 0. Use the second: it needs no infinity.
+- `fast` takes about 15% less time than that on Sponza. Apple documents that it assumes no infinity. A lamp without a range drew right with it even so, both with an infinite range and with one over the range, which is a plain 0. Use the second: it needs no infinity.
 
 ## 4. Limits
 
@@ -58,7 +58,7 @@ One rounding is 2^-24 of a number. **The margin is that each is counted twice.**
 4. Diffuse and specular: e3d's own `Lights::on` is asked the same for normal, place, base, metal and roughness, one by one, and the changes are added. 40 roundings of the result come on top.
 5. A finished pixel: the limits of its four points through the slope of the curve, and half a step.
 
-Median limits are 1e-6 of the distance for depth, 2e-7 to 3e-4 for normal, 5e-7 to 6e-5 for base, and 3e-6 to 1e-4 for light in the samples. One flat number for each term does not work: the largest true limit for base in Sponza is 0.18. So the check of the build should be a small program that uses e3d as a library, as this one does, and not a script over the arrays of `raw`.
+Median limits are 1e-6 of the distance for depth, 2e-7 to 3e-4 for normal, 5e-7 to 6e-5 for base, and 7e-7 to 1e-4 for light in the samples. One flat number for each term does not work: the largest true limit for base in Sponza is 0.18. So the check of the build should be a small program that uses e3d as a library, as this one does, and not a script over the arrays of `raw`.
 
 ## 5. Planted faults
 
@@ -91,8 +91,8 @@ From the pose to the pixels in memory, in ms, with `smooth 2` and safe arithmeti
 
 ## 7. Textures
 
-**One buffer of plain numbers for all of them,** and for each use of a texture its first word, width, height, wrap, and whether it has 8 or 16 bits. No limit on their number or kind, no textures of Metal and no samplers. The sRGB curve is a table of 256 and one of 65,536 numbers, made in 64 bits. Sponza has 69 pictures. Textures of Metal have to share 128 places in one table.
+**One buffer of plain numbers for all of them,** and for each use of a texture its first word, width, height, wrap, and whether it has 8 or 16 bits. No limit on their number or kind, no textures of Metal and no samplers. The sRGB curve is a table of 256 and one of 65,536 numbers, made in 64 bits. Sponza has 69 pictures. Textures of Metal have to share 128 places in one table, or need argument buffers.
 
 ## Not done
 
-Only Apple M1 Max. Terms at one size. No orthographic camera, no picture that is broken, no tiles for pictures above 16384 points. The documents of Apple were read through search results and the headers of the SDK, since the shading language's PDF is too large for the reader: the 16 last digits for `pow` come from there. Metal's own validation of calls and shaders reports nothing for four scenes. New crates beside those of spike 1: `objc2-core-foundation` and `dispatch2`, which the times of the GPU bring.
+Only Apple M1 Max. Terms at one size. No orthographic camera, no picture that is broken, no tiles for pictures above 16384 points. The documents of Apple were read through search results and the headers of the SDK, since the PDF of the shading language is too large for the reader. So the error of `pow`, at most 16 units in the last place, is from copies of it that a search found. Metal's own validation of calls and shaders reports nothing for four scenes. New crates beside those of spike 1: `objc2-core-foundation` and `dispatch2`, which the times of the GPU bring.
