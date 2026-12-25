@@ -4,7 +4,7 @@ use crate::draw::light::{Lights, Shade};
 use crate::draw::surface::Paint;
 use crate::draw::texture::{encoded, linear};
 use crate::draw::{fill::Frame, fill::Surface, shapes::Shapes, view::View};
-use crate::gpu::draw::{Ask, surfaces};
+use crate::gpu::draw::{self as gpu, Ask, surfaces};
 use crate::load::{check::check, open::File, read};
 use crate::scene::animate;
 use crate::scene::tree::{Node, Tree};
@@ -155,10 +155,26 @@ impl Options {
         Ok(first.unwrap_or_else(|| View::fit(shapes, self.width as f64 / self.height as f64)))
     }
 
-    /// The light where nothing is, at a row of the picture.
+    /// The light where nothing is, at the top and at the bottom of the picture.
+    fn grounds(&self) -> [DVec3; 2] {
+        self.background.map_or([GROUND_TOP, GROUND_BOTTOM].map(|c| DVec3::from(c.map(|c| linear(f64::from(c) / 255.0)))), |all| [all, all])
+    }
+
+    /// The same at a row.
     fn ground(&self, row: usize) -> DVec3 {
-        let [top, bottom] = [GROUND_TOP, GROUND_BOTTOM].map(|c| DVec3::from(c.map(|c| linear(f64::from(c) / 255.0))));
+        let [top, bottom] = self.grounds();
         self.background.unwrap_or(top.lerp(bottom, (row as f64 + 0.5) / self.height as f64))
+    }
+
+    /// Has a tree in its pose drawn by the GPU. `mixed` says whether that takes what see-through surfaces let through.
+    fn on_gpu<T>(&self, tree: &Tree, globals: &[DMat4], smooth: usize, mixed: bool, work: impl FnOnce(&Ask) -> Result<T, String>) -> Result<T, String> {
+        let shapes = Shapes::of(tree, globals);
+        let view = self.view(tree, globals, &shapes)?.turned(&shapes, self.turned);
+        if mixed && shapes.parts.iter().any(|p| p.material.alpha == read::Alpha::Blend) {
+            return Err("the GPU cannot draw see-through surfaces yet".into());
+        }
+        let lights = Lights::of(tree, globals, view.forward, self.ambient);
+        work(&Ask { shapes: &shapes, view: &view, lights: &lights, ground: self.grounds(), exposure: self.exposure, size: [self.width, self.height], smooth })
     }
 
     /// Runs `work` on as many threads as asked.
@@ -202,12 +218,12 @@ pub fn draw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
 
 /// Red, green and blue of each pixel, as a screen takes them.
 pub fn picture(tree: &Tree, options: &Options) -> Result<Vec<u8>, String> {
-    if options.gpu {
-        return Err("the GPU cannot draw finished pictures yet".into());
-    }
     let tree = &*options.posed(tree)?;
     let globals = tree.globals();
     let (width, height, smooth) = (options.width, options.height, options.smooth);
+    if options.gpu {
+        return options.on_gpu(tree, &globals, smooth, true, gpu::picture);
+    }
     let pixels = options.on_threads(|| {
         let shapes = Shapes::of(tree, &globals);
         let view = options.view(tree, &globals, &shapes)?.turned(&shapes, options.turned);
@@ -234,9 +250,6 @@ fn eight(c: f64) -> u8 {
 /// Writes one array for each name in `show`, and the paths of the nodes.
 pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
     options.shows()?;
-    if let Some(name) = options.show.iter().find(|n| options.gpu && !["depth", "position", "face", "normal", "node"].contains(&n.as_str())) {
-        return Err(format!("the GPU cannot show {name} yet"));
-    }
     let tree = &*options.posed(tree)?;
     let globals = tree.globals();
     let (order, mut row_of) = (tree.order(), vec![-1i32; tree.nodes.len()]);
@@ -301,33 +314,27 @@ pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
         Ok::<_, String>(bands)
     };
     let arrays = if options.gpu {
-        let shapes = Shapes::of(tree, &globals);
-        let view = options.view(tree, &globals, &shapes)?;
         let empty = |name: &String| match name.as_str() {
             "depth" => vec![f32::INFINITY.to_le_bytes(); width * height],
             "node" => vec![(-1i32).to_le_bytes(); width * height],
+            "metal" | "rough" => vec![[0; 4]; width * height],
+            "light" => (0..height).flat_map(|row| vec![options.ground(row).as_vec3().to_array().map(f32::to_le_bytes); width]).flatten().collect(),
             _ => vec![[0; 4]; width * height * 3],
         };
         let mut out: Vec<_> = options.show.iter().map(empty).collect();
-        surfaces(&Ask { shapes: &shapes, view: &view, size: [width, height], normals: shows(&["normal"]), only: None }, |[x, y], seen| {
-            let at = y * width + x;
-            for (name, out) in options.show.iter().zip(&mut out) {
-                let three = match name.as_str() {
-                    "depth" => {
-                        out[at] = (seen.distance as f32).to_le_bytes();
-                        continue;
-                    }
-                    "node" => {
-                        out[at] = row_of[seen.drawn.node].to_le_bytes();
-                        continue;
-                    }
-                    "position" => seen.position.as_vec3().to_array(),
-                    "face" => seen.face.as_vec3().to_array(),
-                    _ => seen.normal,
-                };
-                out[at * 3..][..3].copy_from_slice(&three.map(f32::to_le_bytes));
-            }
-        })?;
+        let each = |term: usize, [x, y]: [usize; 2], seen: gpu::Seen| {
+            let (at, out) = (y * width + x, &mut out[term]);
+            let three = match options.show[term].as_str() {
+                "depth" => return out[at] = (seen.distance as f32).to_le_bytes(),
+                "node" => return out[at] = row_of[seen.drawn.node].to_le_bytes(),
+                "metal" | "rough" => return out[at] = seen.term[0].to_le_bytes(),
+                "position" => seen.position.as_vec3().to_array(),
+                "face" => seen.face.as_vec3().to_array(),
+                _ => seen.term,
+            };
+            out[at * 3..][..3].copy_from_slice(&three.map(f32::to_le_bytes));
+        };
+        options.on_gpu(tree, &globals, 1, shows(&["light"]), |ask| surfaces(ask, &options.show, None, each))?;
         vec![out]
     } else {
         let out = options.on_threads(on_processor)??;
@@ -369,19 +376,18 @@ pub fn at(tree: &Tree, options: &Options, x: &str, y: &str) -> Result<At, String
     let tree = &*options.posed(tree)?;
     let globals = tree.globals();
     if options.gpu {
-        let shapes = Shapes::of(tree, &globals);
-        let view = options.view(tree, &globals, &shapes)?;
         let mut out = At { x, y, seen: None };
-        surfaces(&Ask { shapes: &shapes, view: &view, size: [width, height], normals: true, only: Some([x, y]) }, |_, seen| {
+        let each = |_, _, seen: gpu::Seen| {
             out.seen = Some(Seen {
                 node: tree.path(seen.drawn.node),
                 distance: seen.distance as f32,
                 position: seen.position.as_vec3().to_array(),
                 face: seen.face.as_vec3().to_array(),
-                normal: seen.normal,
+                normal: seen.term,
                 material: seen.drawn.material.name.clone(),
             });
-        })?;
+        };
+        options.on_gpu(tree, &globals, 1, false, |ask| surfaces(ask, &["normal".into()], Some([x, y]), each))?;
         return Ok(out);
     }
     let at = options.on_threads(|| {

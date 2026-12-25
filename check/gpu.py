@@ -17,7 +17,7 @@ ARRAYS = ["depth", "position", "face", "node", "normal", "base", "metal", "rough
 # The one place that says what `--gpu` can show already: names of arrays, "clear" for see-through surfaces, and "draw" for finished pictures, which need "light".
 # While it is empty, `make test` leaves this topic out, and `make test TOPIC=gpu` asks for everything and fails.
 # Phase 1 writes ["depth", "position", "face", "node"], and the last phase that adds something ARRAYS + ["clear", "draw"].
-BUILT = ["depth", "position", "face", "node"]
+BUILT = ARRAYS + ["draw"]
 
 OUT = TMP / "gpu"
 JUDGE = ROOT / "target/judge/release/judge"
