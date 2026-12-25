@@ -1,0 +1,22 @@
+[package]
+name = "light"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+e3d = { path = "../../../../../.." }
+glam = "0.27"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSError", "NSString"] }
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "MTLAllocation", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDepthStencil", "MTLDevice", "MTLLibrary", "MTLPixelFormat", "MTLRenderCommandEncoder", "MTLRenderPass", "MTLRenderPipeline", "MTLResource", "MTLSampler", "MTLTexture", "MTLTypes"] }
+png = "0.18"
+zune-jpeg = "0.5"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[profile.release]
+debug = 1
