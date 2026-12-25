@@ -208,7 +208,7 @@ An mp4 of `fps x seconds` frames, rounded and at least one, written with ffmpeg.
 | `stream` | the kitty protocol, and the pictures go through the terminal's own stream, packed as PNG | over ssh too, with fewer pictures a second |
 | `cells` | two colours in each cell, with half-block characters | any terminal with 24 bit colours |
 
-A HOW that was chosen is used without asking whether it works. In tmux the first two need `set -g allow-passthrough on` there and a terminal around it that shows pictures; without that `auto` takes `cells`. The line under the picture says `cells` when it had to fall back to them.
+A HOW that was chosen is used without asking whether it works. In tmux the first two need `set -g allow-passthrough on` there and a terminal around it that shows pictures; without that `auto` takes `cells`. Inside tmux every picture command is wrapped for it. In `screen`, which knows no 24 bit colours, cells take the nearest of 256. A terminal that answers nothing gets `cells` after a second at most. `file` is only taken if the terminal reads a file that is there and refuses one that is missing, since some say yes to all; ph is known to do so and gets files, except through ssh, where it gets the stream. With `stream` the screen is held while a picture arrives, so no gap shows. The line under the picture says `cells` when it had to fall back to them.
 
 **What it leaves behind: nothing.** However it ends, by a key, by a closed terminal, by TERM, INT or HUP, the terminal is as it was and the temporary files are gone. After KILL no program can tidy up; the next `view` removes the files of every `view` that is gone, and never those of one that runs. Stopped with TSTP or STOP and continued with `fg`, it goes on where it was.
 
