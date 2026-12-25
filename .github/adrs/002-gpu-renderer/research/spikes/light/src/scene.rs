@@ -190,3 +190,94 @@ pub fn pose(gpu: &Gpu, tree: &Tree, globals: &[DMat4], shapes: &Shapes, view: &V
         sets.push(m.normal_texture.as_ref().and_then(|t| part.uv.get(t.set)));
     }
 
+    let (mut tris, mut corners) = (Vec::with_capacity(shapes.triangles.len()), Vec::with_capacity(shapes.triangles.len() * 3));
+    for t in &shapes.triangles {
+        let part = &shapes.parts[t.part as usize];
+        let at = t.points.map(|p| (seen[p as usize] * grid).round() / grid);
+        let [a, b, c] = if view.flat { at.map(|p| p.truncate().extend(1.0)) } else { at };
+        let edges = [b.cross(c), c.cross(a), a.cross(b)];
+        let side = a.dot(edges[0]);
+        if !(side.abs() > 0.0 && side.is_finite()) || side < 0.0 && !part.material.double_sided {
+            continue;
+        }
+        let way = side.signum();
+        // Counted from a point near the triangle. From the corner of the picture a thin one loses digits in 32 bits.
+        let from = if a.z > view.near { [((a.x / a.z / wide + 1.0) * w / 2.0).round().clamp(0.0, w), ((1.0 - a.y / a.z / view.tall) * h / 2.0).round().clamp(0.0, h)] } else { [0.0; 2] };
+        let planes = edges.map(|e| {
+            let (x, y) = (e.x * 2.0 * wide / w, -e.y * 2.0 * view.tall / h);
+            DVec3::new(x, y, e.y * view.tall - e.x * wide + e.z + x * from[0] + y * from[1])
+        });
+        // Only their shares count, so they can have a size that 32 bits hold.
+        let size = way / planes.iter().map(|p| p.abs().max_element()).fold(1e-300, f64::max);
+        let world = t.points.map(|p| shapes.points[p as usize]);
+        let (e, f) = (world[1] - world[0], world[2] - world[0]);
+        let (mut right, mut top) = (DVec3::ZERO, DVec3::ZERO);
+        if let Some(uv) = sets[t.part as usize] {
+            let [a, b, c] = t.points.map(|p| glam::Vec2::from(uv[(p - part.first) as usize]).as_dvec2());
+            let (g, k) = (b - a, c - a);
+            let sign = g.x * k.y - k.x * g.y;
+            if sign != 0.0 {
+                right = ((e * k.y - f * g.y) * sign.signum()).normalize_or_zero();
+                top = ((e * k.x - f * g.x) * sign.signum()).normalize_or_zero();
+            }
+        }
+        tris.push(Tri {
+            planes: std::array::from_fn(|i| four(planes[i] * size, at[i].z)),
+            face: four(e.cross(f).normalize_or_zero(), way),
+            right: four(right, from[0]),
+            top: four(top, from[1]),
+            corners: t.points,
+            part: t.part,
+        });
+        corners.extend(at.map(|p| {
+            if view.flat {
+                return [p.x / wide, p.y / view.tall, (view.far - p.z) / (view.far - view.near), 1.0].map(|x| x as f32);
+            }
+            let depth = if view.far.is_finite() { view.near * (view.far - p.z) / (view.far - view.near) } else { view.near };
+            [p.x / wide, p.y / view.tall, depth, p.z].map(|x| x as f32)
+        }));
+    }
+    let points: Vec<[Four; 2]> = (0..shapes.points.len())
+        .map(|i| [four(shapes.normals[i].normalize_or_zero(), 0.0), four(shapes.tangents[i].normalize_or_zero(), shapes.hands[i])])
+        .collect();
+    let lamps = lamps(tree, globals, view, ask.on);
+    let look = Look {
+        axes: [four(view.right, f64::from(view.flat)), four(view.up, 0.0), four(view.forward, 0.0)],
+        lens: [wide, view.tall, w, h].map(|x| x as f32),
+        more: [ask.ambient as f32, 1.0, 0.0, 0.0],
+        ground: ask.ground.map(|g| four(g, 0.0)),
+        count: [ask.size[0] as u32, ask.smooth as u32, lamps.len() as u32, 0],
+    };
+    let buffers = [
+        gpu.buffer(&[look]),
+        gpu.buffer(&tris),
+        gpu.buffer(&points),
+        gpu.buffer(&parts),
+        gpu.buffer(&uv),
+        gpu.buffer(&colors),
+        gpu.buffer(&lamps),
+        pictures.texels.clone(),
+        pictures.curve.clone(),
+        gpu.buffer(&corners),
+    ];
+    Pose { buffers, tris }
+}
+
+/// The lamps by the rules of src/draw/light.rs, which keeps its own to itself. Their places are seen from the eye.
+fn lamps(tree: &Tree, globals: &[DMat4], view: &View, on: &[&str]) -> Vec<[Four; 4]> {
+    let of = |node: usize| {
+        let light = tree.nodes[node].light?;
+        let half = if on.contains(&"cone") { 0.5 } else { 1.0 };
+        let back = light.kind == Kind::Spot && on.contains(&"spot_way");
+        let forward = globals[node].transform_vector3(if back { DVec3::Z } else { DVec3::NEG_Z }).normalize_or_zero();
+        let (inner, outer) = ((light.inner * half).cos(), (light.outer * half).cos());
+        let kind = [Kind::Sun, Kind::Lamp, Kind::Spot].iter().position(|k| *k == light.kind).unwrap();
+        let place = globals[node].w_axis.truncate() - view.eye;
+        Some([four(place, 1.0 / light.range), four(forward, 0.0), four(light.color * light.power, 0.0), [kind as f64, outer, 1.0 / (inner - outer).max(0.001), light.range].map(|x| x as f32)])
+    };
+    let mut out: Vec<_> = tree.order().into_iter().filter_map(of).collect();
+    if out.is_empty() {
+        out.push([[0.0; 4], four(view.forward, 0.0), [3.0, 3.0, 3.0, 0.0], [0.0; 4]]);
+    }
+    out
+}
