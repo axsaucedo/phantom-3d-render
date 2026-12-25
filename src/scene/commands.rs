@@ -171,7 +171,16 @@ impl Options {
         let shapes = Shapes::of(tree, globals);
         let view = self.view(tree, globals, &shapes)?.turned(&shapes, self.turned);
         let lights = Lights::of(tree, globals, view.forward, self.ambient);
-        work(&Ask { shapes: &shapes, view: &view, lights: &lights, ground: self.grounds(), exposure: self.exposure, size: [self.width, self.height], smooth })
+        work(&Ask {
+            shapes: &shapes,
+            view: &view,
+            lights: &lights,
+            ground: self.grounds(),
+            exposure: self.exposure,
+            size: [self.width, self.height],
+            smooth,
+            threads: self.threads,
+        })
     }
 
     /// Runs `work` on as many threads as asked.
