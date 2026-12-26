@@ -7,7 +7,7 @@ use crate::show::{files, look};
 use glam::{DMat3, DVec3};
 use rayon::prelude::*;
 use std::f64::consts::PI;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Pixels in one degree of what is seen: a screen of 0.7 metres with 3840 pixels, from 0.7 metres away.
 const DEGREE: f64 = 67.0;
@@ -32,12 +32,14 @@ pub fn compare(a: &str, b: &str, to: Option<&Path>) -> Result<Compared, String> 
         let bytes = std::fs::read(name).map_err(|e| format!("cannot read {name}: {e}"))?;
         over_black(&bytes).map_err(|e| format!("{name} is no PNG that can be read: {e}"))
     };
+    let names = [a, b].map(PathBuf::from);
     let ((width, height, a), (w, h, b)) = (read(a)?, read(b)?);
     if (width, height) != (w, h) {
         return Err(format!("the pictures have different sizes: {width}x{height} and {w}x{h}"));
     }
     let values = flip(&a, &b, width);
     if let Some(to) = to {
+        files::spare(to, &names)?;
         let pixels: Vec<u8> = values.iter().flat_map(|v| look::difference(*v)).collect();
         files::png(to, width, height, &pixels)?;
     }

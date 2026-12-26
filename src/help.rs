@@ -129,9 +129,10 @@ pub fn option(command: &str, name: &str) -> Option<&'static str> {
 
 /// What to do about an error of the command line: all these words are in it, and this helps. The first that fits counts. The lines of `run` answer
 /// without it, since a program reads them.
-const ADVICE: [(&[&str], &str); 26] = [
+const ADVICE: [(&[&str], &str); 27] = [
     (&["no place for pictures"], "make room there, set TMPDIR to another folder, or take --pictures cells"),
     (&[" has no option "], "{} help {command} lists them"),
+    (&["would be lost"], "give it another name"),
     (&["cannot write ", "No such file"], "make its folder first"),
     (&["cannot write ", "Is a directory"], "give the name of a file"),
     (&["cannot write ", "ermission denied"], "choose a place that you may write to"),

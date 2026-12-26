@@ -19,6 +19,8 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct World {
     tree: Tree,
+    /// The scene file that all began with, onto which it may be saved.
+    opened: Option<PathBuf>,
     /// What the tree does not know about its nodes, by the same numbers.
     lives: Vec<Life>,
     /// Seconds since the scene was opened.
@@ -123,6 +125,7 @@ impl World {
             world.add(&["add".into(), stem.into(), "model".into(), format!("file={name}")], &Arc::default())?;
         } else {
             world.read(path, None, &Origin::default())?;
+            world.opened = path.canonicalize().ok();
         }
         world.pass(|w| w.enter(&w.tree.roots.clone()));
         Ok(world)
@@ -324,7 +327,9 @@ impl World {
         let file = found(&given, origin);
         life.file = Some((file.clone(), Path::new(&given).is_absolute()));
         let number = if is_gltf(&file) {
-            let number = read::add(&mut self.tree, parent, name, &commands::open(&file)?).map_err(|why| format!("{given}: {why}"))?;
+            let opened = commands::open(&file)?;
+            let number = read::add(&mut self.tree, parent, name, &opened).map_err(|why| format!("{given}: {why}"))?;
+            self.tree.files.extend(opened.read);
             self.tree.nodes[number].place = node.place;
             self.lives.push(life);
             self.lives.resize_with(self.tree.nodes.len(), Life::default);
@@ -360,6 +365,7 @@ impl World {
         if above.files.is_empty() {
             self.tree.room(count(file, &mut HashMap::new())).map_err(|why| format!("{name}: {why}"))?;
         }
+        self.tree.files.insert(whole.clone());
         let files = above.files.iter().cloned().chain([whole]).collect();
         let origin = Arc::new(Origin { folder: file.parent().unwrap_or(Path::new("")).into(), files, top });
         for (number, line) in text.trim_start_matches('\u{feff}').split('\n').enumerate() {
@@ -834,6 +840,7 @@ impl World {
                 out.push('\n');
             }
         }
+        files::spare(to, self.tree.files.iter().filter(|file| Some(*file) != self.opened.as_ref()))?;
         files::write(to, out.as_bytes())
     }
 }

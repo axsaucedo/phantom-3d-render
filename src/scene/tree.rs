@@ -3,6 +3,8 @@
 use crate::draw::view::Camera;
 use crate::load::read::{Animation, Light, Mesh, Skin};
 use glam::{DMat3, DMat4, DQuat, DVec3};
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Clone, Default)]
@@ -11,6 +13,8 @@ pub struct Tree {
     pub roots: Vec<usize>,
     /// How many of the nodes are empty, since they have left. Their numbers are not used again.
     pub gone: usize,
+    /// Every file that it was read from.
+    pub files: HashSet<PathBuf>,
 }
 
 /// The most nodes in a tree. A few short scene files that name each other could ask for more than any memory holds.

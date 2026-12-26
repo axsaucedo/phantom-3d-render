@@ -15,6 +15,7 @@ pub fn film(mut stage: Stage, to: &Path, mut progress: impl FnMut(usize, usize))
     let count = ((fps * stage.options.seconds).round() as usize).max(1);
     // What is wrong with the scene shows with the first picture, before there is a file.
     let mut picture = stage.picture()?;
+    stage.spare(to)?;
     let draft = Draft::new(to)?;
     let mut ffmpeg = ffmpeg(&stage, &draft.path)?;
     let mut into = ffmpeg.stdin.take().expect("it is a pipe");

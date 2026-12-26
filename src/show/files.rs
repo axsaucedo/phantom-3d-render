@@ -2,6 +2,7 @@
 
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::Write;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
 use std::sync::{LazyLock, Mutex};
@@ -10,6 +11,13 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let draft = Draft::new(path)?;
     fs::write(&draft.path, bytes).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
     draft.done()
+}
+
+/// Refuses an output that is one of the files that were read, whatever name or link it goes by: what was in it would be gone.
+pub fn spare<'a>(to: &Path, read: impl IntoIterator<Item = &'a PathBuf>) -> Result<(), String> {
+    let same = |file: &Path| fs::metadata(file).ok().map(|m| (m.dev(), m.ino()));
+    let there = same(to);
+    if there.is_some() && read.into_iter().any(|file| same(file) == there) { Err(format!("cannot write {}: it was read for this and would be lost", to.display())) } else { Ok(()) }
 }
 
 /// A file on its way. It is written beside its place and gets its name when it is whole, so after a fault there is what was there before.

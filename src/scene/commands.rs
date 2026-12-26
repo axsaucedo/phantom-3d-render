@@ -237,7 +237,9 @@ fn decoded(tree: &Tree) -> Result<(), String> {
 
 /// Writes a picture.
 pub fn draw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
-    files::png(to, options.width, options.height, &picture(tree, options)?)
+    let pixels = picture(tree, options)?;
+    files::spare(to, &tree.files)?;
+    files::png(to, options.width, options.height, &pixels)
 }
 
 /// Red, green and blue of each pixel, as a screen takes them.
@@ -365,6 +367,8 @@ pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
         decoded(tree)?;
         out
     };
+    let names = options.show.iter().map(|name| format!("{name}.npy")).chain(["nodes.json".into()]);
+    names.into_iter().try_for_each(|name| files::spare(&to.join(name), &tree.files))?;
     std::fs::create_dir_all(to).map_err(|e| format!("cannot make {}: {e}", to.display()))?;
     for (i, name) in options.show.iter().enumerate() {
         let (kind, shape) = match name.as_str() {

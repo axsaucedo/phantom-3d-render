@@ -8,7 +8,7 @@
 //! `file.refused()` names the extensions that are required and not supported.
 
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const EXTENSIONS: [&str; 3] = ["KHR_lights_punctual", "KHR_materials_unlit", "KHR_texture_transform"];
 
@@ -39,6 +39,8 @@ pub struct File {
     pub buffers: Vec<Option<Vec<u8>>>,
     /// Only images with a `uri`. `image` also finds those in a buffer view.
     images: Vec<Option<Vec<u8>>>,
+    /// Every file that was read for it, and its own.
+    pub read: Vec<PathBuf>,
 }
 
 /// The numbers of an accessor, packed: `count` elements of `width` numbers, matrices column by column.
@@ -82,7 +84,7 @@ pub fn open(path: &Path) -> Opened {
     }
 
     let folder = path.parent().unwrap_or(Path::new(""));
-    let mut file = File { json, buffers: vec![], images: vec![] };
+    let mut file = File { json, buffers: vec![], images: vec![], read: vec![path.into()] };
     // As in the validator: without the end of the file, nothing that belongs to it is read.
     if stopped {
         out.file = Some(file);
@@ -90,7 +92,7 @@ pub fn open(path: &Path) -> Opened {
     }
     for (i, buffer) in list(&file.json, "buffers").iter().enumerate() {
         let at = format!("/buffers/{i}");
-        let mut data = resource(buffer, &at, folder, true, &mut out);
+        let mut data = resource(buffer, &at, folder, true, &mut out, &mut file.read);
         // Only the first buffer of a GLB file may leave out its uri and mean the BIN chunk.
         if glb && i == 0 && buffer.is_object() && buffer.get("uri").is_none() {
             data = bin.map(<[u8]>::to_vec);
@@ -107,7 +109,7 @@ pub fn open(path: &Path) -> Opened {
         file.buffers.push(data);
     }
     for (i, image) in list(&file.json, "images").iter().enumerate() {
-        file.images.push(resource(image, &format!("/images/{i}"), folder, false, &mut out));
+        file.images.push(resource(image, &format!("/images/{i}"), folder, false, &mut out, &mut file.read));
     }
     extensions(&file.json, &mut out.warnings);
     out.file = Some(file);
@@ -397,7 +399,7 @@ fn container<'a>(bytes: &'a [u8], out: &mut Opened) -> (Option<&'a [u8]>, Option
 }
 
 /// The bytes behind the `uri` of a buffer or an image, if it has one.
-fn resource(thing: &Value, at: &str, folder: &Path, buffer: bool, out: &mut Opened) -> Option<Vec<u8>> {
+fn resource(thing: &Value, at: &str, folder: &Path, buffer: bool, out: &mut Opened, files: &mut Vec<PathBuf>) -> Option<Vec<u8>> {
     let uri = thing["uri"].as_str()?;
     let at = format!("{at}/uri");
     if uri.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("data:")) {
@@ -432,7 +434,10 @@ fn resource(thing: &Value, at: &str, folder: &Path, buffer: bool, out: &mut Open
     }
     let name = uri.split(['?', '#']).next().unwrap_or("");
     let name = if crate::fault("percent") { name.into() } else { unescape(name) };
-    let data = String::from_utf8(name).map_err(|_| format!("'{uri}' is not UTF-8.")).and_then(|name| read(&folder.join(name)));
+    let data = String::from_utf8(name).map_err(|_| format!("'{uri}' is not UTF-8.")).and_then(|name| {
+        files.push(folder.join(name));
+        read(&files[files.len() - 1])
+    });
     data.map_err(|why| out.errors.push(Issue::new("IO_ERROR", at, why))).ok()
 }
 

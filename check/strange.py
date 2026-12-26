@@ -182,6 +182,57 @@ def numbers():
     yield "and changes nothing", None if "nodes" in tree and tree == after and [first] * 2 == rest and float(first["time"]) == 1e308 else f"{first} then {rest}"
 
 
+def outputs():
+    """What was read is never written over, by whatever name. Each case starts with the same folder and nothing in it may change."""
+    folder = FOLDER / "read"
+
+    def fresh():
+        shutil.rmtree(folder, ignore_errors=True)
+        (folder / "below").mkdir(parents=True)
+        shutil.copy(KNOT, folder / "knot.glb")
+        file = texture("outside", light.png(light.COLORS))
+        data = json.loads(file.read_text())
+        for name, item, end in (("points.bin", data["buffers"][0], None), ("picture.png", data["images"][0], "image")):
+            if end:
+                (folder / name).write_bytes(light.png(light.COLORS))
+                item.clear()
+            else:
+                (folder / name).write_bytes(base64.b64decode(item["uri"].split(",")[1]))
+            item["uri"] = name
+        (folder / "model.gltf").write_text(json.dumps(data))
+        (folder / "inner.scene").write_text("add k model file=knot.glb\n")
+        (folder / "all.scene").write_text("add m model file=model.gltf\nadd i model file=inner.scene\n")
+        (folder / "link").symlink_to("knot.glb")
+        os.link(folder / "knot.glb", folder / "twin")
+        shutil.copy(KNOT, folder / "depth.npy")
+        for name, colour in (("a.png", 9), ("b.png", 200)):
+            Image.new("RGB", (32, 32), (colour, 0, 0)).save(folder / name)
+
+    state = lambda: {str(f): f.read_bytes() for f in sorted(folder.rglob("*")) if f.is_file()}
+    small = ["--size", "32x32"]
+    cases = [(["draw", "all.scene", "-o", out, *small], "") for out in ("all.scene", "inner.scene", "model.gltf", "points.bin", "picture.png", "knot.glb", "below/../knot.glb", folder / "knot.glb", "link", "twin")]
+    cases += [
+        (["film", "knot.glb", "-o", "link", *small, "--seconds", "0.1"], ""),
+        (["raw", "depth.npy.glb", "-o", ".", "--show", "depth", *small], ""),
+        (["compare", "a.png", "b.png", "-o", "a.png"], ""),
+        (["compare", "a.png", "b.png", "-o", "below/../b.png"], ""),
+        (["run", "all.scene"], "draw knot.glb size=32x32\nsave inner.scene\nsave link\nremove i\nsave inner.scene\n"),
+    ]
+    for words, stdin in cases:
+        fresh()
+        os.link(folder / "depth.npy", folder / "depth.npy.glb")
+        before = state()
+        got = held(*words, stdin=stdin, folder=folder)
+        lines = got[1].splitlines()
+        # Removing answers with ok, and so does opening.
+        why = refused(got, "it was read for this and would be lost", "give it another name") if not stdin else (None if ["would be lost" in l or "is the file of the model" in l for l in lines] == [False, True, True, True, False, True] else f"{lines}")
+        yield f"{words[0]} onto {Path(words[-1] if stdin else words[words.index('-o') + 1]).name} {'in run' if stdin else ''}".strip(), why or (None if state() == before else f"changed: {[n for n in before if state().get(n) != before[n]]}")
+    fresh()
+    got = held("run", "all.scene", stdin="add z node\nsave all.scene\nsave below/../all.scene\n", folder=folder)
+    again = held("tree", "all.scene", folder=folder)
+    yield "save onto the scene that was opened", None if got[1].splitlines() == ['{"ok":true}'] * 4 and '"path":"z"' in again[1] and '"path":"i/k' in again[1] else f"{got} {again[1][-200:]}"
+
+
 def checks():
     shutil.rmtree(FOLDER, ignore_errors=True)
     FOLDER.mkdir(parents=True)
@@ -191,3 +242,4 @@ def checks():
     yield "a tree holds a million nodes", "own", limit()
     yield "the real reason where check finds none", "own", reasons()
     yield "a time that is no number", "own", numbers()
+    yield "an output that was read is refused", "own", outputs()
