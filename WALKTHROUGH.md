@@ -18,7 +18,7 @@ All state is in the tree, in the memory of one process. It is gone when the comm
 
 ## Set up
 
-You need git, Rust 1.95 or newer, and npm for the first command, which fetches the validator that the checks use. Step 6 needs ffmpeg, and step 14 needs uv.
+You need git, Rust 1.90 or newer, and npm for the first command, which fetches the validator that the checks use. Step 6 needs ffmpeg, and step 14 needs uv.
 
 ```sh
 make -C renderer-3d setup
@@ -235,7 +235,7 @@ target/release/e3d draw tmp/assets/samples/Models/Duck/glTF/Duck.gltf -o tmp/duc
 
 *The last two commands, 130 columns. A rendering of the program's real output, not a photograph of a window.*
 
-- **Right:** one plain line for each, and no `tmp/half.png` or `tmp/duck.png` is written.
+- **Right:** one line for each that says what to do next, and no `tmp/half.png` or `tmp/duck.png` is written.
 - **Broken:** a crash with many lines, or an empty picture.
 
 ### 14. Get the numbers behind a picture
@@ -279,7 +279,7 @@ target/release/e3d view scenes/street.scene
 
 *`e3d view`, 80 columns by 26 rows, in a pseudo-terminal that answers as one without pictures. A rendering of the program's real output, not a photograph of a window.* *It has not been tried in the Terminal app itself.*
 
-- **Right:** a coarse picture that moves and turns with the same keys. Outside ph the line is purple to blue instead of the neon colour. Make the window small: the picture follows, down to one row.
+- **Right:** a coarse picture that moves and turns with the same keys. The line says `cells`, since the program had to fall back to them. Outside ph the line is purple to blue instead of the neon colour. Make the window small: the picture follows, down to one row.
 - **Broken:** strange letters in place of the picture, or an error when the window gets small.
 
 ### 17. See how fast it is
@@ -328,7 +328,7 @@ Use `--gpu` for `view` in a large pane, for films and for very large pictures. W
 sandbox-exec -p '(version 1)(allow default)(deny iokit-open*)' target/release/e3d draw scenes/street.scene -o tmp/none.png --gpu
 ```
 
-It says `there is no GPU that Metal can use`, and there is no `tmp/none.png`.
+It says `there is no GPU that Metal can use; without --gpu the processor draws the same`, and there is no `tmp/none.png`.
 
 ### 19. Watch a large pane on the GPU
 
@@ -351,11 +351,11 @@ Start with `check`. This block checks the duck of the samples. Put the full path
 target/release/e3d check tmp/assets/samples/Models/Duck/glTF-Binary/Duck.glb
 ```
 
-It reads that file and the textures and data files that it names beside it. It writes nothing, so there is nothing to undo. If it is good, look at it with `view`. That writes a few pictures into the temporary folder of the system while it runs and removes them when you press `q`. If you close the pane instead, they stay there, up to 48 MB.
+It reads that file and the textures and data files that it names beside it. It writes nothing, so there is nothing to undo. If it is good, look at it with `view`. It hands its pictures to the terminal in memory, through a folder of its own in the temporary folder of the system, and does not write them to the disk. The folder goes when it ends, also when you close the pane. Only `kill -9` leaves it, and the next `view` removes it.
 
-`draw`, `film`, `raw`, `compare -o` and the line `save` write only where you say. They replace a file of that name without asking, so give them a name in `tmp`. Delete the file to undo it. No command changes a model.
+`draw`, `film`, `raw`, `compare -o` and the line `save` write only where you say. They replace a file of that name without asking, so give them a name in `tmp`. Delete the file to undo it. Never give the name of a model after `-o`.
 
-It has been tried on the sample models of Khronos, on test files, and on scenes made by our checks. It has never been tried on a model of yours, or on a fresh export from your own tools. If a file needs an extension that e3d does not know, such as Draco compression, `check` names it in a warning, and `view`, `draw` and the others refuse the file.
+It has been tried on the sample models of Khronos, on the examples of this repository, on test files, and on scenes made by our checks. It has never been tried on a model of yours, or on a fresh export from your own tools. If a file needs an extension that e3d does not know, such as Draco compression, `check` names it in a warning, and `view`, `draw` and the others refuse the file.
 
 ## What is not there
 
@@ -364,8 +364,7 @@ It has been tried on the sample models of Khronos, on test files, and on scenes 
 - No shadows, no reflections of surroundings and no light that bounces. Shiny metal looks darker than in other programs.
 - No smaller copies of textures (mipmaps), so a fine pattern far away can shimmer in a film.
 - No points and lines, no sound, no physics, no window and no editor. A new script is written in Rust and needs a new build.
-- **A known fault:** in a session of `run`, once a picture has failed on a texture that cannot be decoded, every later picture of that session fails, also when the broken model is out of sight. Removing that model with `remove` helps, and so does a new session. With the word `gpu` it does not happen.
-- **Four smaller faults,** with and without `--gpu`: one thing further away than about 10 million km spoils what is near. `view` leaves its files behind when its pane is closed. If `view` is stopped from outside, `fg` ends it. On a full disk `draw` leaves an old picture empty, and `film` removes the old film.
+- **A known fault,** with and without `--gpu`: one thing further away than about 10 million km spoils what is near.
 - **A small one:** where see-through surfaces lie in one plane that faces the camera, the first one is not always in front, as `COMMANDS.md` says it is. Only scenes made for the test show it.
 - **One check is red, and we know it.** It is "commands as they are typed", with the case "good and bad lines". That expects `add` to fail, because it is older than `add`. It waits for your word in `DECISIONS.md`.
 - **Only you can judge** whether the neon is right under ph's shader, whether the motion feels smooth in your Ghostty, and whether the whole looks finished. `make -C renderer-3d look` shows every screen in turn.
