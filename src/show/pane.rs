@@ -220,7 +220,7 @@ fn end(signal: Option<i32>, before: &str, cut: &AtomicBool) {
     }
     restore(before);
     if let Some(folder) = LEFT.lock().unwrap_or_else(|e| e.into_inner()).take() {
-        let _ = std::fs::remove_dir_all(folder);
+        clear(&folder);
     }
     match signal {
         Some(signal) => drop(emulate_default_handler(signal)),
@@ -281,10 +281,21 @@ impl Folder {
     }
 }
 
+/// The one file that only the question about files is for.
+const TEST: &str = "test";
+
+/// Removes the files that a view makes, and the folder if nothing else is in it. Somebody may have put something there.
+fn clear(folder: &Path) {
+    for name in (0..FILES).map(|n| format!("{n}.rgb")).chain([TEST.into()]) {
+        let _ = std::fs::remove_file(folder.join(name));
+    }
+    let _ = std::fs::remove_dir(folder);
+}
+
 impl Drop for Folder {
     fn drop(&mut self) {
         if !crate::fault("view_files") {
-            let _ = std::fs::remove_dir_all(&self.path);
+            clear(&self.path);
         }
     }
 }
@@ -303,7 +314,7 @@ fn tidy(above: &Path, user: u32) {
             && let Ok(lock) = File::open(entry.path())
             && lock.try_lock().is_ok()
         {
-            let _ = std::fs::remove_dir_all(entry.path());
+            clear(&entry.path());
         }
     }
 }
@@ -448,7 +459,7 @@ impl Pane {
             return Ok(());
         }
         let folder = Folder::new()?;
-        let (test, none) = (folder.path.join("test"), folder.path.join("none"));
+        let (test, none) = (folder.path.join(TEST), folder.path.join("none"));
         std::fs::write(&test, [0; 3]).map_err(|e| nowhere(&folder.path, &e))?;
         self.folder = Some(folder);
         let name = |path: &Path| base64(path.to_string_lossy().as_bytes());

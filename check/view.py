@@ -795,9 +795,12 @@ def ending():
     t.ended()
     t.close()
     dead, files = folders(), FOLDER / "files"
-    others = [files / "e3d-view-1234", files / "e3d-view-notes"]
+    others = [files / "e3d-view-1234", files / "e3d-view-notes", files / f"{dead[0].name}1"]
     for folder in others:
         folder.mkdir()
+    # One that looks like ours in every way, but somebody has put a file into it.
+    (others[2] / "notes.txt").write_text("mine")
+    (others[2] / "0.rgb").write_text("left")
     link, away = files / f"{dead[0].name}0", FOLDER / "away"
     away.mkdir(exist_ok=True)
     (away / "0.rgb").write_text("mine")
@@ -806,11 +809,11 @@ def ending():
     first.listen(20, lambda: len(first.pictures) > 5)
     one = [f for f in folders() if f not in others]
     yield "the next one removes what a killed one left", None if len(dead) == 1 and len(one) == 1 and one != dead else f"{dead} then {one}"
-    yield "and nothing that only has a similar name, or is a link", None if all(o.exists() for o in others) and link.is_symlink() and (away / "0.rgb").exists() else f"{list(files.iterdir())}"
+    yield "and nothing that only has a similar name, or is a link, or that somebody else has put there", None if all(o.exists() for o in others) and [f.name for f in others[2].iterdir()] == ["notes.txt"] and link.is_symlink() and (away / "0.rgb").exists() else f"{list(files.iterdir())}"
     os.kill(first.child(), signal.SIGSTOP)
     second = view(MAN, "--play", "0", keep=True)
     second.listen(20, lambda: len(second.pictures) > 5)
-    yield "and not the one of a view that is only stopped", None if one[0].exists() and len(folders()) == 4 else f"{folders()}"
+    yield "and not the one of a view that is only stopped", None if one[0].exists() and len(folders()) == 5 else f"{folders()}"
     os.kill(first.child(), signal.SIGCONT)
     before = len(first.pictures)
     came = first.listen(5, lambda: len(first.pictures) > before + 5)
@@ -818,7 +821,7 @@ def ending():
     for t in (second, first):
         t.key("q")
         t.ended()
-    yield "and both leave nothing", clean_end(first, 0, others)
+    yield "and both leave nothing", clean_end(first, 0, sorted(others))
     first.close(), second.close()
 
 
