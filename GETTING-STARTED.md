@@ -1,6 +1,6 @@
 # Getting started with e3d
 
-**A second fresh reader is going through this now.**
+**A fresh reader who built nothing here last got through this guide on 2026-12-26,** every command, in a clean state. It saw the pictures that `view` sends in a ph of its own, through a script that played the window. It could not see a real Ghostty window, whether the motion feels smooth, the windows that `open` brings up, ssh, a model from outside, or the checks that section 6 speaks of.
 
 1. [What it is](#1-what-it-is)
 2. [How it fits together](#2-how-it-fits-together)
@@ -16,7 +16,7 @@
 
 ![A window with a jellyfish of light between brass rings on the left, and the text file of that scene on the right](docs/guide/window.png)
 
-*A real Ghostty window with tmux in it. On the left `e3d view` runs, on the right is the text file it draws. The same as a moving recording: `docs/deep.gif`.*
+*A real Ghostty window with tmux in it. On the left `e3d view` runs, on the right is the text file it draws. The same [as a moving recording](docs/deep.gif).*
 
 ## 2. How it fits together
 
@@ -120,7 +120,7 @@ target/release/e3d view examples/knot.glb --play turn
 
 ### Build a scene from a text file
 
-A scene has one line for each thing: what it is, where it stands, how bright it is. This writes one and draws it.
+A scene has one line for each thing. `node` is an empty holder that other things hang on, and the names with `/` say what hangs on what. `pos` is a place in metres (right, up, towards you), `power` the brightness in candela, where a candle has 1, and `speed` is in degrees a second. This writes a scene and draws it.
 
 ```sh
 cat > tmp/mine.scene <<'END'
@@ -148,7 +148,7 @@ target/release/e3d view tmp/mine.scene
 
 ### Change a scene while it runs
 
-`e3d run` keeps a scene open, takes one line at a time and answers each one. This is the part made for programs and agents: they can build, change, look and measure without starting again. It uses the scene of the heading above.
+`e3d run` keeps a scene open, takes one line at a time and answers each one. This is the part made for programs and agents: they can build, change, look and measure without starting again. It uses the scene of the heading above, so if you changed numbers there, your colours differ from the picture here.
 
 ```sh
 cat > tmp/changes.txt <<'END'
@@ -181,7 +181,7 @@ The first answer is for opening the scene, then comes one for each line: half a 
 
 ### Let parts act by themselves
 
-A script is a small behaviour that sits on one part of the scene. `spin` turns its part, as above. `probe` only writes down when it is called, which shows the order of things:
+A script is a small behaviour that sits on one part of the scene. `spin` turns its part, as above. `probe` writes down when it is called, which shows the order of things. With `on=frame do="..."` it also carries out that line, once, in its first frame.
 
 ```text
   a part appears            each frame                    a part leaves
@@ -246,7 +246,7 @@ time target/release/e3d draw tmp/assets/samples/Models/Sponza/glTF/Sponza.gltf -
 target/release/e3d compare tmp/one.png tmp/gpu.png
 ```
 
-The first takes about 13 seconds, the second under 2. Then:
+The first takes about 13 seconds, the second under 2. zsh prints the times in one line, and the seconds are the number before `total`. The comparison ends the output:
 
 ```text
    e3d compare  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3840x2160
@@ -326,7 +326,6 @@ target/release/e3d tree examples/knot.glb
   face          0.119    -0.110     0.987
   normal        0.520    -0.096     0.848
   material    Thread
-
    e3d tree  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 6 nodes
 
   knot      model                0.000     0.000     0.000
@@ -354,10 +353,10 @@ ls tmp/numbers
 ```text
 {"x":320,"y":200,"node":"deep/jelly/thread skin2","distance":10.439406,"position":[0.009499075,-0.8092873,0.9759095],"face":[0.11895305,-0.11045143,0.9867374],"normal":[0.52039164,-0.096145704,0.8484978],"material":"Thread"}
   ● tmp/numbers 640x400
-RAWLS
+depth.npy	nodes.json	normal.npy
 ```
 
-The `.npy` files are for numpy, the number library of Python.
+The `.npy` files are for numpy, the number library of Python. `nodes.json` lists the names of the parts.
 
 *Checked: run by a fresh agent on 2026-12-26.*
 
@@ -411,7 +410,7 @@ echo 'set -g allow-passthrough on' > tmp/tmux.conf
 TMUX= /opt/homebrew/bin/tmux -S tmp/tmux.socket -f tmp/tmux.conf new-session 'target/release/e3d view examples/deep.scene --gpu'
 ```
 
-You see the jellyfish as before, with one line of tmux below it. After `q` tmux says `[exited]`. To see what a terminal without pictures gets, ask for the cells:
+You see the jellyfish as before, with one line of tmux below it. After `q` tmux says `[exited]`. `allow-passthrough` is tmux's own word for letting a program talk to the terminal around it. To see what a terminal without pictures gets, ask for the cells:
 
 ```sh
 target/release/e3d view examples/deep.scene --pictures cells
@@ -469,7 +468,7 @@ All others are in `DECISIONS.md`, with the reasons.
 - Shadows, reflections, or light that bounces. Shiny metal looks darker than in other programs.
 - Smaller copies of textures for far away (mipmaps), so a fine pattern can shimmer in a film.
 - Points and lines, sound, physics, a window or an editor.
-- Models that need an extension such as Draco compression. It says so by name.
+- Models that need an extension, which is an addition to glTF that not every program knows. Draco, a way to pack shapes smaller, is a common one. It says so by name.
 
 **It gets wrong:**
 
