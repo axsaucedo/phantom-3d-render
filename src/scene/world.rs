@@ -12,7 +12,7 @@ use crate::scripts::{self, Me, Script};
 use crate::show::files;
 use glam::{DMat3, DMat4, DQuat, DVec3, DVec4};
 use serde_json::Value;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -310,6 +310,7 @@ impl World {
         let mut keys = pairs(keys)?;
         let file = keys.iter().position(|(k, _)| k == "file" && kind == "model").map(|k| keys.remove(k).1);
         set(&mut node, &mut life.degrees, &keys)?;
+        self.tree.room(1)?;
         if kind != "model" {
             let number = self.tree.add(parent, node);
             self.lives.push(life);
@@ -352,6 +353,9 @@ impl World {
             return Err(format!("{name} contains itself"));
         }
         let text = text(file)?;
+        if above.files.is_empty() {
+            self.tree.room(count(file, &mut HashMap::new())).map_err(|why| format!("{name}: {why}"))?;
+        }
         let files = above.files.iter().cloned().chain([whole]).collect();
         let origin = Arc::new(Origin { folder: file.parent().unwrap_or(Path::new("")).into(), files, top });
         for (number, line) in text.trim_start_matches('\u{feff}').split('\n').enumerate() {
@@ -589,6 +593,7 @@ impl World {
             open.extend(std::mem::take(&mut self.tree.nodes[node]).children);
             self.lives[node] = Life::default();
         }
+        self.tree.gone += all.len();
         if all.is_empty() {
             return;
         }
@@ -827,6 +832,26 @@ impl World {
         }
         files::write(to, out.as_bytes())
     }
+}
+
+/// How many nodes a scene file brings in at least, before any of them is there. Each scene file is read once, however often it is named, and no model is.
+/// What is wrong with a file is told when it is opened.
+fn count(file: &Path, known: &mut HashMap<PathBuf, usize>) -> usize {
+    let Ok(whole) = file.canonicalize() else { return 0 };
+    if let Some(count) = known.get(&whole) {
+        return *count;
+    }
+    // One that contains itself is refused later.
+    known.insert(whole.clone(), 0);
+    let mut sum = 0usize;
+    for line in text(file).unwrap_or_default().split('\n').filter(|line| line.trim_start().starts_with("add")) {
+        let words = words(line).unwrap_or_default();
+        let below = words.iter().find_map(|w| w.strip_prefix("file=")).map(Path::new).filter(|f| !is_gltf(f));
+        let below = below.map_or(0, |f| count(&file.parent().unwrap_or(Path::new("")).join(f), known));
+        sum = sum.saturating_add(below).saturating_add(1);
+    }
+    known.insert(whole, sum);
+    sum
 }
 
 /// What a scene file says. A device could go on for ever, and a pipe would wait.

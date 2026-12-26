@@ -133,6 +133,27 @@ pub enum Curve {
 /// Adds the scene of a file below a new `model` node. Changes nothing if it fails.
 pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> Result<usize, String> {
     let json = &file.json;
+    let nodes = list(json, "nodes");
+    let numbers = |value: &Value| -> Vec<usize> { value.as_array().into_iter().flatten().filter_map(whole).filter(|n| *n < nodes.len()).collect() };
+    let scenes = list(json, "scenes");
+    let top = if scenes.is_empty() {
+        let below: HashSet<usize> = nodes.iter().flat_map(|n| numbers(&n["children"])).collect();
+        (0..nodes.len()).filter(|i| !below.contains(i)).collect()
+    } else {
+        numbers(&json["scenes"][whole(&json["scene"]).unwrap_or(0)]["nodes"])
+    };
+    // Only if all of them would be too many it counts which are in the scene.
+    if tree.room(nodes.len() + 1).is_err() {
+        let (mut inside, mut open, mut count) = (vec![false; nodes.len()], top.clone(), 1);
+        while let Some(i) = open.pop() {
+            if !std::mem::replace(&mut inside[i], true) {
+                count += 1;
+                open.extend(numbers(&nodes[i]["children"]));
+            }
+        }
+        tree.room(count)?;
+    }
+
     let pictures: Vec<Option<Arc<Picture>>> = (0..list(json, "images").len()).map(|i| Some(Arc::new(Picture::new(i, file.image(i)?.to_vec())))).collect();
     let texture = |info: &Value| texture(json, &pictures, info);
     let materials: Vec<Arc<Material>> = list(json, "materials").iter().map(|m| Arc::new(material(m, texture))).collect();
@@ -160,15 +181,6 @@ pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> R
     let mut animations = list(json, "animations").iter().map(|a| animation(file, a)).collect::<Result<Vec<_>, _>>()?;
 
     let model = tree.add(parent, Node { name: name.into(), ..Node::default() });
-    let nodes = list(json, "nodes");
-    let numbers = |value: &Value| -> Vec<usize> { value.as_array().into_iter().flatten().filter_map(whole).filter(|n| *n < nodes.len()).collect() };
-    let scenes = list(json, "scenes");
-    let top = if scenes.is_empty() {
-        let below: HashSet<usize> = nodes.iter().flat_map(|n| numbers(&n["children"])).collect();
-        (0..nodes.len()).filter(|i| !below.contains(i)).collect()
-    } else {
-        numbers(&json["scenes"][whole(&json["scene"]).unwrap_or(0)]["nodes"])
-    };
 
     // Where each node of the file is in the tree. One that is there already is not added again, so a loop ends.
     let mut placed = vec![None; nodes.len()];

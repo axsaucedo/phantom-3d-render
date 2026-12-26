@@ -116,9 +116,31 @@ def ordinary():
     yield "add in run", None if got[0] == 0 and "is not a file" in got[1].split("\n")[1] and '"nodes"' in got[1] else f"{got}"
 
 
+def limit():
+    """1,000,000 nodes, and not one more, however they come in."""
+    said = f"a tree holds at most {MOST} nodes"
+    # Just under the limit the program needs the whole GB that a check may take.
+    for name, count, good in (("900,000 in one file", 900_000, True), ("one too many", MOST, False)):
+        file = FOLDER / "limit.gltf"
+        file.write_text('{"asset":{"version":"2.0"},"nodes":[' + ",".join(["{}"] * count) + "]}")
+        got = held("at", file, "1", "1", "--size", "4x4", "--eye", "0,0,9", "--look", "0,0,0")
+        yield name, (None if got[0] == 0 else f"exit {got[0]}: {got[2][:300]}") if good else refused(got, said, f" {MOST + 1} ")
+    # Eight short files, each with the next one ten times.
+    for i in range(1, 9):
+        (FOLDER / f"ten{i}.scene").write_text("".join(f"add m{k} model file=ten{i + 1}.scene\n" for k in range(10)) if i < 8 else "add a node\n" * 1)
+    got = held("tree", "ten1.scene")
+    yield "scene files that multiply, at once", refused(got, "ten1.scene", said) or (None if got[3] < 1 else f"after {got[3]:.1f} s")
+    third = FOLDER / "third.gltf"
+    third.write_text('{"asset":{"version":"2.0"},"nodes":[' + ",".join(["{}"] * 340_000) + "]}")
+    got = held("run", stdin=f"add a model file={third}\nremove a\n" * 3 + f"add b model file={FOLDER / 'limit.gltf'}\nadd c node\n")
+    answers = [json.loads(line) for line in got[1].splitlines()]
+    yield "in run, where what is removed makes room", None if len(answers) == 8 and said in answers.pop(6).get("error", "") and answers == [{"ok": True}] * 7 else f"{answers} {got[2][:200]}"
+
+
 def checks():
     shutil.rmtree(FOLDER, ignore_errors=True)
     FOLDER.mkdir(parents=True)
     yield "a great many nodes in seconds, with the same names", "own", many()
     yield "a picture of a texture has at most 16384 pixels on a side", "own", textures()
     yield "a scene file is an ordinary file", "own", ordinary()
+    yield "a tree holds a million nodes", "own", limit()
