@@ -101,7 +101,7 @@ One line for each file, in the order given. Exits with 1 if any file has an erro
 
 `code` is the name the Khronos glTF Validator uses. `at` is its JSON pointer, or `byte N` for a fault of the GLB container, where the validator gives an offset. The pointer is written as the validator writes it, also at the top of the file, where it is empty or `/`. An error that the validator lists twice is listed twice. `file` is the name as it was given.
 
-A file that requires an extension other than `KHR_lights_punctual`, `KHR_materials_unlit` and `KHR_texture_transform` passes `check` with a warning that names it, and every other command refuses it, naming it. An extension that is only used and not required gives the same warning, `UNSUPPORTED_EXTENSION`. Points and lines are not drawn, and give `NOT_DRAWN`.
+A file that requires an extension other than `KHR_lights_punctual`, `KHR_materials_unlit` and `KHR_texture_transform` passes `check` with a warning that names it, and every other command refuses it, naming it. An extension that is only used and not required gives the same warning, `UNSUPPORTED_EXTENSION`. Points and lines are not drawn, and give `NOT_DRAWN`. A file whose scene has more nodes than a tree may hold gives `TOO_MANY_NODES`: nothing is wrong with it, but every other command refuses it. These three warnings are of e3d itself, and the validator has none of them.
 
 ## raw
 

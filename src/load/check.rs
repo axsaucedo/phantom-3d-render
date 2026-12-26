@@ -4,8 +4,10 @@
 //! images, cameras and lights, `check_mesh.rs` the meshes, and `check_node.rs` the nodes, skins and animations.
 
 use super::check_mesh::bound;
+use super::read::count;
 use super::open::{Elements, File, Issue, Opened, list, open, shape, size, stride, whole};
 use super::schema::{escape, int, number, used, walk};
+use crate::scene::tree::MOST;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -27,6 +29,7 @@ pub fn check(path: &Path) -> Opened {
         check.animations();
         check.cameras();
         check.lights();
+        check.many();
     }
     out
 }
@@ -115,6 +118,16 @@ impl<'a> Check<'a> {
         }
         if version.is_some() && least > version {
             self.error("ASSET_MIN_VERSION_GREATER_THAN_VERSION", "/asset/minVersion", "It needs a newer version than its own.");
+        }
+    }
+
+    /// The file is good, but no command but this one opens it.
+    fn many(&mut self) {
+        if list(self.json, "nodes").len() >= MOST {
+            let count = count(self.json);
+            if count > MOST {
+                self.warnings.push(Issue::new("TOO_MANY_NODES", "/nodes", format!("A tree holds at most {MOST} nodes, and this makes it {count}, so it cannot be opened.")));
+            }
         }
     }
 

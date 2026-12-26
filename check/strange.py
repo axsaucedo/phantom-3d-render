@@ -107,7 +107,6 @@ def deep():
         yield f"film {where}", None if got[0] == 0 and got[3] < 8 else f"exit {got[0]} after {got[3]:.1f} s: {got[2][:200]}"
 
 
-
 def claims(side, depth, kind):
     """A PNG that is only its head and has nothing behind it. Kind 2 is RGB and 6 RGBA."""
     chunk = lambda name, data: struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
@@ -181,6 +180,14 @@ def limit():
         file.write_text('{"asset":{"version":"2.0"},"nodes":[' + ",".join(["{}"] * count) + "]}")
         got = held("at", file, "1", "1", "--size", "4x4", "--eye", "0,0,9", "--look", "0,0,0")
         yield name, (None if got[0] == 0 else f"exit {got[0]}: {got[2][:300]}") if good else refused(got, said, f" {MOST + 1} ")
+        got = held("check", file)
+        wants = [] if good else [{"code": "TOO_MANY_NODES", "at": "/nodes", "message": f"A tree holds at most {MOST} nodes, and this makes it {MOST + 1}, so it cannot be opened."}]
+        yield f"check {name}", None if got[0] == 0 and json.loads(got[1])["warnings"] == wants and json.loads(got[1])["errors"] == [] else f"exit {got[0]}: {got[1][:300]}{got[2][:200]}"
+    # As many nodes, and most of them are not in the scene.
+    spare = FOLDER / "spare.gltf"
+    spare.write_text('{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[' + ",".join(["{}"] * MOST) + "]}")
+    got = held("check", spare)
+    yield "check too many that are not in the scene", None if got[0] == 0 and json.loads(got[1])["warnings"] == [] else f"exit {got[0]}: {got[1][:300]}{got[2][:200]}"
     # Eight short files, each with the next one ten times.
     for i in range(1, 9):
         (FOLDER / f"ten{i}.scene").write_text("".join(f"add m{k} model file=ten{i + 1}.scene\n" for k in range(10)) if i < 8 else "add a node\n" * 1)
