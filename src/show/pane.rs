@@ -923,15 +923,22 @@ fn base64(bytes: &[u8]) -> String {
 
 /// The same text with each colour as the nearest of the 256 that screen knows.
 fn few(text: &str) -> String {
-    let mut parts = text.split("8;2;");
+    let mut parts = text.split("\x1b[");
     let mut out = parts.next().unwrap_or_default().to_string();
     for part in parts {
-        let end = part.bytes().enumerate().filter(|(_, b)| !b.is_ascii_digit()).nth(2).map_or(part.len(), |(i, _)| i);
-        let colour: Vec<u8> = part[..end].split(';').filter_map(|n| n.parse().ok()).collect();
-        match <Rgb>::try_from(colour) {
-            Ok(colour) => out += &format!("8;5;{}{}", nearest(colour), &part[end..]),
-            Err(_) => out += &format!("8;2;{part}"),
+        let (numbers, rest) = part.split_at(part.find(|c: char| !c.is_ascii_digit() && c != ';').unwrap_or(part.len()));
+        let (numbers, mut kept) = (numbers.split(';').collect::<Vec<_>>(), vec![]);
+        let mut left = &numbers[..];
+        // From the front, since the numbers of a colour may be 38 and 2 themselves.
+        while let [first, more @ ..] = left {
+            left = more;
+            kept.push(first.to_string());
+            if let ("38" | "48", ["2", r, g, b, more @ ..], true) = (*first, more, rest.starts_with('m')) {
+                kept.push(format!("5;{}", nearest([r, g, b].map(|n| n.parse().unwrap_or(0)))));
+                left = more;
+            }
         }
+        out += &format!("\x1b[{}{rest}", kept.join(";"));
     }
     out
 }
