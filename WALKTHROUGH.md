@@ -1,6 +1,6 @@
 # Walkthrough of e3d
 
-This page is for a person who sits at this Mac in a ph pane and wants to try what exists. Steps 1 to 17 show version 1, which draws on the processor. Steps 18 and 19 show the GPU renderer. Every block here works in a new shell in any folder, and needs no block before it. All paths are those of the checkout on this Mac, `renderer-3d`.
+This page is for a person who sits at this Mac in a ph pane and wants to try what exists. Steps 1 to 4 show what is new since it became a product. Steps 5 to 21 show version 1, which draws on the processor. Steps 22 and 23 show the GPU renderer. Every block here works in a new shell in any folder, and needs no block before it. All paths are those of the checkout on this Mac, `renderer-3d`.
 
 ## What it is
 
@@ -18,7 +18,7 @@ All state is in the tree, in the memory of one process. It is gone when the comm
 
 ## Set up
 
-You need git, Rust 1.90 or newer, and npm for the first command, which fetches the validator that the checks use. Step 6 needs ffmpeg, and step 14 needs uv.
+You need git, Rust 1.90 or newer, and npm for the first command, which fetches the validator that the checks use. Step 2 needs tmux, step 10 needs ffmpeg, and step 18 needs uv.
 
 ```sh
 make -C renderer-3d setup
@@ -29,13 +29,74 @@ make -C renderer-3d build
 - The second one makes the program, `target/release/e3d`. It took 38 seconds the first time, and is quick when nothing has changed.
 - On another machine, first run `git clone git@github.com:axsaucedo/renderer-3d.git renderer-3d`, or clone to a folder of your own and put its path in place of this one everywhere.
 
-Without the models, step 1 ends with `There is no file ...CesiumMilkTruck.gltf`. Then run the first command.
+- To type only `e3d`, run `make -C renderer-3d install`. It puts `e3d`, and the same program as `gltfpane`, where cargo puts programs. This page does not need it.
+
+Steps 1 to 4 work without the models. Without them, step 5 ends with an error that has `There is no file ...CesiumMilkTruck.gltf` in it. Then run the first command.
 
 ## Feature tour
 
 Paste each block into a ph pane. Files that you make go into `tmp`, which git ignores.
 
-### 1. Watch a scene in your pane
+### 1. Watch the scene of the film
+
+This is the scene of the film in the README. It comes with the repository and is drawn on the GPU.
+
+```sh
+target/release/e3d view examples/deep.scene --gpu
+```
+
+The arrow keys turn it, `+` and `-` go closer and further, space stops time, `q` ends. After ten minutes without a key it stops time by itself, and any key makes it go on.
+
+![A pane with a violet jellyfish that swims between two brass rings, over a round floor of hexagons](docs/walkthrough/25-deep.svg)
+
+*`e3d view` after two turns and a pause, 100 columns by 32 rows, in a pseudo-terminal that says it is a ph pane. A rendering of the program's real output, not a photograph of a window.*
+
+- **Right:** the jellyfish swims, the rings turn against each other, and it goes on without a jerk when it repeats after 8 seconds.
+- **Broken:** it jerks on a quiet machine, or something stays in the pane after `q`.
+
+### 2. Watch it inside tmux
+
+This starts a tmux of its own, with its own socket and settings. It does not touch your tmux, and it ends when you press `q`.
+
+```sh
+printf '%s\n' 'set -g allow-passthrough on' 'set -g default-terminal tmux-256color' 'set -as terminal-features ",*:RGB"' 'set -g status-style bg=#10081a,fg=#a870ff' 'set -g status-right ""' > tmp/tmux.conf
+TMUX= /opt/homebrew/bin/tmux -S tmp/tmux.socket -f tmp/tmux.conf new-session 'target/release/e3d view examples/deep.scene --gpu'
+```
+
+![The same jellyfish, with the line of keys and a purple status line of tmux below it](docs/walkthrough/26-tmux.svg)
+
+*The same keys in the real tmux 3.4, 100 columns by 32 rows, in a pseudo-terminal that answers as Ghostty. A rendering of the program's real output, not a photograph of a window.*
+
+- **Right:** the same picture as in step 1, with a line of tmux below it. After `q` both are gone.
+- **Broken:** coarse blocks and the word `cells` in the line, or `_Ga=` in the line of tmux.
+
+In your own tmux it needs `set -g allow-passthrough on`. Without that you get coarse blocks. Through ssh the same command sends its pictures through the connection, with fewer a second on a slow line.
+
+### 3. Ask it for help
+
+```sh
+target/release/e3d help at
+target/release/gltfpane version
+target/release/e3d veiw
+```
+
+![The options of e3d at with their defaults, a version, and an error that names e3d help](docs/walkthrough/27-help.svg)
+
+*The three commands, 100 columns. A rendering of the program's real output, not a photograph of a window.*
+
+- **Right:** every option has its default, and an example ends the page. The second name is the same program. The word with the slip is refused in one line that says where to look. `e3d help` alone lists all commands.
+- **Broken:** an option without a default, or an error without a way on.
+
+### 4. See what a stranger would see
+
+
+```sh
+make -C renderer-3d public
+```
+
+- **Right:** it says how many files it wrote, 109 files and 5.2 MB today. The folder has no records of the runs, no `WALKTHROUGH.md` and none of your paths. The README leads with the film.
+
+### 5. Watch a scene in your pane
 
 ```sh
 target/release/e3d view scenes/street.scene
@@ -50,7 +111,7 @@ Press the right arrow twice, then space. `+` and `-` go closer and further, spac
 - **Right:** the truck turns, the man runs, and the camera glides to its new place and settles. After `q` your pane is as it was.
 - **Broken:** the picture jumps or flickers, stays behind after `q`, or a key does nothing.
 
-### 2. Draw a model with textures and metal
+### 6. Draw a model with textures and metal
 
 ```sh
 target/release/e3d draw tmp/assets/samples/Models/DamagedHelmet/glTF/DamagedHelmet.gltf -o tmp/helmet.png --eye 1.5,1,2.3 --look 0,0,0
@@ -64,7 +125,7 @@ open tmp/helmet.png
 - **Right:** scratches and dents look deep, the signs on the visor glow, and the metal has highlights.
 - **Broken:** a flat grey helmet, holes in the surface, or textures in the wrong place.
 
-### 3. Hold a hall beside Blender
+### 7. Hold a hall beside Blender
 
 ```sh
 target/release/e3d draw tmp/assets/samples/Models/Sponza/glTF/Sponza.gltf -o tmp/hall.png --eye -8,2,0 --look 5,3,0 --fov 60 --size 480x360 --ambient 0 --smooth 8
@@ -84,7 +145,7 @@ target/release/e3d compare tmp/hall.png docs/walkthrough/04-hall-blender.png -o 
 - **Right:** the mean is 0.0445. 0 is the same picture, 1 is black against white. The hall is the furthest from Blender of the ten models tried; the other nine are below 0.01.
 - **Broken:** a mean above 0.05, or large bright areas in the difference.
 
-### 4. Light, and surfaces that let light through
+### 8. Light, and surfaces that let light through
 
 ```sh
 target/release/e3d draw tmp/assets/samples/Models/LightsPunctualLamp/glTF/LightsPunctualLamp.gltf -o tmp/lamp.png
@@ -100,7 +161,7 @@ target/release/e3d draw tmp/assets/samples/Models/AlphaBlendModeTest/glTF/AlphaB
 - **Right:** the light on the foot comes from the bulb above it. The shade is plain white, because the bulb inside it is brighter than a picture can show. The second panel fades out towards the top, and the last three end at the green arrows.
 - **Broken:** a black lamp, or a panel that does not end at its arrow.
 
-### 5. Any moment of an animation
+### 9. Any moment of an animation
 
 ```sh
 target/release/e3d draw tmp/assets/samples/Models/Fox/glTF/Fox.gltf -o tmp/fox.png --play Run --time 0.4 --eye 75,60,130 --look 0,38,0
@@ -116,7 +177,7 @@ target/release/e3d draw tmp/assets/samples/Models/MorphStressTest/glTF/MorphStre
 - **Right:** the fox is in one smooth piece in the middle of a stride. The blocks stand in a wave. Another `--time` gives another pose.
 - **Broken:** torn or twisted limbs, or the same pose for every time.
 
-### 6. Make a film
+### 10. Make a film
 
 ```sh
 target/release/e3d film scenes/street.scene -o tmp/street.mp4 --seconds 4
@@ -130,7 +191,7 @@ open tmp/street.mp4
 - **Right:** the truck turns by 80 degrees in 4 seconds, and the man runs without a jerk.
 - **Broken:** a still picture, or a jump when the man's animation starts again.
 
-### 7. See what is in a model
+### 11. See what is in a model
 
 ```sh
 target/release/e3d tree tmp/assets/samples/Models/Fox/glTF/Fox.gltf
@@ -143,7 +204,7 @@ target/release/e3d tree tmp/assets/samples/Models/Fox/glTF/Fox.gltf
 - **Right:** 27 nodes, each set in below its parent, with its place in the world. The three names at the end are what `--play` takes.
 - **Broken:** missing nodes, or columns that do not line up.
 
-### 8. Ask what is at a pixel
+### 12. Ask what is at a pixel
 
 ```sh
 target/release/e3d at scenes/street.scene 300 105
@@ -156,7 +217,7 @@ target/release/e3d at scenes/street.scene 300 105
 - **Right:** it names the duck, which rides on a node of the truck, 8.483 m from the camera. Only the nearest thing counts.
 - **Broken:** it names the truck behind the duck, or says that nothing is there.
 
-### 9. Change a scene in a text file
+### 13. Change a scene in a text file
 
 A scene is a text file with one line for each thing. This makes a copy with a strong green lamp and a second duck.
 
@@ -173,7 +234,7 @@ target/release/e3d draw tmp/mine.scene -o tmp/mine.png
 - **Right:** the front of the truck is green, and a small duck sits on the left. Open `tmp/mine.scene` in an editor, change a number and draw again. `rm tmp/mine.scene` removes it.
 - **Broken:** the old light, or no second duck.
 
-### 10. Change a scene while it runs
+### 14. Change a scene while it runs
 
 `e3d run` takes one line at a time and answers each one.
 
@@ -193,9 +254,9 @@ target/release/e3d run scenes/street.scene < tmp/lines
 - **Right:** the first answer is for opening the scene, then comes one for each line. In the picture the duck is gone, the light is pink, and the man has moved on by half a second. The last line is a mistake on purpose: it changes nothing.
 - **Broken:** the session ends at the mistake, or the duck is still there.
 
-### 11. Let a node act by itself
+### 15. Let a node act by itself
 
-Scripts act when their node appears, at every frame and when it leaves. `spin` turns the truck in step 1. `probe` writes down when it is called, and here it also removes its child in the first frame.
+Scripts act when their node appears, at every frame and when it leaves. `spin` turns the truck in step 5. `probe` writes down when it is called, and here it also removes its child in the first frame.
 
 ```sh
 printf '%s\n' 'add world node' 'add world/child node' 'script world/child probe' 'script world probe on=frame do="remove world/child"' 'step 0.04' 'step 0.04' > tmp/script-lines
@@ -209,7 +270,7 @@ target/release/e3d run < tmp/script-lines
 - **Right:** `enter` comes before `ready`. In the first step the child is removed, says `exit` and gets no frame. In the second step only `world` is called. This is the order of Godot.
 - **Broken:** a `frame` of `world/child` after it is removed.
 
-### 12. Find out what is wrong with a file
+### 16. Find out what is wrong with a file
 
 ```sh
 head -c 60000 tmp/assets/samples/Models/Duck/glTF-Binary/Duck.glb > tmp/half.glb
@@ -223,7 +284,7 @@ target/release/e3d check tmp/assets/samples/Models/Duck/glTF/Duck.gltf tmp/asset
 - **Right:** a green, a yellow and a red mark. The warnings name what e3d leaves out, and the error names the byte where the file ends. The names are those of the Khronos validator.
 - **Broken:** `tmp/half.glb` counts as good.
 
-### 13. Give it something that cannot work
+### 17. Give it something that cannot work
 
 ```sh
 head -c 60000 tmp/assets/samples/Models/Duck/glTF-Binary/Duck.glb > tmp/half.glb
@@ -238,7 +299,7 @@ target/release/e3d draw tmp/assets/samples/Models/Duck/glTF/Duck.gltf -o tmp/duc
 - **Right:** one line for each that says what to do next, and no `tmp/half.png` or `tmp/duck.png` is written.
 - **Broken:** a crash with many lines, or an empty picture.
 
-### 14. Get the numbers behind a picture
+### 18. Get the numbers behind a picture
 
 ```sh
 target/release/e3d raw tmp/assets/samples/Models/Duck/glTF/Duck.gltf -o tmp/numbers --show depth,normal,node
@@ -253,7 +314,7 @@ target/release/e3d at tmp/assets/samples/Models/Duck/glTF/Duck.gltf 320 200
 - **Right:** both name the same distance, 6.604. The first time, uv loads numpy from the network. `tmp/numbers` has one file for each word after `--show`, and the names of the nodes.
 - **Broken:** two different distances.
 
-### 15. Use it from another program
+### 19. Use it from another program
 
 ```sh
 target/release/e3d at scenes/street.scene 300 105 | cat
@@ -267,9 +328,9 @@ NO_COLOR=1 target/release/e3d check tmp/assets/samples/Models/Duck/glTF/Duck.glt
 - **Right:** plain JSON, one line for each answer, without one colour code. `--json` does the same in a terminal.
 - **Broken:** colours, marks or `[38;2;` in a pipe.
 
-### 16. Watch it where there are no pictures
+### 20. Watch it where there are no pictures
 
-In a terminal that cannot show pictures, such as the Terminal app of macOS, the same command draws with half blocks. Paste it there:
+In a terminal that cannot show pictures, such as the Terminal app of macOS, the same command draws with half blocks. Paste it there. To see it in this pane, add ` --pictures cells`:
 
 ```sh
 target/release/e3d view scenes/street.scene
@@ -282,7 +343,7 @@ target/release/e3d view scenes/street.scene
 - **Right:** a coarse picture that moves and turns with the same keys. The line says `cells`, since the program had to fall back to them. Outside ph the line is purple to blue instead of the neon colour. Make the window small: the picture follows, down to one row.
 - **Broken:** strange letters in place of the picture, or an error when the window gets small.
 
-### 17. See how fast it is
+### 21. See how fast it is
 
 ```sh
 time target/release/e3d draw tmp/assets/samples/Models/FlightHelmet/glTF/FlightHelmet.gltf -o tmp/flight.png --threads 1
@@ -295,7 +356,7 @@ time target/release/e3d draw tmp/assets/samples/Models/FlightHelmet/glTF/FlightH
 - **Right:** about 0.6 to 0.7 seconds for 94,722 triangles on one core, most of it for reading and decoding the textures. The fixed measure of this run, 100,000 triangles at 640x400, takes about 75 ms of processor time a picture. Its limit is 250 ms.
 - **Broken:** several seconds on a quiet machine.
 
-### 18. Draw the same picture on the GPU
+### 22. Draw the same picture on the GPU
 
 ```sh
 time target/release/e3d draw tmp/assets/samples/Models/Sponza/glTF/Sponza.gltf --eye -8,2,0 --look 5,3,0 --fov 60 --size 1920x1080 -o tmp/one.png --threads 1
@@ -330,7 +391,7 @@ sandbox-exec -p '(version 1)(allow default)(deny iokit-open*)' target/release/e3
 
 It says `there is no GPU that Metal can use; without --gpu the processor draws the same`, and there is no `tmp/none.png`.
 
-### 19. Watch a large pane on the GPU
+### 23. Watch a large pane on the GPU
 
 Make the pane as large as your screen, then paste:
 
@@ -338,7 +399,7 @@ Make the pane as large as your screen, then paste:
 target/release/e3d view scenes/street.scene --gpu --size 1920x1080
 ```
 
-It looks like the picture of step 1, with finer edges, and has the same keys. Without `--size`, `view` draws at most 640x400 pixels and the terminal enlarges them.
+It looks like the picture of step 5, with finer edges, and has the same keys. Without `--size`, `view` draws at most 640x400 pixels and the terminal enlarges them.
 
 - **Right:** it moves evenly at 30 pictures a second. A pseudo-terminal of 1920x1100 pixels counted 30.2, and 23.3 without `--gpu`.
 - **Broken:** it jerks on a quiet machine, or it looks other than without `--gpu`.
