@@ -5,7 +5,7 @@ use super::check_mesh::{bound, length, targets};
 use super::open::{list, whole};
 use super::schema::number;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, hash_map::Entry};
 
 const TURNS: &[&str] = &["VEC4 FLOAT", "VEC4 BYTE normalized", "VEC4 UNSIGNED_BYTE normalized", "VEC4 SHORT normalized", "VEC4 UNSIGNED_SHORT normalized"];
 const SHARES: &[&str] = &["SCALAR FLOAT", "SCALAR BYTE normalized", "SCALAR UNSIGNED_BYTE normalized", "SCALAR SHORT normalized", "SCALAR UNSIGNED_SHORT normalized"];
@@ -96,9 +96,9 @@ impl<'a> Check<'a> {
         }
     }
 
-    /// The node at the top of the tree that has all joints.
+    /// The node at the top of the tree that has all joints. A ring has no top.
     fn root(&self, skin: &Value, parents: &[Option<usize>]) -> Option<usize> {
-        self.shared(skin, parents).last().copied()
+        self.shared(skin, parents).last().copied().filter(|n| parents[*n].is_none())
     }
 
     /// The nodes that are above every joint, or are the joint itself, from the lowest up.
@@ -116,19 +116,19 @@ impl<'a> Check<'a> {
             way.push(n);
             at = parents[n];
         }
-        // What is above the others too begins where their way meets it. A node that was passed before says nothing new.
-        let (mut from, mut passed) = (0, HashSet::new());
-        for joint in joints {
-            let mut at = Some(joint);
-            while let Some(n) = at.filter(|n| passed.insert(*n)) {
-                if let Some(meet) = place.get(&n) {
+        // What is above the others too begins where their way meets it. A node that an earlier joint has passed says nothing new, but one that this joint
+        // has passed itself is in a ring that never meets the way.
+        let (mut from, mut passed) = (0, HashMap::new());
+        for (k, joint) in joints.enumerate() {
+            let mut at = joint;
+            while let Entry::Vacant(new) = passed.entry(at) {
+                new.insert(k);
+                if let Some(meet) = place.get(&at) {
                     from = from.max(ring.min(*meet));
                     break;
                 }
-                at = parents[n];
-            }
-            if at.is_none() {
-                return vec![];
+                let Some(above) = parents[at].filter(|n| passed.get(n) != Some(&k)) else { return vec![] };
+                at = above;
             }
         }
         way.split_off(from)

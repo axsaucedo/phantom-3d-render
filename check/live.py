@@ -13,6 +13,17 @@ SEED, CASES = 20261224, 600
 ODD = [None, True, False, -1, 0, 1, 2, 3, 4, 5, 0.5, 1.5, 7, 100, 5121, 5123, 5125, 5126, 34962, 34963, 2**31, 1e10, "", "x", "SCALAR", "VEC3", "MAT4", "weights", "a b.bin", [], {}, [0], [-1], [1, 1], [0, 0, 0], [1, 2, 3, 4], ["x"], [None], [{}], [[]], {"a": 0}]
 
 
+def common(nodes, joints):
+    """The nodes that are above all these joints, or are the joint itself."""
+    parent = {c: i for i, n in enumerate(nodes) if isinstance(n, dict) and isinstance(n.get("children"), list) for c in n["children"] if type(c) is int}
+    above = []
+    for joint in joints:
+        above.append({joint})
+        while (joint := parent.get(joint)) is not None and joint not in above[-1]:
+            above[-1].add(joint)
+    return set.intersection(*above)
+
+
 def spec_says(file, code, at):
     """Where the validator lets a file pass that the specification does not, and e3d follows the specification. Looked at here once more.
 
@@ -28,14 +39,8 @@ def spec_says(file, code, at):
         flat = 0 in map(math.hypot, *zip(x, y, z)) or matrix[3::4] != [0, 0, 0, 1]
         return flat or any(abs(sum(p * q for p, q in zip(a, b))) > 1e-4 * math.hypot(*a) * math.hypot(*b) for a, b in ((x, y), (y, z), (x, z)))
     if code in ("SKIN_NO_COMMON_ROOT", "SKIN_SKELETON_INVALID"):
-        skin, nodes = tree["skins"][int(at.split("/")[2])], tree["nodes"]
-        parent = {c: i for i, n in enumerate(nodes) if isinstance(n, dict) and isinstance(n.get("children"), list) for c in n["children"] if type(c) is int}
-        above = []
-        for joint in skin["joints"]:
-            above.append({joint})
-            while (joint := parent.get(joint)) is not None and joint not in above[-1]:
-                above[-1].add(joint)
-        shared = set.intersection(*above)
+        skin = tree["skins"][int(at.split("/")[2])]
+        shared = common(tree["nodes"], skin["joints"])
         return not shared or (code == "SKIN_SKELETON_INVALID" and skin["skeleton"] not in shared)
     return False
 
@@ -186,6 +191,35 @@ OVERRULED = {
 }
 
 
+def looped():
+    """Nodes that go round, above the joints of a skin, at them and below them, and small random ones. A node has the last parent that names it."""
+    def graph(children, joints, skeleton=None):
+        nodes = [{"children": children[i]} if i in children else {} for i in range(7)]
+        skin = {"joints": joints} | ({} if skeleton is None else {"skeleton": skeleton})
+        mesh = {"primitives": [{"attributes": {"POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2}}]}
+        kinds = [("VEC3", 5126, {"min": [0, 0, 0], "max": [0, 0, 0]}), ("VEC4", 5123, {}), ("VEC4", 5126, {})]
+        accessors = [{"type": kind, "componentType": number, "count": 3} | more for kind, number, more in kinds]
+        # Without a common node the validator goes on with the joints that come after, and says of a mesh what is true for those alone.
+        worn = {"mesh": 0, "skin": 0} if common(nodes, joints) else {}
+        return {"nodes": nodes + [worn], "skins": [skin], "meshes": [mesh], "accessors": accessors, "scene": 0, "scenes": [{"nodes": [0, 7]}]}
+
+    yield "a joint that is its own child", graph({0: [5], 5: [6], 6: [6]}, [5, 6], 5)
+    yield "the same joints the other way round", graph({0: [5], 5: [6], 6: [6]}, [6, 5], 5)
+    yield "two joints that go round together", graph({0: [5], 5: [6], 6: [5]}, [5, 6], 5)
+    yield "one joint in a ring and one outside it", graph({0: [1], 1: [2], 2: [3], 3: [2]}, [1, 3], 1)
+    yield "a ring above both joints", graph({0: [1], 1: [2, 3], 2: [1]}, [2, 3], 1)
+    yield "a ring further up", graph({0: [1], 1: [0, 2], 2: [3, 4]}, [3, 4], 2)
+    yield "a ring further up, and its top as the skeleton", graph({0: [1], 1: [0, 2], 2: [3, 4]}, [3, 4], 0)
+    yield "a ring below both joints", graph({0: [1, 2], 1: [3], 3: [4], 4: [3]}, [1, 2], 0)
+    yield "a joint above a ring that another joint is in", graph({0: [1], 1: [2, 3], 3: [4], 4: [3]}, [2, 1, 4], 1)
+    yield "each joint in a ring of its own", graph({1: [1], 2: [2]}, [1, 2], 1)
+    yield "two joints whose ways meet a ring at two places", graph({1: [2, 4], 2: [3, 5], 3: [1]}, [4, 5], 3)
+    rng = random.Random(SEED)
+    for i in range(300):
+        children = {n: sorted({rng.randrange(7) for _ in range(rng.choice((1, 1, 2)))}) for n in rng.sample(range(7), rng.randint(2, 6))}
+        yield f"random {i} {children}", graph(children, rng.sample(range(7), rng.randint(1, 3)), rng.randrange(7))
+
+
 def places(value, path=()):
     for key, below in value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ():
         yield (*path, key)
@@ -273,6 +307,10 @@ def checks():
         right = not got if "good" in name else len(got) == 1 and spec_says(file, *got[0])
         cases.append((name, None if right else f"e3d finds {got}"))
     yield "where the specification overrules the validator", "spec", cases
+
+    names, trees = zip(*looped())
+    files = write(TMP / "loops", [{"asset": {"version": "2.0"}} | tree for tree in trees])
+    yield "nodes that go round, and the joints of a skin", "program", judged(zip(names, agree(TMP / "loops", files)))
 
     names, trees = zip(*changed(SEED, CASES))
     files = write(TMP / "live", trees)
