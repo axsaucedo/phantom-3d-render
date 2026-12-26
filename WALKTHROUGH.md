@@ -31,7 +31,7 @@ make -C renderer-3d build
 
 - To type only `e3d`, run `make -C renderer-3d install`. It puts `e3d`, and the same program as `gltfpane`, where cargo puts programs. This page does not need it.
 
-Steps 1 to 4 work without the models. Without them, step 5 ends with an error that has `There is no file ...CesiumMilkTruck.gltf` in it. Then run the first command.
+Steps 1 to 4 work without the models. Without them, step 5 ends with one line that names the line of the scene file and says `There is no file ...CesiumMilkTruck.gltf`. Then run the first command.
 
 ## Feature tour
 
@@ -45,7 +45,7 @@ This is the scene of the film in the README. It comes with the repository and is
 target/release/e3d view examples/deep.scene --gpu
 ```
 
-The arrow keys turn it, `+` and `-` go closer and further, space stops time, `q` ends. After ten minutes without a key it stops time by itself, and any key makes it go on.
+The arrow keys turn it, `+` and `-` go closer and further, space stops time, `q` ends it at once, also in the middle of a slow picture. After ten minutes without a key it stops time by itself, and any key makes it go on.
 
 ![A pane with a violet jellyfish that swims between two brass rings, over a round floor of hexagons](docs/walkthrough/25-deep.svg)
 
@@ -94,7 +94,7 @@ target/release/e3d veiw
 make -C renderer-3d public
 ```
 
-- **Right:** it says how many files it wrote, 109 files and 5.2 MB today. The folder has no records of the runs, no `WALKTHROUGH.md` and none of your paths. The README leads with the film.
+- **Right:** it says how many files it wrote, 110 files and about 5 MB today. The folder has no records of the runs, no `WALKTHROUGH.md` and none of your paths. The README leads with the film.
 
 ### 5. Watch a scene in your pane
 
@@ -414,7 +414,7 @@ target/release/e3d check tmp/assets/samples/Models/Duck/glTF-Binary/Duck.glb
 
 It reads that file and the textures and data files that it names beside it. It writes nothing, so there is nothing to undo. If it is good, look at it with `view`. It hands its pictures to the terminal in memory, through a folder of its own in the temporary folder of the system, and does not write them to the disk. The folder goes when it ends, also when you close the pane. Only `kill -9` leaves it, and the next `view` removes it.
 
-`draw`, `film`, `raw`, `compare -o` and the line `save` write only where you say. They replace a file of that name without asking, so give them a name in `tmp`. Delete the file to undo it. Never give the name of a model after `-o`.
+`draw`, `film`, `raw`, `compare -o` and the line `save` write only where you say. They replace a file of that name without asking, so give them a name in `tmp`. Delete the file to undo it. They never overwrite what they have read: `-o` with the name of your model, its textures or its scene is refused in one line, and the file stays as it was. Only `save` in `run` may write onto the scene that you opened. Pictures are PNG and films are mp4, so a name such as `duck.jpg` is refused too.
 
 It has been tried on the sample models of Khronos, on the examples of this repository, on test files, and on scenes made by our checks. It has never been tried on a model of yours, or on a fresh export from your own tools. If a file needs an extension that e3d does not know, such as Draco compression, `check` names it in a warning, and `view`, `draw` and the others refuse the file.
 
@@ -426,7 +426,9 @@ It has been tried on the sample models of Khronos, on the examples of this repos
 - No smaller copies of textures (mipmaps), so a fine pattern far away can shimmer in a film.
 - No points and lines, no sound, no physics, no window and no editor. A new script is written in Rust and needs a new build.
 - **A known fault,** with and without `--gpu`: one thing further away than about 10 million km spoils what is near.
-- **A small one:** where see-through surfaces lie in one plane that faces the camera, the first one is not always in front, as `COMMANDS.md` says it is. Only scenes made for the test show it.
+- **A small one in `view`:** while a slow picture is drawn, only `q` and ctrl-c act at once. The other keys and ctrl-z wait until it is done.
+- **Another small one:** where see-through surfaces lie in one plane that faces the camera, the first one is not always in front, as `COMMANDS.md` says it is. Only scenes made for the test show it.
+- There are limits, so that a broken or huge file cannot take all memory: 1,000,000 nodes, 16384 pixels on a side of a texture, 4 GB of textures in one picture and 24 hours of film. Beyond them you get one line that says so.
 - **One check is red, and we know it.** It is "commands as they are typed", with the case "good and bad lines". That expects `add` to fail, because it is older than `add`. It waits for your word in `DECISIONS.md`.
 - **Only you can judge** whether the neon is right under ph's shader, whether the motion feels smooth in your Ghostty, and whether the whole looks finished. `make -C renderer-3d look` shows every screen in turn.
 
