@@ -12,8 +12,8 @@ CELL, LINE, SIZE, EDGE = 8.43, 18, 14, 16  # the width of a Menlo cell at 14 px,
 GROUND, TEXT = "#0a0612", "#e6e6e6"
 KEYS = {"left": "\x1b[D", "right": "\x1b[C", "up": "\x1b[A", "down": "\x1b[B"}
 PLACE, HALF = chr(0x10EEEE), chr(0x2580)
-TOKEN = re.compile(r"\x1b_G([^;\x1b]*);?([^\x1b]*)\x1b\\|\x1b\[([?>=]?)([0-9;]*)([@-~])|\x1b.|(.)", re.S)
-HALF_SENT = re.compile(r"\x1b(\[[?>=]?[0-9;]*|_[^\x1b]*\x1b?)?$")
+TOKEN = re.compile(r"\x1b_G([^;\x1b]*);?([^\x1b]*)\x1b\\|\x1b\[([?>=]?)([0-9;]*)([@-~])|\x1b[()].|\x1b\].*?(?:\a|\x1b\\)|\x1b.|(.)", re.S)
+HALF_SENT = re.compile(r"\x1b(\[[?>=]?[0-9;]*|_[^\x1b]*\x1b?|\][^\a\x1b]*\x1b?|[()])?$")
 ROOT = "renderer-3d"
 S = f"{ROOT}/tmp/assets/samples/Models"
 
@@ -21,6 +21,9 @@ S = f"{ROOT}/tmp/assets/samples/Models"
 E3D = f"{ROOT}/target/release/e3d"
 SHOTS = [
     ("01-view", 100, 32, f"{E3D} view {ROOT}/scenes/street.scene", [2.5, "right", "right", 0.6, " ", 0.6]),
+    ("25-deep", 100, 32, f"{E3D} view {ROOT}/examples/deep.scene --gpu", [2.5, "right", "right", 0.6, " ", 0.6]),
+    ("26-tmux", 100, 32, f"printf '%s\\n' 'set -g allow-passthrough on' 'set -g default-terminal tmux-256color' 'set -as terminal-features \",*:RGB\"' 'set -g status-style bg=#10081a,fg=#a870ff' 'set -g status-right \"\"' > {ROOT}/tmp/tmux.conf; TERM=xterm-256color TMUX= /opt/homebrew/bin/tmux -S {ROOT}/tmp/tmux.socket -f {ROOT}/tmp/tmux.conf new-session '{E3D} view {ROOT}/examples/deep.scene --gpu'", [3.5, "right", "right", 0.6, " ", 1.0]),
+    ("27-help", 100, 0, f"{E3D} help at; {ROOT}/target/release/gltfpane version; {E3D} veiw"),
     ("05-compare", 110, 0, f"{E3D} compare {ROOT}/tmp/hall.png {ROOT}/docs/walkthrough/04-hall-blender.png -o {ROOT}/tmp/difference.png"),
     ("12-tree", 90, 0, f"{E3D} tree {S}/Fox/glTF/Fox.gltf"),
     ("13-at", 90, 0, f"{E3D} at {ROOT}/scenes/street.scene 300 105"),
@@ -79,13 +82,25 @@ class Screen:
                 pixels = Path(base64.b64decode(data).decode()).read_bytes()
             except FileNotFoundError:
                 return  # it is already replaced by a newer one
+            # The file may be longer than its picture. S says how many bytes count.
+            pixels = pixels[: int(keys.get("S", len(pixels)))]
             if len(pixels) == width * height * 3:
                 self.picture = width, height, pixels, int(keys["c"]), int(keys["r"])
+                answer(f"\x1b_Gi={keys['i']};OK\x1b\\")
 
     def command(self, private, numbers, end, answer):
         n = [int(x or 0) for x in numbers.split(";")]
         if end == "H":
             self.y, self.x = max(n[0], 1) - 1, max(n[1] if len(n) > 1 else 1, 1) - 1
+        # The next four are what tmux moves with.
+        elif end == "d":
+            self.y = max(n[0], 1) - 1
+        elif end == "G":
+            self.x = max(n[0], 1) - 1
+        elif end == "C":
+            self.x += max(n[0], 1)
+        elif end == "X":
+            self.cells = {at: c for at, c in self.cells.items() if at[0] != self.y or not self.x <= at[1] < self.x + max(n[0], 1)}
         elif end == "J" or end == "h" and private and 1049 in n:
             self.cells = {}
         elif end == "K":
@@ -99,6 +114,10 @@ class Screen:
                 code = n.pop(0)
                 if code == 0:
                     self.ink, self.ground = TEXT, None
+                elif code == 39:
+                    self.ink = TEXT
+                elif code == 49:
+                    self.ground = None
                 elif code in (38, 48) and len(n) >= 4:
                     colour = "#%02x%02x%02x" % tuple(n[1:4])
                     del n[:4]

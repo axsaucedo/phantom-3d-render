@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="875" height="500" viewBox="0 0 875 500" font-family="Menlo, ui-monospace, monospace" font-size="14"><title>target/release/e3d help at; target/release/gltfpane version; target/release/e3d veiw</title><rect width="100%" height="100%" rx="8" fill="#0a0612"/>
+<rect x="33" width="67" y="16" height="18" fill="#370d4d"/>
+<text x="32.86" y="29.5" fill="#b82cff" textLength="67.44" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> e3d at </text>
+<text x="108.73" y="29.5" fill="#b82cff" textLength="573.24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+<text x="690.40" y="29.5" fill="#969696" textLength="151.74" lengthAdjust="spacingAndGlyphs" xml:space="preserve">what is at a pixel</text>
+<text x="16.00" y="65.5" fill="#e6e6e6" textLength="236.04" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  e3d at SCENE X Y [OPTIONS]</text>
+<text x="32.86" y="101.5" fill="#969696" textLength="590.10" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SCENE is a glTF file (.gltf or .glb) or a scene file (any other name).</text>
+<text x="32.86" y="119.5" fill="#969696" textLength="463.65" lengthAdjust="spacingAndGlyphs" xml:space="preserve">X counts from the left and Y from the top, both from 0.</text>
+<text x="16.00" y="155.5" fill="#e6e6e6" textLength="101.16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --size WxH</text>
+<text x="209.89" y="155.5" fill="#969696" textLength="202.32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">pixels (default 640x400)</text>
+<text x="16.00" y="173.5" fill="#e6e6e6" textLength="126.45" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --camera PATH</text>
+<text x="209.89" y="173.5" fill="#969696" textLength="623.82" lengthAdjust="spacingAndGlyphs" xml:space="preserve">a camera of the scene, by its path in tree (default the first, else a view</text>
+<text x="209.89" y="191.5" fill="#969696" textLength="219.18" lengthAdjust="spacingAndGlyphs" xml:space="preserve">that fits the whole scene)</text>
+<text x="16.00" y="209.5" fill="#e6e6e6" textLength="109.59" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --eye X,Y,Z</text>
+<text x="209.89" y="209.5" fill="#969696" textLength="598.53" lengthAdjust="spacingAndGlyphs" xml:space="preserve">a camera of your own stands here, in place of --camera; it needs --look</text>
+<text x="16.00" y="227.5" fill="#e6e6e6" textLength="118.02" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --look X,Y,Z</text>
+<text x="209.89" y="227.5" fill="#969696" textLength="193.89" lengthAdjust="spacingAndGlyphs" xml:space="preserve">and looks at this point</text>
+<text x="16.00" y="245.5" fill="#e6e6e6" textLength="75.87" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --fov D</text>
+<text x="209.89" y="245.5" fill="#969696" textLength="404.64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">with this vertical angle in degrees (default 45)</text>
+<text x="16.00" y="263.5" fill="#e6e6e6" textLength="109.59" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --play NAME</text>
+<text x="209.89" y="263.5" fill="#969696" textLength="514.23" lengthAdjust="spacingAndGlyphs" xml:space="preserve">an animation, by its name or its number from 0 (default none)</text>
+<text x="16.00" y="281.5" fill="#e6e6e6" textLength="84.30" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --time S</text>
+<text x="209.89" y="281.5" fill="#969696" textLength="404.64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">the second of that animation to show (default 0)</text>
+<text x="16.00" y="299.5" fill="#e6e6e6" textLength="109.59" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --ambient N</text>
+<text x="209.89" y="299.5" fill="#969696" textLength="564.81" lengthAdjust="spacingAndGlyphs" xml:space="preserve">light from all sides (default 0 if the scene has a light, else 0.3)</text>
+<text x="16.00" y="317.5" fill="#e6e6e6" textLength="118.02" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --exposure N</text>
+<text x="209.89" y="317.5" fill="#969696" textLength="269.76" lengthAdjust="spacingAndGlyphs" xml:space="preserve">multiplies the light (default 1)</text>
+<text x="16.00" y="335.5" fill="#e6e6e6" textLength="168.60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --background R,G,B</text>
+<text x="209.89" y="335.5" fill="#969696" textLength="472.08" lengthAdjust="spacingAndGlyphs" xml:space="preserve">one linear colour where nothing is (default dark purple)</text>
+<text x="16.00" y="353.5" fill="#e6e6e6" textLength="109.59" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --threads N</text>
+<text x="209.89" y="353.5" fill="#969696" textLength="370.92" lengthAdjust="spacingAndGlyphs" xml:space="preserve">threads of the processor (default all cores)</text>
+<text x="16.00" y="371.5" fill="#e6e6e6" textLength="59.01" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --gpu</text>
+<text x="209.89" y="371.5" fill="#969696" textLength="573.24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">draw with the GPU of this Mac, through Metal (default the processor)</text>
+<text x="16.00" y="389.5" fill="#e6e6e6" textLength="67.44" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --json</text>
+<text x="209.89" y="389.5" fill="#969696" textLength="387.78" lengthAdjust="spacingAndGlyphs" xml:space="preserve">answer in JSON in a terminal too, as in a pipe</text>
+<text x="32.86" y="425.5" fill="#969696" textLength="92.73" lengthAdjust="spacingAndGlyphs" xml:space="preserve">For example</text>
+<text x="32.86" y="443.5" fill="#b82cff" textLength="286.62" lengthAdjust="spacingAndGlyphs" xml:space="preserve">e3d at examples/deep.scene 320 200</text>
+<text x="16.00" y="461.5" fill="#e6e6e6" textLength="118.02" lengthAdjust="spacingAndGlyphs" xml:space="preserve">gltfpane 0.1.0</text>
+<text x="32.86" y="479.5" fill="#ff5c5c" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✕</text>
+<text x="41.29" y="479.5" fill="#e6e6e6" textLength="387.78" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> there is no command veiw; e3d help lists them</text>
+</svg>
