@@ -10,6 +10,7 @@ use crate::scene::file::{carried, new, pairs, quote, relative, set, words, writt
 use crate::scene::tree::{Place, Tree, degrees_of, turn_of};
 use crate::scripts::{self, Me, Script};
 use crate::show::files;
+use crate::show::look::short;
 use glam::{DMat3, DMat4, DQuat, DVec3, DVec4};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -299,7 +300,7 @@ impl World {
 
     /// The node of a path. In a scene file paths start below its model. What a script asks for may also start at the roots.
     fn find(&self, path: &str, origin: &Origin) -> Result<usize, String> {
-        self.tree.find_from(origin.top, path).or_else(|| self.tree.find(path)).ok_or(format!("no node {path}"))
+        self.tree.find_from(origin.top, path).or_else(|| self.tree.find(path)).ok_or_else(|| format!("no node {}", if path.is_empty() { "''" } else { path }))
     }
 
     /// Adds a node, and for a model all that is in its file. Nothing has entered yet.
@@ -323,7 +324,7 @@ impl World {
             self.lives.push(life);
             return Ok(number);
         }
-        let given = file.ok_or("a model needs file=, a glTF file or a scene file")?;
+        let given = file.filter(|f| !f.is_empty()).ok_or("a model needs file=, a glTF file or a scene file")?;
         let file = found(&given, origin);
         life.file = Some((file.clone(), Path::new(&given).is_absolute()));
         let number = if is_gltf(&file) {
@@ -357,18 +358,18 @@ impl World {
     /// Reads the lines of a scene file, below a model or at the roots. Nothing has entered yet.
     fn read(&mut self, file: &Path, top: Option<usize>, above: &Origin) -> Result<(), String> {
         let name = file.display();
+        let said = text(file)?;
         let whole = file.canonicalize().map_err(|e| format!("cannot read {name}: {e}"))?;
         if above.files.contains(&whole) {
             return Err(format!("{name} contains itself"));
         }
-        let text = text(file)?;
         if above.files.is_empty() {
             self.tree.room(count(file, &mut HashMap::new())).map_err(|why| format!("{name}: {why}"))?;
         }
         self.tree.files.insert(whole.clone());
         let files = above.files.iter().cloned().chain([whole]).collect();
         let origin = Arc::new(Origin { folder: file.parent().unwrap_or(Path::new("")).into(), files, top });
-        for (number, line) in text.trim_start_matches('\u{feff}').split('\n').enumerate() {
+        for (number, line) in said.trim_start_matches('\u{feff}').split('\n').enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
@@ -547,7 +548,7 @@ impl World {
         let among = parent.map_or(&self.tree.roots, |p| &self.tree.nodes[p].children);
         let there = || parent.map_or("the scene".into(), |p| self.tree.path(p));
         if among.iter().any(|n| self.tree.nodes[*n].name == name) || self.awaited.iter().any(|(to, n)| Some(*to) == parent && n == name) {
-            return Err(format!("{} already has a {name}", there()));
+            return Err(format!("{} already has a node '{name}'", there()));
         }
         let Some(parent) = parent else { return Ok(()) };
         if self.leaving.iter().any(|top| self.tree.line(parent).any(|n| n == *top)) {
@@ -777,7 +778,7 @@ impl World {
         self.log.push(String::new());
         let went = match self.answer(line, origin, Some(path)) {
             Ok(_) => r#""ok":true"#.into(),
-            Err(why) => format!(r#""error":{}"#, Value::from(why)),
+            Err(why) => format!(r#""error":{}"#, Value::from(short(&why))),
         };
         self.log[at] = format!(r#"{{"path":{},"do":{},{went}}}"#, Value::from(path), Value::from(line));
     }
@@ -868,6 +869,9 @@ fn count(file: &Path, known: &mut HashMap<PathBuf, usize>) -> usize {
 /// What a scene file says. A device could go on for ever, and a pipe would wait.
 fn text(file: &Path) -> Result<String, String> {
     let name = file.display();
+    if name.to_string().is_empty() {
+        return Err("the name of the scene is empty".into());
+    }
     if std::fs::metadata(file).is_ok_and(|m| !m.is_file() && !m.is_dir()) {
         return Err(format!("{name} is not a file"));
     }

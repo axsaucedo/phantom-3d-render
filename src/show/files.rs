@@ -30,6 +30,9 @@ pub struct Draft {
 
 impl Draft {
     pub fn new(to: &Path) -> Result<Draft, String> {
+        if to.as_os_str().is_empty() {
+            return Err("the name to write to is empty".into());
+        }
         let cannot = |e| format!("cannot write {}: {e}", to.display());
         let place = match fs::metadata(to) {
             Ok(there) if there.is_file() => {

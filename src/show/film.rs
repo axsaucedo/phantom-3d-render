@@ -42,7 +42,7 @@ pub fn film(mut stage: Stage, to: &Path, mut progress: impl FnMut(usize, usize))
     done?;
     if !ended.success() {
         let why = why.trim().replace('\n', ", ").replace(&*draft.path.to_string_lossy(), &to.to_string_lossy());
-        return Err(format!("ffmpeg cannot write {}: {why}", to.display()));
+        return Err(if why.is_empty() { format!("ffmpeg cannot write {} and gives no reason, only {ended}", to.display()) } else { format!("ffmpeg cannot write {}: {why}", to.display()) });
     }
     draft.done()?;
     Ok(count)

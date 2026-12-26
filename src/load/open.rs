@@ -7,6 +7,7 @@
 //! `whole(value)` reads an index or a count. All three give `None` for anything that does not fit, and so does a buffer from the web.
 //! `file.refused()` names the extensions that are required and not supported.
 
+use crate::show::look::short;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -22,7 +23,7 @@ pub struct Issue {
 
 impl Issue {
     pub fn new(code: &'static str, at: impl Into<String>, message: impl Into<String>) -> Issue {
-        Issue { code, at: at.into(), message: message.into() }
+        Issue { code, at: at.into(), message: short(&message.into()) }
     }
 }
 
@@ -310,6 +311,7 @@ pub fn shape(kind: &str) -> Option<(usize, usize)> {
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     let name = path.display();
     match std::fs::metadata(path) {
+        Err(_) if path.as_os_str().is_empty() => Err("The name of the file is empty.".into()),
         Ok(m) if !m.is_file() => Err(format!("{name} is not a file.")),
         Ok(_) => std::fs::read(path).map_err(|e| format!("Cannot read {name}: {e}.")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!("There is no file {name}.")),

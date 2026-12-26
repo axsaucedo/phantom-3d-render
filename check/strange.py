@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image
 
 import light
-from tool import CLEAN, E3D, ROOT, TMP, Made, ask, usage
+from tool import CLEAN, E3D, ROOT, TMP, Made, terminal, usage
 
 FOLDER, KNOT = TMP / "strange", ROOT / "examples/knot.glb"
 MOST = 1_000_000
@@ -233,6 +233,46 @@ def outputs():
     yield "save onto the scene that was opened", None if got[1].splitlines() == ['{"ok":true}'] * 4 and '"path":"z"' in again[1] and '"path":"i/k' in again[1] else f"{got} {again[1][-200:]}"
 
 
+def told():
+    """One short line that names the reason, with nothing in it that turns a terminal round."""
+    (FOLDER / "bin").mkdir(exist_ok=True)
+    silent = FOLDER / "bin/ffmpeg"
+    silent.write_text("#!/bin/sh\n/bin/cat > /dev/null\nexit 7\n")
+    silent.chmod(0o755)
+    (FOLDER / "nothing.gltf").write_text("")
+    needs = "KHR_draco_mesh_compression"
+    (FOLDER / "needs.gltf").write_text(json.dumps({"asset": {"version": "2.0"}, "extensionsUsed": [needs], "extensionsRequired": [needs]}))
+    (FOLDER / "long.scene").write_text("add a node\nadd a/" + "x" * 5_000_000 + "/END node\n")
+    (FOLDER / "twice.scene").write_text("add a node\nadd a node\n")
+    (FOLDER / "empty.scene").write_text('add m model file=""\n')
+    out = ["-o", "none.png"]
+    film = ["film", KNOT, "-o", "none.mp4"]
+    for name, words, wants in [
+        ("no such file", ["draw", "none.glb", *out], ["There is no file none.glb;"]),
+        ("a file without a word", ["draw", "nothing.gltf", *out], ["nothing.gltf is broken: INVALID_JSON: "]),
+        ("a film of 24 hours and a second", [*film, "--seconds", "86401"], ["seconds takes", "24 hours"]),
+        ("a film for ever", [*film, "--seconds", "1e300"], ["24 hours"]),
+        ("a word of five million letters", ["tree", "long.scene"], ["long.scene line 2: ", "xxx...xxx"]),
+        ("a name that is there", ["tree", "twice.scene"], ["the scene already has a node 'a'"]),
+        ("a model without a name", ["tree", "empty.scene"], ["empty.scene line 1: a model needs file="]),
+        ("an output without a name", ["draw", KNOT, "-o", ""], ["the name to write to is empty"]),
+        ("a folder without a name", ["raw", KNOT, "-o", "", "--show", "depth"], ["the name to write to is empty"]),
+        ("a scene without a name", ["tree", ""], ["is empty"]),
+        ("a camera without a name", ["draw", KNOT, *out, "--camera", ""], ["camera takes a name"]),
+        ("an extension", ["draw", "needs.gltf", *out], [needs, "Blender", "without that"]),
+    ]:
+        got = held(*words)
+        yield name, refused(got, *wants) or (f"{got[2]}" if any(p in got[2] for p in (".;", " :", ": ;")) else None)
+    got = subprocess.run([E3D, *film, "--size", "4x4", "--seconds", "0.1"], capture_output=True, text=True, env=CLEAN | {"PATH": str(silent.parent)}, cwd=FOLDER, timeout=60)
+    wants = "ffmpeg cannot write none.mp4 and gives no reason, only exit status: 7\n"
+    yield "an ffmpeg that fails without a word", None if got.returncode == 1 and got.stderr.endswith(wants) else f"exit {got.returncode}: {got.stderr}"
+    # The direction marks of Unicode, by annex 9, and beside each a letter that has to stay.
+    marks = [chr(c) for c in (0x61C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))]
+    (FOLDER / "marks.scene").write_text("".join(f'add "m{i}{c}é" node\n' for i, c in enumerate(marks)))
+    text, code = terminal("tree", FOLDER / "marks.scene")
+    yield "marks that turn the direction of a line", None if code == 0 and all(f"m{i}{chr(0xFFFD)}é" in text for i in range(len(marks))) and not any(c in text for c in marks) else repr(text)
+
+
 def checks():
     shutil.rmtree(FOLDER, ignore_errors=True)
     FOLDER.mkdir(parents=True)
@@ -243,3 +283,4 @@ def checks():
     yield "the real reason where check finds none", "own", reasons()
     yield "a time that is no number", "own", numbers()
     yield "an output that was read is refused", "own", outputs()
+    yield "errors are one short line with the real reason", "own", told()

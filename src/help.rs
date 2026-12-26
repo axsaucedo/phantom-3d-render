@@ -106,7 +106,7 @@ const OPTIONS: [(&str, &str, &str); 23] = [
     ("raw", "--show A,B", "always needed, any of depth, position, face, normal, node, base, metal, rough, diffuse, specular, emit, light"),
     ("film", "-o OUT.mp4", "the film to write, always needed"),
     ("film", "--fps N", "pictures a second (default 30)"),
-    ("film", "--seconds S", "how long it is (default 5)"),
+    ("film", "--seconds S", "how long it is, 24 hours at most (default 5)"),
     (
         "view",
         "--pictures HOW",
@@ -129,13 +129,14 @@ pub fn option(command: &str, name: &str) -> Option<&'static str> {
 
 /// What to do about an error of the command line: all these words are in it, and this helps. The first that fits counts. The lines of `run` answer
 /// without it, since a program reads them.
-const ADVICE: [(&[&str], &str); 27] = [
+const ADVICE: [(&[&str], &str); 28] = [
     (&["no place for pictures"], "make room there, set TMPDIR to another folder, or take --pictures cells"),
     (&[" has no option "], "{} help {command} lists them"),
     (&["would be lost"], "give it another name"),
     (&["cannot write ", "No such file"], "make its folder first"),
     (&["cannot write ", "Is a directory"], "give the name of a file"),
     (&["cannot write ", "ermission denied"], "choose a place that you may write to"),
+    (&["gives no reason"], ""),
     (&["cannot write "], "make room or choose another place"),
     (&["cannot make "], "-o takes the name of a folder that is there or can be made"),
     (&[" line ", "o such file"], "paths in a scene file are seen from its own folder"),
@@ -148,7 +149,7 @@ const ADVICE: [(&[&str], &str); 27] = [
     (&["a scene file has only"], "if it is a model, its name has to end in .gltf or .glb"),
     (&["valid UTF-8"], "a scene file is text, and the name of a model ends in .gltf or .glb"),
     (&[" is broken: "], "{} check FILE lists all that is wrong with it"),
-    (&[" requires ", "does not support"], "save the model again without that"),
+    (&[" requires ", "does not support"], "programs that know it, such as Blender or gltf-transform, can often open the model and save it again without that"),
     (&["cannot be decoded"], "replace that image in the model"),
     (&["needs ffmpeg"], "install it, as with brew install ffmpeg or apt install ffmpeg"),
     (&["no GPU"], "without --gpu the processor draws the same"),
@@ -162,7 +163,7 @@ const ADVICE: [(&[&str], &str); 27] = [
 /// The error with what to do about it, if there is something.
 pub fn advise(command: &str, why: String) -> String {
     let fits = ADVICE.iter().find(|(words, _)| words.iter().all(|w| why.contains(w)));
-    fits.map_or(why.clone(), |(_, advice)| format!("{why}; {}", advice.replace("{}", me()).replace("{command}", command)))
+    fits.filter(|(_, advice)| !advice.is_empty()).map_or(why.clone(), |(_, advice)| format!("{why}; {}", advice.replace("{}", me()).replace("{command}", command)))
 }
 
 /// What a command takes, for an error.
