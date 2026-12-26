@@ -764,7 +764,8 @@ def ending():
 
     # In the middle of a picture that takes long: no picture comes between the key or the signal and the end.
     for name in ("q", "\x03", "TERM", "INT", "HUP", "USR1"):
-        t = view(DEEP, "--smooth", "16", size=(100, 320))
+        # On a quiet machine the usual size is done in 3 s, which is about when the key comes.
+        t = view(DEEP, "--smooth", "16", "--size", "1280x800", size=(100, 320))
         t.listen(20, lambda: b"\x1b[?1049h" in t.got)
         t.listen(2.5)
         count, pressed = len(t.pictures), time.time()
