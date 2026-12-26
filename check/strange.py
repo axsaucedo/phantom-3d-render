@@ -137,6 +137,36 @@ def limit():
     yield "in run, where what is removed makes room", None if len(answers) == 8 and said in answers.pop(6).get("error", "") and answers == [{"ok": True}] * 7 else f"{answers} {got[2][:200]}"
 
 
+def reasons():
+    """What check finds nothing wrong with, or only warns about, is not called broken, and the real reason is there."""
+    def triangle(name, change):
+        made = Made([{"mesh": 0}])
+        made.mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]])
+        file = made.save(name, FOLDER)
+        data = json.loads(file.read_text())
+        change(data)
+        file.write_text(json.dumps(data))
+        return file
+
+    away = lambda uri: lambda data: data["buffers"][0].update(uri=uri)
+
+    def many(accessor):
+        def change(data):
+            data["accessors"][accessor].update(count=2_000_000_000 if accessor == 0 else 1_500_000_000)
+            del data["accessors"][accessor]["bufferView"]
+        return change
+
+    for name, change, why in [
+        ("far", away("http://127.0.0.1:9/x"), "buffer 0 is 'http://127.0.0.1:9/x', which is not beside the file and is not read"),
+        ("rooted", away("file:///etc/passwd"), "buffer 0 is 'file:///etc/passwd', which is not beside the file and is not read"),
+        ("points", many(0), "accessor 0 has 2000000000 elements and no data for them"),
+        ("indices", many(1), "accessor 1 has 1500000000 elements and no data for them"),
+    ]:
+        file = triangle(name, change)
+        got, checked = held("draw", file, "-o", "none.png"), held("check", file)
+        yield name, refused(got, why) or (None if "broken" not in got[2] and "e3d check" not in got[2] and json.loads(checked[1])["errors"] == [] else f"{got[2]}, and check: {checked[1][:300]}")
+
+
 def checks():
     shutil.rmtree(FOLDER, ignore_errors=True)
     FOLDER.mkdir(parents=True)
@@ -144,3 +174,4 @@ def checks():
     yield "a picture of a texture has at most 16384 pixels on a side", "own", textures()
     yield "a scene file is an ordinary file", "own", ordinary()
     yield "a tree holds a million nodes", "own", limit()
+    yield "the real reason where check finds none", "own", reasons()

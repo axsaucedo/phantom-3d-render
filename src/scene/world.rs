@@ -320,7 +320,7 @@ impl World {
         let file = found(&given, origin);
         life.file = Some((file.clone(), Path::new(&given).is_absolute()));
         let number = if is_gltf(&file) {
-            let number = read::add(&mut self.tree, parent, name, &commands::open(&file)?).map_err(|why| format!("{given} is broken: {why}"))?;
+            let number = read::add(&mut self.tree, parent, name, &commands::open(&file)?).map_err(|why| format!("{given}: {why}"))?;
             self.tree.nodes[number].place = node.place;
             self.lives.push(life);
             self.lives.resize_with(self.tree.nodes.len(), Life::default);

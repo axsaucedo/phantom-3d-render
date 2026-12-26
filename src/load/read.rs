@@ -381,7 +381,21 @@ fn material(from: &Value, texture: impl Fn(&Value) -> Option<Texture>) -> Materi
 
 /// The elements of an accessor that has to have `width` numbers in each.
 fn read(file: &File, accessor: usize, width: usize) -> Result<Elements, String> {
-    file.elements(accessor).filter(|e| e.width == width).ok_or_else(|| format!("accessor {accessor} cannot be read"))
+    file.elements(accessor).filter(|e| e.width == width).ok_or_else(|| unread(file, accessor))
+}
+
+/// Why the elements of an accessor cannot be had, though `check` finds no error in the file.
+fn unread(file: &File, accessor: usize) -> String {
+    let from = &file.json["accessors"][accessor];
+    let Some(view) = whole(&from["bufferView"]) else {
+        return format!("accessor {accessor} has {} elements and no data for them, which is too many", from["count"]);
+    };
+    let buffer = whole(&file.json["bufferViews"][view]["buffer"]).unwrap_or(0);
+    match (file.buffers.get(buffer), file.json["buffers"][buffer]["uri"].as_str()) {
+        (Some(None), Some(uri)) => format!("buffer {buffer} is '{uri}', which is not beside the file and is not read"),
+        (Some(None), None) => format!("buffer {buffer} has no data"),
+        _ => format!("accessor {accessor} cannot be read"),
+    }
 }
 
 /// `None` for points and lines, which are not drawn, and for a primitive without positions.
@@ -405,7 +419,7 @@ fn part(file: &File, primitive: &Value, material: &Arc<Material>) -> Result<Opti
     // The numbers of an attribute for each point. How many that are, the file decides.
     let numbers = |name: String| -> Result<Option<(usize, Vec<f32>)>, String> {
         let Some(accessor) = whole(&primitive["attributes"][&name]) else { return Ok(None) };
-        let all = file.elements(accessor).filter(|e| e.count == points.len()).ok_or(format!("{name} cannot be read"))?;
+        let all = file.elements(accessor).filter(|e| e.count == points.len()).ok_or_else(|| unread(file, accessor))?;
         Ok(Some((all.width, all.floats())))
     };
     let (mut tangents, mut hands) = (vec![], vec![]);
