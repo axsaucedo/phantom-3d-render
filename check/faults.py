@@ -184,4 +184,12 @@ for fault, topic, what in FAULTS:
     lost = healthy[topic] - passed(topic, fault)
     missed += not lost
     print(f"  {'noticed' if lost else 'MISSED ':8} {fault:<12} {topic:<10} {len(lost):>5} cases   {what}", flush=True)
+if not sys.argv[1:] or "view" in sys.argv[1:]:
+    # These faults the program has to survive itself, so there is no healthy run to compare with.
+    os.environ["E3D_PROGRAM"] = str(ROOT / "target/faults/release/e3d")
+    import view
+
+    for case, why in view.panics():
+        missed += why is not None
+        print(f"  {'good' if why is None else 'BAD ':8} a panic {case}{'' if why is None else ': ' + why}", flush=True)
 sys.exit(1 if missed else 0)

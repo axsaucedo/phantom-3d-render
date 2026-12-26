@@ -828,6 +828,25 @@ def ending():
     first.close(), second.close()
 
 
+def panics():
+    """A fault in the program itself, in the thread of the scene, in one that draws and in one that listens. Only the build of `make faults` has them, so faults.py asks for this."""
+    for fault, where in (("panic_scene", "of the scene"), ("panic_drawing", "that draws"), ("panic_key", "that listens")):
+        for how in ("file", "stream", "cells"):
+            t = view(MAN, "--play", "0", "--pictures", how, env={"E3D_FAULT": fault})
+            made = t.listen(10, lambda: bool(folders())) if how == "file" else True
+            if fault == "panic_key":
+                t.listen(1.5)
+                t.key("right")
+            t.listen(20)
+            after = COLOUR.sub("", t.got.decode(errors="replace").split("\x1b[?1049l")[-1]).replace("\r", "")
+            wrong = clean_end(t, 1) or (None if t.screen().modes.get(2026) is False else "the screen is still held")
+            wrong = wrong or (None if after.count("\n") == 1 and "\x1b" not in after and "a fault in e3d itself" in after and "src/" in after else repr(after[:300]))
+            yield f"in the thread {where}, with {how}", wrong or (None if made else "there were no files to remove")
+            if t.code is None:
+                t.ended(0)
+            t.close()
+
+
 def stopping():
     """ctrl-z and fg in a real shell: zsh with job control."""
     files = FOLDER / "files"

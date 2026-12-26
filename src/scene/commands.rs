@@ -265,6 +265,7 @@ pub fn picture(tree: &Tree, options: &Options) -> Result<Vec<u8>, String> {
         let lights = Lights::of(tree, &globals, view.forward, options.ambient);
         let frame = Frame::new(&shapes, &view, width * smooth, height * smooth, 16 * smooth);
         let band = |band: usize| {
+            assert!(!(crate::fault("panic_drawing") && options.time > Some(0.5)), "planted");
             let seen = frame.band(band);
             let mut sums = vec![DVec3::ZERO; seen.solid.len() / smooth / smooth];
             lights.each(&frame, band, &seen, |row| options.ground(row / smooth), |x, y, light| sums[(y - band * frame.rows) / smooth * width + x / smooth] += light);
