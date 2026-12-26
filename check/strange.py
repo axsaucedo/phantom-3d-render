@@ -170,11 +170,11 @@ def reasons():
 def numbers():
     """JSON has no word for infinity. A step that would lead there changes nothing."""
     scene = FOLDER / "spin.scene"
-    scene.write_text("add a node\nadd a/b node pos=1,0,0\nscript a spin speed=1e300\n")
+    scene.write_text("add a node\nadd a/b node pos=1,0,0\nscript a spin speed=1e38\n")
     lines = ["step 1e308", "tree", "step 1e308", "tree", "step 0", "step 1"]
     got = held("run", scene, stdin="\n".join(lines) + "\n")
     told = [line for line in got[1].splitlines() if any(word in line.lower() for word in ("inf", "nan", "null"))]
-    yield "no answer has inf, nan or null", None if got[0] == 0 and len(got[1].splitlines()) == 7 and not told else f"exit {got[0]}: {told}{got[2][:200]}"
+    yield "no answer has inf, nan or null", None if got[0] == 0 and got[1].startswith('{"ok":true}\n') and len(got[1].splitlines()) == 7 and not told else f"exit {got[0]}: {told}{got[2][:200]}"
     if told:
         return
     first, tree, second, after, *rest = (json.loads(line) for line in got[1].splitlines()[1:])
