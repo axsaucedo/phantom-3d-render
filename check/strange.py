@@ -296,6 +296,32 @@ def outputs():
     yield "save onto the scene that was opened", None if got[1].splitlines() == ['{"ok":true}'] * 4 and '"path":"z"' in again[1] and '"path":"i/k' in again[1] else f"{got} {again[1][-200:]}"
 
 
+def endings():
+    """What a name says about a file is so. No name is written that a program would open as something else."""
+    a, b = FOLDER / "a.png", FOLDER / "b.png"
+    for name, colour in ((a, 9), (b, 200)):
+        Image.new("RGB", (32, 32), (colour, 0, 0)).save(name)
+    small = ["--size", "32x32"]
+    film = ["film", KNOT, *small, "--seconds", "0.1", "-o"]
+    wrong = lambda out, right: [out, f"give it the ending {right}"]
+    for out in ("o.jpg", "o.jpeg", "o.JPG", "o.webp", "o.gif", "o.mp4", "o.tiff"):
+        yield f"draw {out}", refused(held("draw", KNOT, *small, "-o", out), *wrong(out, ".png"))
+    yield "compare o.jpg", refused(held("compare", a, b, "-o", "o.jpg"), *wrong("o.jpg", ".png"))
+    for out in ("o.png", "o.gif", "o.webm", "o.mov", "o.mp3"):
+        yield f"film {out}", refused(held(*film, out), *wrong(out, ".mp4"))
+    # The words come before the scene.
+    yield "before the scene is opened", refused(held("draw", "none.glb", "-o", "o.jpg"), "give it the ending .png")
+    got = held("run", KNOT, stdin="draw o.jpg size=32x32\ndraw fine.png size=32x32\n")
+    yield "draw in run", None if got[0] == 0 and "give it the ending .png" in got[1].splitlines()[1] and got[1].splitlines()[2] == '{"ok":true}' else f"{got}"
+    yield "and none of them is there", None if not (left := [f.name for f in FOLDER.glob("o.*")]) else f"{left}"
+    for out in ("fine", "fine.PNG", "fine.2026-12-26", "/dev/null"):
+        got = held("draw", KNOT, *small, "-o", out)
+        yield f"draw {out}", None if got[0] == 0 and (out == "/dev/null" or (FOLDER / out).read_bytes()[:4] == b"\x89PNG") else f"{got}"
+    for out in ("film", "film.MP4"):
+        got = held(*film, out)
+        yield f"film {out}", None if got[0] == 0 and (FOLDER / out).read_bytes()[4:8] == b"ftyp" else f"{got}"
+
+
 def nothing():
     """A picture of nothing is what was asked for, and somebody may wonder about it."""
     small, said = ["--size", "32x32"], "has nothing to draw"
@@ -374,5 +400,6 @@ def checks():
     yield "the real reason where check finds none", "own", reasons()
     yield "a time that is no number", "own", numbers()
     yield "an output that was read is refused", "own", outputs()
+    yield "the ending of an output is that of its kind", "own", endings()
     yield "a scene with nothing to draw", "own", nothing()
     yield "errors are one short line with the real reason", "own", told()

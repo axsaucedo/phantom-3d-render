@@ -6,7 +6,7 @@ use crate::scene::commands::{self, Options};
 use crate::scene::{tree::Tree, world::World};
 use crate::show::look::{BRIGHT, DIM, Look, State, clean, fail, me, tell};
 use crate::show::report::{self, count};
-use crate::show::{compare, film, stage::Stage, view};
+use crate::show::{compare, files, film, stage::Stage, view};
 use serde_json::Value;
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
@@ -107,6 +107,8 @@ fn scene(look: Look, json: bool, command: &str, args: &[String]) -> Result<bool,
     match command {
         "raw" => options.shows()?,
         "at" => drop(options.pixel(names[1], names[2])?),
+        "draw" => files::ending(to, "png")?,
+        "film" => files::ending(to, "mp4")?,
         _ => {}
     }
     let world = World::open(names[0])?;
@@ -203,6 +205,7 @@ fn compare(look: Look, args: &[String]) -> Result<bool, String> {
         }
     }
     let [a, b] = names[..] else { return Err(help::usage("compare")) };
+    to.map_or(Ok(()), |to| files::ending(Path::new(to), "png"))?;
     let found = compare::compare(a, b, to.map(Path::new))?;
     if look == Look::Plain {
         say(&found.json());

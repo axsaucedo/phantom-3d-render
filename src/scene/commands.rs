@@ -260,6 +260,7 @@ fn decoded(tree: &Tree) -> Result<(), String> {
 
 /// Writes a picture.
 pub fn draw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
+    files::ending(to, "png")?;
     let pixels = picture(tree, options)?;
     files::spare(to, &tree.files)?;
     files::png(to, options.width, options.height, &pixels)
