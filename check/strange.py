@@ -25,7 +25,7 @@ def held(*args, stdin="", folder=FOLDER):
                 _, used, memory = usage(program.pid)
             except AssertionError:  # it has just ended
                 memory = 0
-            if memory > 1e9 or used > 20 or time.time() - start > 90:
+            if memory > 1e9 or used > 20 or time.time() - start > 40:
                 program.kill()
                 program.wait()
                 return None, "", f"ended by the check with {memory / 1e6:.0f} MB after {used:.1f} s", used
@@ -102,8 +102,23 @@ def textures():
             yield f"check, tree and raw --show depth do not need {name}", None if all(g[0] == 0 for g in free) else f"{[(g[0], g[2][:100]) for g in free]}"
 
 
+def ordinary():
+    """A device has no end, and a pipe waits for somebody."""
+    pipe = FOLDER / "pipe.scene"
+    pipe.unlink(missing_ok=True)
+    os.mkfifo(pipe)
+    for name in ("/dev/zero", "/dev/random", pipe):
+        (FOLDER / "names.scene").write_text(f"add a node\nadd m model file={name}\n")
+        for words in (["tree", name], ["draw", name, "-o", "none.png"], ["at", name, "1", "1"]):
+            yield f"{words[0]} {Path(name).name}", refused(held(*words), "is not a file", "give a .gltf, .glb or scene file")
+        yield f"a scene that names {Path(name).name}", refused(held("tree", "names.scene"), "names.scene line 2: ", "is not a file")
+    got = held("run", KNOT, stdin="add z model file=/dev/zero\ntree\n")
+    yield "add in run", None if got[0] == 0 and "is not a file" in got[1].split("\n")[1] and '"nodes"' in got[1] else f"{got}"
+
+
 def checks():
     shutil.rmtree(FOLDER, ignore_errors=True)
     FOLDER.mkdir(parents=True)
     yield "a great many nodes in seconds, with the same names", "own", many()
     yield "a picture of a texture has at most 16384 pixels on a side", "own", textures()
+    yield "a scene file is an ordinary file", "own", ordinary()

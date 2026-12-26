@@ -129,7 +129,7 @@ pub fn option(command: &str, name: &str) -> Option<&'static str> {
 
 /// What to do about an error of the command line: all these words are in it, and this helps. The first that fits counts. The lines of `run` answer
 /// without it, since a program reads them.
-const ADVICE: [(&[&str], &str); 25] = [
+const ADVICE: [(&[&str], &str); 26] = [
     (&["no place for pictures"], "make room there, set TMPDIR to another folder, or take --pictures cells"),
     (&[" has no option "], "{} help {command} lists them"),
     (&["cannot write ", "No such file"], "make its folder first"),
@@ -142,6 +142,7 @@ const ADVICE: [(&[&str], &str); 25] = [
     (&["cannot read ", "Is a directory"], "give a .gltf, .glb or scene file in it"),
     (&["cannot read ", "No such file"], "check the name and the folder"),
     (&["There is no file"], "check the name and the folder"),
+    (&[" is not a file"], "give a .gltf, .glb or scene file on the disk"),
     (&["ermission denied"], "you may not read it"),
     (&["a scene file has only"], "if it is a model, its name has to end in .gltf or .glb"),
     (&["valid UTF-8"], "a scene file is text, and the name of a model ends in .gltf or .glb"),

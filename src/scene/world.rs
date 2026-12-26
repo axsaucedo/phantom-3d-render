@@ -351,7 +351,7 @@ impl World {
         if above.files.contains(&whole) {
             return Err(format!("{name} contains itself"));
         }
-        let text = std::fs::read_to_string(file).map_err(|e| format!("cannot read {name}: {e}"))?;
+        let text = text(file)?;
         let files = above.files.iter().cloned().chain([whole]).collect();
         let origin = Arc::new(Origin { folder: file.parent().unwrap_or(Path::new("")).into(), files, top });
         for (number, line) in text.trim_start_matches('\u{feff}').split('\n').enumerate() {
@@ -827,6 +827,15 @@ impl World {
         }
         files::write(to, out.as_bytes())
     }
+}
+
+/// What a scene file says. A device could go on for ever, and a pipe would wait.
+fn text(file: &Path) -> Result<String, String> {
+    let name = file.display();
+    if std::fs::metadata(file).is_ok_and(|m| !m.is_file() && !m.is_dir()) {
+        return Err(format!("{name} is not a file"));
+    }
+    std::fs::read_to_string(file).map_err(|e| format!("cannot read {name}: {e}"))
 }
 
 /// A file as the one that names it sees it.
