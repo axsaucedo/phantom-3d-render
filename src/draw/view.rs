@@ -55,8 +55,9 @@ impl View {
 
     /// From a camera node. No scale changes its direction, not even a negative one.
     pub fn of_node(tree: &Tree, globals: &[DMat4], node: usize) -> Option<View> {
-        let turn = tree.turned(node);
+        // First of all, since every node is asked, and how one is turned takes a walk up to its root.
         let camera = tree.nodes[node].camera?;
+        let turn = tree.turned(node);
         Some(View::new(globals[node].w_axis.truncate(), turn * DVec3::NEG_Z, turn * DVec3::Y, camera))
     }
 

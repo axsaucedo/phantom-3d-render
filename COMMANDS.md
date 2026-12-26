@@ -32,8 +32,8 @@ A command that fails prints one line on stderr and exits with 1. The line says w
 - A tree holds at most 1,000,000 nodes, with all that a scene brings in through other files. More is an error of one line. It comes as soon as the number is known: for scene files that name each other before any model is read.
 - A picture of a texture has at most 16384 pixels on a side. A larger one counts as a broken texture: `check` says nothing about it, and it is an error only where the texture is needed.
 - The textures of one picture take at most 4 GB of memory together. A texel takes 4 bytes, or 8 if the PNG has 16 bits, and with `--gpu` twice that, since the GPU has a copy. What the largest needs while it is decoded counts too: 1 byte for each channel, or 2. All textures of the scene count that what is asked for may need, also those that no pixel sees. More is an error of one line, told before any of them is decoded. The largest of the sample models, ABeautifulGame, takes 0.6 GB and with the GPU 1.1 GB, and Sponza half of that.
-- Opening and checking a file take time in proportion to its size, however many children a node has and however many of them share a name.
-- `tree` writes every path out in full, so its answer grows with the square of the depth. A chain of 10,000 nodes makes about 100 MB of answer and takes 1.7 GB of memory.
+- Opening and checking a file take time in proportion to its size, however many children a node has and however many of them share a name. A chain of 100,000 nodes is drawn in seconds.
+- `tree` and the `nodes.json` of `raw` write every path out in full, so what they say grows with the square of the depth. A chain of 10,000 nodes makes about 100 MB of answer and takes 1.7 GB of memory.
 
 ## Options
 

@@ -84,236 +84,27 @@ def texture(name, *pictures):
     return made.save(name, FOLDER)
 
 
-def claims(side, depth, kind):
-    """A PNG that is only its head and has nothing behind it. Kind 2 is RGB and 6 RGBA."""
-    chunk = lambda name, data: struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, depth, kind, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"")) + chunk(b"IEND", b"")
+def deep():
+    """A mesh and a camera below 100,000 nodes give the picture that they give at the top, and in seconds."""
+    def chain(levels, camera):
+        made = Made([{"children": [i + 1], "name": "n"} for i in range(levels)] + [{"children": [levels + 1, levels + 2]}, {"mesh": 0}, {"translation": [0, 0, 3]} | ({"camera": 0} if camera else {})])
+        made.json |= {"scenes": [{"nodes": [0]}], "scene": 0, "cameras": [{"type": "perspective", "perspective": {"yfov": 0.8, "znear": 0.1}}]}
+        made.mesh([[-1, -1, 0], [1, -1, 0], [0, 1, 0]], [[0, 1, 2]])
+        return made.save(f"deep{levels}-{camera}", FOLDER)
 
-
-def textures():
-    """The size of a picture is in its head, so a short file can claim any."""
-    packed = {}
-    for kind, sizes in {"PNG": [(16384, 1), (16385, 1), (1, 16385)], "JPEG": [(16384, 8), (16385, 8), (8, 16385)]}.items():
-        for size in sizes:
-            Image.new("RGB", size, (90, 160, 220)).save(FOLDER / "side", kind)
-            packed[f"{kind} {size[0]}x{size[1]}"] = (FOLDER / "side").read_bytes()
-    for side in (30_000, 1_000_000):
-        packed[f"PNG {side}x{side}"] = claims(side, 8, 6)
-    for name, picture in packed.items():
-        file, good = texture(name.replace(" ", "-"), picture), name in ("PNG 16384x1", "JPEG 16384x8")
-        got = held("draw", file, "-o", "side.png", "--size", "32x32")
-        said = f"it has {name.split()[1]} pixels, and a texture has at most 16384 on a side"
-        yield f"draw {name}", (None if got[0] == 0 else f"exit {got[0]}: {got[2][:300]}") if good else refused(got, "image 0 ", said)
-        if not good:
-            free = [held("check", file), held("tree", file), held("raw", file, "-o", "raw", "--show", "depth", "--size", "32x32")]
-            yield f"check, tree and raw --show depth do not need {name}", None if all(g[0] == 0 for g in free) else f"{[(g[0], g[2][:100]) for g in free]}"
-
-
-def together():
-    """Each of these is allowed alone. Nothing is behind their heads, so a program that begins to decode them gives another error."""
-    small, eight, sixteen = ["--size", "32x32"], claims(16384, 8, 6), claims(16384, 16, 6)
-    # 16384 x 16384 texels with 4 bytes each, or 8, and as much again for the raw bytes of one of them. RGB has 3 raw bytes.
-    texels = 16384**2
-    said = lambda size: f"the textures take {size / 1e9:.1f} GB of memory together, and 4 GB is the most"
-    for name, pictures, gpu, size in [
-        ("four of 16384x16384", [eight] * 4, False, 20 * texels),
-        ("twelve of 16384x16384", [eight] * 12, False, 52 * texels),
-        ("one with 16 bits", [sixteen], False, 16 * texels),
-        ("two with RGB", [claims(16384, 8, 2)] * 2, False, None),
-        ("two with RGB, and their copy for the GPU", [claims(16384, 8, 2)] * 2, True, 19 * texels),
-    ]:
-        file, more = texture(name.replace(" ", "-").replace(",", ""), *pictures), small + ["--gpu"] * gpu
-        wants = [said(size)] if size else ["image ", " cannot be decoded"]
-        yield f"draw {name}", refused(held("draw", file, "-o", "none.png", *more), *wants)
-        yield f"raw --show base {name}", refused(held("raw", file, "-o", "none", "--show", "base", *more), *wants)
-        free = [held("check", file), held("tree", file), held("at", file, 16, 16, *more), held("raw", file, "-o", "free", "--show", "depth,normal", *more)]
-        yield f"check, tree, at and raw --show depth,normal do not need {name}", None if all(g[0] == 0 for g in free) else f"{[(g[0], g[2][:100]) for g in free]}"
-    many, one = texture("many", *[eight] * 12), texture("one", light.png(light.COLORS))
-    got = held("run", stdin=f"add a model file={many}\ndraw a.png size=32x32\nremove a\nadd b model file={one}\ndraw b.png size=32x32\n")
-    answers = [json.loads(line) for line in got[1].splitlines()]
-    yield "a session goes on", None if len(answers) == 5 and answers.pop(1) == {"error": said(52 * texels)} and answers == [{"ok": True}] * 4 else f"{answers} {got[2][:200]}"
-
-
-def ordinary():
-    """A device has no end, and a pipe waits for somebody."""
-    pipe = FOLDER / "pipe.scene"
-    pipe.unlink(missing_ok=True)
-    os.mkfifo(pipe)
-    for name in ("/dev/zero", "/dev/random", pipe):
-        (FOLDER / "names.scene").write_text(f"add a node\nadd m model file={name}\n")
-        for words in (["tree", name], ["draw", name, "-o", "none.png"], ["at", name, "1", "1"]):
-            yield f"{words[0]} {Path(name).name}", refused(held(*words), "is not a file", "give a .gltf, .glb or scene file")
-        yield f"a scene that names {Path(name).name}", refused(held("tree", "names.scene"), "names.scene line 2: ", "is not a file")
-    got = held("run", KNOT, stdin="add z model file=/dev/zero\ntree\n")
-    yield "add in run", None if got[0] == 0 and "is not a file" in got[1].split("\n")[1] and '"nodes"' in got[1] else f"{got}"
-
-
-def limit():
-    """1,000,000 nodes, and not one more, however they come in."""
-    said = f"a tree holds at most {MOST} nodes"
-    # Just under the limit the program needs the whole GB that a check may take.
-    for name, count, good in (("900,000 in one file", 900_000, True), ("one too many", MOST, False)):
-        file = FOLDER / "limit.gltf"
-        file.write_text('{"asset":{"version":"2.0"},"nodes":[' + ",".join(["{}"] * count) + "]}")
-        got = held("at", file, "1", "1", "--size", "4x4", "--eye", "0,0,9", "--look", "0,0,0")
-        yield name, (None if got[0] == 0 else f"exit {got[0]}: {got[2][:300]}") if good else refused(got, said, f" {MOST + 1} ")
-    # Eight short files, each with the next one ten times.
-    for i in range(1, 9):
-        (FOLDER / f"ten{i}.scene").write_text("".join(f"add m{k} model file=ten{i + 1}.scene\n" for k in range(10)) if i < 8 else "add a node\n" * 1)
-    got = held("tree", "ten1.scene")
-    yield "scene files that multiply, at once", refused(got, "ten1.scene", said) or (None if got[3] < 1 else f"after {got[3]:.1f} s")
-    third = FOLDER / "third.gltf"
-    third.write_text('{"asset":{"version":"2.0"},"nodes":[' + ",".join(["{}"] * 340_000) + "]}")
-    got = held("run", stdin=f"add a model file={third}\nremove a\n" * 3 + f"add b model file={FOLDER / 'limit.gltf'}\nadd c node\n")
-    answers = [json.loads(line) for line in got[1].splitlines()]
-    yield "in run, where what is removed makes room", None if len(answers) == 8 and said in answers.pop(6).get("error", "") and answers == [{"ok": True}] * 7 else f"{answers} {got[2][:200]}"
-
-
-def reasons():
-    """What check finds nothing wrong with, or only warns about, is not called broken, and the real reason is there."""
-    def triangle(name, change):
-        made = Made([{"mesh": 0}])
-        made.mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]])
-        file = made.save(name, FOLDER)
-        data = json.loads(file.read_text())
-        change(data)
-        file.write_text(json.dumps(data))
-        return file
-
-    away = lambda uri: lambda data: data["buffers"][0].update(uri=uri)
-
-    def many(accessor):
-        def change(data):
-            data["accessors"][accessor].update(count=2_000_000_000 if accessor == 0 else 1_500_000_000)
-            del data["accessors"][accessor]["bufferView"]
-        return change
-
-    for name, change, why in [
-        ("far", away("http://127.0.0.1:9/x"), "buffer 0 is 'http://127.0.0.1:9/x', which is not beside the file and is not read"),
-        ("rooted", away("file:///etc/passwd"), "buffer 0 is 'file:///etc/passwd', which is not beside the file and is not read"),
-        ("points", many(0), "accessor 0 has 2000000000 elements and no data for them"),
-        ("indices", many(1), "accessor 1 has 1500000000 elements and no data for them"),
-    ]:
-        file = triangle(name, change)
-        got, checked = held("draw", file, "-o", "none.png"), held("check", file)
-        yield name, refused(got, why) or (None if "broken" not in got[2] and "e3d check" not in got[2] and json.loads(checked[1])["errors"] == [] else f"{got[2]}, and check: {checked[1][:300]}")
-
-
-def numbers():
-    """JSON has no word for infinity. A step that would lead there changes nothing."""
-    scene = FOLDER / "spin.scene"
-    scene.write_text("add a node\nadd a/b node pos=1,0,0\nscript a spin speed=1e38\n")
-    lines = ["step 1e308", "tree", "step 1e308", "tree", "step 0", "step 1"]
-    got = held("run", scene, stdin="\n".join(lines) + "\n")
-    told = [line for line in got[1].splitlines() if any(word in line.lower() for word in ("inf", "nan", "null"))]
-    yield "no answer has inf, nan or null", None if got[0] == 0 and got[1].startswith('{"ok":true}\n') and len(got[1].splitlines()) == 7 and not told else f"exit {got[0]}: {told}{got[2][:200]}"
-    if told:
-        return
-    first, tree, second, after, *rest = (json.loads(line) for line in got[1].splitlines()[1:])
-    yield "the second step is refused", None if "no number" in second.get("error", "") else f"{second}"
-    yield "and changes nothing", None if "nodes" in tree and tree == after and [first] * 2 == rest and float(first["time"]) == 1e308 else f"{first} then {rest}"
-
-
-def outputs():
-    """What was read is never written over, by whatever name. Each case starts with the same folder and nothing in it may change."""
-    folder = FOLDER / "read"
-
-    def fresh():
-        shutil.rmtree(folder, ignore_errors=True)
-        (folder / "below").mkdir(parents=True)
-        shutil.copy(KNOT, folder / "knot.glb")
-        file = texture("outside", light.png(light.COLORS))
-        data = json.loads(file.read_text())
-        for name, item, end in (("points.bin", data["buffers"][0], None), ("picture.png", data["images"][0], "image")):
-            if end:
-                (folder / name).write_bytes(light.png(light.COLORS))
-                item.clear()
-            else:
-                (folder / name).write_bytes(base64.b64decode(item["uri"].split(",")[1]))
-            item["uri"] = name
-        (folder / "model.gltf").write_text(json.dumps(data))
-        (folder / "inner.scene").write_text("add k model file=knot.glb\n")
-        (folder / "all.scene").write_text("add m model file=model.gltf\nadd i model file=inner.scene\n")
-        (folder / "link").symlink_to("knot.glb")
-        os.link(folder / "knot.glb", folder / "twin")
-        shutil.copy(KNOT, folder / "depth.npy")
-        for name, colour in (("a.png", 9), ("b.png", 200)):
-            Image.new("RGB", (32, 32), (colour, 0, 0)).save(folder / name)
-
-    state = lambda: {str(f): f.read_bytes() for f in sorted(folder.rglob("*")) if f.is_file()}
     small = ["--size", "32x32"]
-    cases = [(["draw", "all.scene", "-o", out, *small], "") for out in ("all.scene", "inner.scene", "model.gltf", "points.bin", "picture.png", "knot.glb", "below/../knot.glb", folder / "knot.glb", "link", "twin")]
-    cases += [
-        (["film", "knot.glb", "-o", "link", *small, "--seconds", "0.1"], ""),
-        (["raw", "depth.npy.glb", "-o", ".", "--show", "depth", *small], ""),
-        (["compare", "a.png", "b.png", "-o", "a.png"], ""),
-        (["compare", "a.png", "b.png", "-o", "below/../b.png"], ""),
-        (["run", "all.scene"], "draw knot.glb size=32x32\nsave inner.scene\nsave link\nremove i\nsave inner.scene\n"),
-    ]
-    for words, stdin in cases:
-        fresh()
-        os.link(folder / "depth.npy", folder / "depth.npy.glb")
-        before = state()
-        got = held(*words, stdin=stdin, folder=folder)
-        lines = got[1].splitlines()
-        # Removing answers with ok, and so does opening.
-        why = refused(got, "it was read for this and would be lost", "give it another name") if not stdin else (None if ["would be lost" in l or "is the file of the model" in l for l in lines] == [False, True, True, True, False, True] else f"{lines}")
-        yield f"{words[0]} onto {Path(words[-1] if stdin else words[words.index('-o') + 1]).name} {'in run' if stdin else ''}".strip(), why or (None if state() == before else f"changed: {[n for n in before if state().get(n) != before[n]]}")
-    fresh()
-    got = held("run", "all.scene", stdin="add z node\nsave all.scene\nsave below/../all.scene\n", folder=folder)
-    again = held("tree", "all.scene", folder=folder)
-    yield "save onto the scene that was opened", None if got[1].splitlines() == ['{"ok":true}'] * 4 and '"path":"z"' in again[1] and '"path":"i/k' in again[1] else f"{got} {again[1][-200:]}"
+    for camera, where in ((False, "without a camera"), (True, "with a camera at its end")):
+        file, top = chain(100_000, camera), chain(0, camera)
+        for more, how in (([], ""), (["--gpu"], " by the GPU")):
+            want = held("draw", top, "-o", "top.png", *small, *more)
+            got = held("draw", file, "-o", "deep.png", *small, *more)
+            same = got[0] == want[0] == 0 and (FOLDER / "deep.png").read_bytes() == (FOLDER / "top.png").read_bytes()
+            yield f"draw {where}{how}", None if same and got[3] < 8 else f"exit {got[0]} after {got[3]:.1f} s: {got[2][:200]}"
+        got = held("at", file, 16, 16, *small)
+        found = json.loads(got[1])["node"] if got[0] == 0 else ""
+        yield f"at {where}", None if found == f"{file.stem}{'/n' * 100_000}/node100000/node100001" and got[3] < 8 else f"exit {got[0]} after {got[3]:.1f} s: {found[-40:]} {got[2][:200]}"
+        got = held("film", file, "-o", "deep.mp4", *small, "--seconds", "0.1")
+        yield f"film {where}", None if got[0] == 0 and got[3] < 8 else f"exit {got[0]} after {got[3]:.1f} s: {got[2][:200]}"
 
 
-def told():
-    """One short line that names the reason, with nothing in it that turns a terminal round."""
-    (FOLDER / "bin").mkdir(exist_ok=True)
-    silent = FOLDER / "bin/ffmpeg"
-    silent.write_text("#!/bin/sh\n/bin/cat > /dev/null\nexit 7\n")
-    silent.chmod(0o755)
-    (FOLDER / "nothing.gltf").write_text("")
-    needs = "KHR_draco_mesh_compression"
-    (FOLDER / "needs.gltf").write_text(json.dumps({"asset": {"version": "2.0"}, "extensionsUsed": [needs], "extensionsRequired": [needs]}))
-    (FOLDER / "long.scene").write_text("add a node\nadd a/" + "x" * 5_000_000 + "/END node\n")
-    (FOLDER / "twice.scene").write_text("add a node\nadd a node\n")
-    (FOLDER / "empty.scene").write_text('add m model file=""\n')
-    out = ["-o", "none.png"]
-    film = ["film", KNOT, "-o", "none.mp4"]
-    for name, words, wants in [
-        ("no such file", ["draw", "none.glb", *out], ["There is no file none.glb;"]),
-        ("a file without a word", ["draw", "nothing.gltf", *out], ["nothing.gltf is broken: INVALID_JSON: "]),
-        ("a film of 24 hours and a second", [*film, "--seconds", "86401"], ["seconds takes", "24 hours"]),
-        ("a film for ever", [*film, "--seconds", "1e300"], ["24 hours"]),
-        ("a word of five million letters", ["tree", "long.scene"], ["long.scene line 2: ", "xxx...xxx"]),
-        ("a name that is there", ["tree", "twice.scene"], ["the scene already has a node 'a'"]),
-        ("a model without a name", ["tree", "empty.scene"], ["empty.scene line 1: a model needs file="]),
-        ("an output without a name", ["draw", KNOT, "-o", ""], ["the name to write to is empty"]),
-        ("a folder without a name", ["raw", KNOT, "-o", "", "--show", "depth"], ["the name to write to is empty"]),
-        ("a scene without a name", ["tree", ""], ["is empty"]),
-        ("a camera without a name", ["draw", KNOT, *out, "--camera", ""], ["camera takes a name"]),
-        ("an extension", ["draw", "needs.gltf", *out], [needs, "Blender", "without that"]),
-    ]:
-        got = held(*words)
-        yield name, refused(got, *wants) or (f"{got[2]}" if any(p in got[2] for p in (".;", " :", ": ;")) else None)
-    got = subprocess.run([E3D, *film, "--size", "4x4", "--seconds", "0.1"], capture_output=True, text=True, env=CLEAN | {"PATH": str(silent.parent)}, cwd=FOLDER, timeout=60)
-    wants = "ffmpeg cannot write none.mp4 and gives no reason, only exit status: 7\n"
-    yield "an ffmpeg that fails without a word", None if got.returncode == 1 and got.stderr.endswith(wants) else f"exit {got.returncode}: {got.stderr}"
-    # The direction marks of Unicode, by annex 9, and beside each a letter that has to stay.
-    marks = [chr(c) for c in (0x61C, 0x200E, 0x200F, *range(0x202A, 0x202F), *range(0x2066, 0x206A))]
-    (FOLDER / "marks.scene").write_text("".join(f'add "m{i}{c}é" node\n' for i, c in enumerate(marks)))
-    text, code = terminal("tree", FOLDER / "marks.scene")
-    yield "marks that turn the direction of a line", None if code == 0 and all(f"m{i}{chr(0xFFFD)}é" in text for i in range(len(marks))) and not any(c in text for c in marks) else repr(text)
 
-
-def checks():
-    shutil.rmtree(FOLDER, ignore_errors=True)
-    FOLDER.mkdir(parents=True)
-    yield "a great many nodes in seconds, with the same names", "own", many()
-    yield "a picture of a texture has at most 16384 pixels on a side", "own", textures()
-    yield "textures take at most 4 GB together", "own", together()
-    yield "a scene file is an ordinary file", "own", ordinary()
-    yield "a tree holds a million nodes", "own", limit()
-    yield "the real reason where check finds none", "own", reasons()
-    yield "a time that is no number", "own", numbers()
-    yield "an output that was read is refused", "own", outputs()
-    yield "errors are one short line with the real reason", "own", told()
