@@ -18,7 +18,7 @@ It needs Rust 1.90 or newer with `clippy` and `rustfmt`. The checks also need [u
 make test TOPIC="command examples speed"
 ```
 
-A topic is a file in `check/`. These three only need what is in the repository. `command` makes films, so it needs ffmpeg, and it packs the program for Linux, so it needs `rustup target add x86_64-unknown-linux-musl`. `make test TOPIC=tree` needs no download either, but Godot.
+A topic is a file in `check/`. These three only need what is in the repository, and `command` wants a git clone and not an unpacked archive. `command` makes films, so it needs ffmpeg, and it packs the program for Linux, so it needs `rustup target add x86_64-unknown-linux-musl`. `make test TOPIC=tree` needs no download either, but Godot.
 
 ## All checks
 

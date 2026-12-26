@@ -14,7 +14,7 @@ It needs Rust 1.90 or newer, and on a Mac Xcode's command line tools, which brin
 cargo install --locked --git https://github.com/axsaucedo/renderer-3d e3d
 ```
 
-This installs `e3d`, and the same program a second time under the name `gltfpane`.
+This installs `e3d`, and the same program a second time under the name `gltfpane`. Building took 48 seconds on an Apple M1 Max with two jobs at a time, the download of the crates not counted.
 
 ## First result
 
@@ -151,7 +151,9 @@ impl Script for Hop {
 }
 ```
 
-`quote` is in `src/scene/file.rs` and keeps a path with blanks in one word. `enter`, `ready`, `frame` and `exit` come in Godot's order. A script may change `me.place`, its own place, and ask for any line of `e3d run` but `step`. A line that is refused changes nothing.
+The line in `make` is `"hop" => Ok(Box::new(Hop { time: 0.0 })),`, and then `script tray hop` puts it on a node.
+
+`quote` is in `src/scene/file.rs`, has to be imported, and keeps a path with blanks in one word. `enter`, `ready`, `frame` and `exit` come in Godot's order. A script may change `me.place`, its own place, and ask for any line of `e3d run` but `step`. A line that is refused changes nothing.
 
 ## Contributing and licence
 
