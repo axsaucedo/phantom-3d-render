@@ -110,7 +110,8 @@ fn png(bytes: &[u8], most: usize) -> Result<Texels, String> {
 }
 
 fn jpeg(bytes: &[u8]) -> Result<Texels, String> {
-    let mut decoder = JpegDecoder::new_with_options(Cursor::new(bytes), DecoderOptions::default().set_max_width(usize::MAX).set_max_height(usize::MAX).jpeg_set_out_colorspace(ColorSpace::RGB));
+    let mut decoder =
+        JpegDecoder::new_with_options(Cursor::new(bytes), DecoderOptions::default().set_max_width(usize::MAX).set_max_height(usize::MAX).jpeg_set_out_colorspace(ColorSpace::RGB));
     decoder.decode_headers().map_err(|e| e.to_string())?;
     let (width, height) = decoder.dimensions().ok_or("it has no size")?;
     fits(width, height, LARGEST)?;
