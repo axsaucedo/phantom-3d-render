@@ -475,7 +475,7 @@ def says(args, *words, folder=None):
 
 
 def R4():
-    k = lab.run; d = scenes(); out = k.TMP / "out"; box = out / "names"; box.mkdir(); totem = d / "totem.glb"; version = tomllib.loads((k.ROOT / "Cargo.toml").read_text())["package"]["version"]
+    k = lab.run; d = scenes(); out = k.TMP / "out"; box = out / "release-names"; box.mkdir(); totem = d / "totem.glb"; version = tomllib.loads((k.ROOT / "Cargo.toml").read_text())["package"]["version"]
 
     def call(*args, program=k.E3D, **more):
         return subprocess.run([str(program), *map(str, args)], capture_output=True, text=True, timeout=300, cwd=k.TMP, **more)
