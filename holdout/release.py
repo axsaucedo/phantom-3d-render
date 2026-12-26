@@ -574,7 +574,7 @@ def disk(k, d, call):
         def kept(names):
             now = {str(f.relative_to(at)) for f in at.rglob("*") if not str(f.relative_to(at)).startswith(".")}
             return f"new files: {now - before}, gone: {before - now}" if now != before else next((f"the old {n} is {len((at / n).read_bytes())} other bytes" for n in names if (at / n).read_bytes() != old[n]), None)
-        for name, args, names in (("draw", ("draw", totem, "-o", at / "a.png"), ("a.png",)), ("film", ("film", d / "stone.glb", "-o", at / "a.mp4", "--fps", "5", "--seconds", "1"), ("a.mp4",)), ("raw", ("raw", totem, "-o", at / "raw", "--show", "depth"), ("raw/depth.npy", "raw/nodes.json")), ("compare", ("compare", k.TMP / "out" / "names" / "a.png", k.TMP / "out" / "names" / "far.png", "-o", at / "diff.png"), ("diff.png",))):
+        for name, args, names in (("draw", ("draw", totem, "-o", at / "a.png"), ("a.png",)), ("film", ("film", d / "stone.glb", "-o", at / "a.mp4", "--fps", "5", "--seconds", "1"), ("a.mp4",)), ("raw", ("raw", totem, "-o", at / "raw", "--show", "depth"), ("raw/depth.npy", "raw/nodes.json")), ("compare", ("compare", k.TMP / "out" / "release-names" / "a.png", k.TMP / "out" / "release-names" / "far.png", "-o", at / "diff.png"), ("diff.png",))):
             step("R4", f"{name} on a full disk fails and leaves the old file", lambda: full() or screen.refused(p := call(*args)) or (None if "space" in p.stderr.lower() or "full" in p.stderr.lower() else f"does not say that the disk is full: {p.stderr[:150]!r}") or kept(names))
 
         def session():
