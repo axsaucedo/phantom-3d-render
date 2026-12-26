@@ -37,7 +37,7 @@ The first one is the scene of the film: the arrow keys turn it, `+` and `-` move
 
 ![A metal knot with scales, in copper, pink and violet light on a dark purple ground](docs/knot.png)
 
-On a Mac, add `--gpu` to `view` for larger and smoother pictures.
+On a Mac, `e3d view examples/deep.scene --gpu` is smoother and can be larger. That is how the film above was made.
 
 ## What it does, and what it doesn't
 
