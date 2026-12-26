@@ -3,10 +3,12 @@
 ## Build
 
 ```sh
-make build    # target/release/e3d
-make lint     # formatting, clippy, no forbidden crate
-make          # all targets
+make build
+make lint
+make
 ```
+
+The first one writes `target/release/e3d`. The second looks at formatting, at clippy, and that no forbidden crate is there. `make` alone lists all targets.
 
 It needs Rust 1.90 or newer with `clippy` and `rustfmt`. The checks also need [uv](https://docs.astral.sh/uv/), which gets Python and the packages for them.
 
@@ -21,11 +23,11 @@ A topic is a file in `check/`. These three only need what is in the repository. 
 ## All checks
 
 ```sh
-make setup    # once: about 2 GB into tmp/assets
+make setup
 make test
 ```
 
-`make setup` fetches the Khronos sample models, the files and reports of the Khronos validator, and the files of the glTF asset generator, each pinned to a commit, and the validator itself from npm. They have many licences of their own, so they stay in `tmp/` and are never committed.
+`make setup` is needed once and puts about 2 GB into `tmp/assets`. It fetches the Khronos sample models, the files and reports of the Khronos validator, and the files of the glTF asset generator, each pinned to a commit, and the validator itself from npm. They have many licences of their own, so they stay in `tmp/` and are never committed.
 
 The checks run on a Mac, with these programs:
 

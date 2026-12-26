@@ -26,12 +26,12 @@ cd renderer-3d
 ```
 
 ```sh
-e3d view examples/deep.scene              # arrow keys turn, + and - move, space stops time, q ends
-e3d draw examples/knot.glb -o knot.png    # one picture
-e3d at examples/deep.scene 320 200        # what is at this pixel: node, distance, direction, material
+e3d view examples/deep.scene
+e3d draw examples/knot.glb -o knot.png
+e3d at examples/deep.scene 320 200
 ```
 
-The second one gives this, in 640x400 pixels:
+The first one is the scene of the film: the arrow keys turn it, `+` and `-` move closer and away, space stops time and `q` ends it. The last one says what is at a pixel: which node, how far away, which way it faces and what it is made of. The second one gives this, in 640x400 pixels:
 
 ![A metal knot with scales, in copper, pink and violet light on a dark purple ground](docs/knot.png)
 
