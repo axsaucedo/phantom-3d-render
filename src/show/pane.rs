@@ -27,6 +27,8 @@ const SLOW: Duration = Duration::from_millis(200);
 const PIECE: usize = 4096;
 /// How long the terminal may take to answer, and to take what is on its way to it.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// How long the rest of an answer may take.
+const MOMENT: Duration = Duration::from_millis(500);
 /// After this long a program that was told to end does so, whatever it waits for.
 const END: Duration = Duration::from_secs(3);
 /// What the terminal is told at the start: another screen, no cursor, nothing on it.
@@ -115,23 +117,34 @@ pub enum Said {
     Done,
 }
 
+/// Where a string from the terminal ends, and whether it is whole. No string has a ctrl-c in it, or an escape without its backslash: then the rest of it does not come.
+fn ended(rest: &[u8]) -> Option<(usize, bool)> {
+    let end = rest.iter().position(|b| [0x1b, 3].contains(b))?;
+    match rest[end..] {
+        [0x1b] => None,
+        [0x1b, b'\\', ..] => Some((end + 4, true)),
+        _ => Some((end + 2, false)),
+    }
+}
+
 /// Takes what is whole from the front of `held`.
 fn said(held: &mut Vec<u8>) -> Option<Said> {
     loop {
         let (used, said) = match held.as_slice() {
             [] | [0x1b] => return None,
             [0x1b, b'_', rest @ ..] => {
-                let end = rest.windows(2).position(|w| w == b"\x1b\\")?;
-                let text = String::from_utf8_lossy(&rest[..end]);
+                let (used, whole) = ended(rest)?;
+                let text = String::from_utf8_lossy(&rest[..used - if whole { 4 } else { 2 }]);
                 let id = text.split([',', ';', 'G']).find_map(|key| key.strip_prefix("i=")?.parse().ok());
-                (end + 4, id.map(|id| Said::Answer(id, text.ends_with(";OK"))))
+                (used, id.filter(|_| whole).map(|id| Said::Answer(id, text.ends_with(";OK"))))
             }
             [0x1b, b'P', rest @ ..] => {
-                let end = rest.windows(2).position(|w| w == b"\x1b\\")?;
-                (end + 4, rest[..end].strip_prefix(b">|").map(|name| Said::Name(String::from_utf8_lossy(name).into())))
+                let (used, whole) = ended(rest)?;
+                let name = rest[..used - if whole { 4 } else { 2 }].strip_prefix(b">|").filter(|_| whole);
+                (used, name.map(|name| Said::Name(String::from_utf8_lossy(name).into())))
             }
-            [0x1b, b'[' | b'O', rest @ ..] => {
-                let end = rest.iter().position(|b| (0x40..=0x7e).contains(b))?;
+            [0x1b, kind @ (b'[' | b'O'), rest @ ..] => {
+                let end = rest.iter().position(|b| (0x40..=0x7e).contains(b) || [0x1b, 3].contains(b))?;
                 let numbers: Vec<usize> = rest[..end].split(|b| *b == b';').filter_map(|n| std::str::from_utf8(n).ok()?.parse().ok()).collect();
                 let turn = if crate::fault("view_keys") { -1.0 } else { 1.0 };
                 let said = match (rest[end], &numbers[..]) {
@@ -141,9 +154,11 @@ fn said(held: &mut Vec<u8>) -> Option<Said> {
                     (b'B', _) => Some(Said::Turn([0.0, -turn, 0.0])),
                     (b't', [6, high, wide]) if high * wide > 0 => Some(Said::Cell(*wide, *high)),
                     (b'c', _) => Some(Said::Done),
+                    // No terminal ends an answer so, but a cut one may stand before a key.
+                    (b'q', _) if *kind == b'[' => Some(Said::Quit),
                     _ => None,
                 };
-                (end + 3, said)
+                (end + if [0x1b, 3].contains(&rest[end]) { 2 } else { 3 }, said)
             }
             // "=" is "+" without the shift key.
             [key, ..] => (
@@ -276,9 +291,6 @@ pub struct Pane {
     /// The two colours of each half-block cell that is on the screen now. Empty if none is.
     pub shown: Vec<[Rgb; 2]>,
     heard: Receiver<Heard>,
-    /// What came from the terminal and is not whole yet, and since when.
-    held: Vec<u8>,
-    held_since: Instant,
     out: Sender<Vec<String>>,
     /// What is on its way to the terminal, and that the rest of it is not wanted any more.
     writing: usize,
@@ -341,8 +353,6 @@ impl Pane {
             size,
             shown: vec![],
             heard,
-            held: vec![],
-            held_since: Instant::now(),
             out,
             writing: 0,
             cut,
@@ -481,39 +491,29 @@ impl Pane {
     /// Takes the next that is heard until then. False if there was nothing.
     pub fn hear(&mut self, until: Instant) -> bool {
         match self.heard.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            Ok(Heard::Typed(bytes)) if bytes.is_empty() => self.gone = true,
-            Ok(Heard::Typed(bytes)) => {
-                // The rest of an answer that was cut off does not come any more, and must not swallow the keys.
-                if self.held.len() > 1 && self.held_since.elapsed() > 2 * PATIENCE {
-                    self.held.clear();
-                }
-                self.held.extend(bytes);
-                self.held_since = Instant::now();
-                while let Some(said) = said(&mut self.held) {
-                    match said {
-                        Said::Answer(id @ FILE..=DATA, ok) => {
-                            self.oks[id - FILE] = Some(ok);
-                            // One that comes late still counts.
-                            if self.judged {
-                                self.judge();
-                            }
-                        }
-                        Said::Answer(..) => self.answered(),
-                        Said::Name(name) => (self.tmux, self.screen) = (name.starts_with("tmux"), false),
-                        Said::Cell(wide, high) => {
-                            self.fresh |= self.cell != (wide, high);
-                            self.cell = (wide, high);
-                        }
-                        Said::Done => {
-                            self.done = true;
-                            if self.way == Way::Cells {
-                                self.answered();
-                            }
-                        }
-                        key => self.keys.push(key),
+            Ok(Heard::Gone) => self.gone = true,
+            Ok(Heard::Said(said)) => match said {
+                Said::Answer(id @ FILE..=DATA, ok) => {
+                    self.oks[id - FILE] = Some(ok);
+                    // One that comes late still counts.
+                    if self.judged {
+                        self.judge();
                     }
                 }
-            }
+                Said::Answer(..) => self.answered(),
+                Said::Name(name) => (self.tmux, self.screen) = (name.starts_with("tmux"), false),
+                Said::Cell(wide, high) => {
+                    self.fresh |= self.cell != (wide, high);
+                    self.cell = (wide, high);
+                }
+                Said::Done => {
+                    self.done = true;
+                    if self.way == Way::Cells {
+                        self.answered();
+                    }
+                }
+                key => self.keys.push(key),
+            },
             Ok(Heard::Size(size)) if size != self.size => {
                 (self.size, self.fresh) = (size, true);
                 // Another size of the letters gives another number of cells.
@@ -587,12 +587,11 @@ impl Pane {
         }
         stty(&["raw", "-echo"]);
         self.size = size().unwrap_or(self.size);
-        // What was typed or answered before this belongs to the shell, or is half of an answer.
+        // What was typed or answered before this belongs to the shell.
         self.done = !self.talks;
         self.send(vec![format!("{ENTER}{}", if self.talks { "\x1b[c" } else { "" })]);
         self.until(PATIENCE / 2, |p| p.done);
         self.keys.clear();
-        self.held.clear();
         self.asked.clear();
         (self.left, self.fresh) = (false, true);
         true
@@ -723,8 +722,9 @@ impl Pane {
 
 /// What the program hears of.
 enum Heard {
-    /// Empty when the terminal is gone.
-    Typed(Vec<u8>),
+    Said(Said),
+    /// The terminal has.
+    Gone,
     Size((usize, usize)),
     Signal(i32),
     /// The terminal has taken what was sent.
@@ -738,7 +738,7 @@ fn writer(hear: Sender<Heard>, cut: Arc<AtomicBool>) -> Sender<Vec<String>> {
         for pieces in pieces {
             let mut out = std::io::stdout().lock();
             let done = pieces.iter().take_while(|_| !cut.load(SeqCst)).try_for_each(|p| out.write_all(p.as_bytes())).and_then(|()| out.flush());
-            if hear.send(if done.is_ok() { Heard::Written } else { Heard::Typed(vec![]) }).is_err() {
+            if hear.send(if done.is_ok() { Heard::Written } else { Heard::Gone }).is_err() {
                 return;
             }
         }
@@ -746,12 +746,47 @@ fn writer(hear: Sender<Heard>, cut: Arc<AtomicBool>) -> Sender<Vec<String>> {
     out
 }
 
+/// Makes keys and answers of the bytes from the terminal. An answer without an end is given up after a moment, and must not swallow the keys.
+fn understand(typed: &Receiver<Vec<u8>>, hear: &Sender<Heard>) {
+    let (mut held, mut since, mut quit): (Vec<u8>, _, _) = (vec![], Instant::now(), false);
+    loop {
+        let bytes = if held.is_empty() { typed.recv().map_err(RecvTimeoutError::from) } else { typed.recv_timeout((since + MOMENT).saturating_duration_since(Instant::now())) };
+        match bytes {
+            Ok(bytes) => {
+                if held.is_empty() {
+                    (since, quit) = (Instant::now(), false);
+                }
+                quit |= bytes == b"q";
+                held.extend(bytes);
+            }
+            // A q that came alone was a key after all, and so was an escape with nothing behind it.
+            Err(RecvTimeoutError::Timeout) if quit => held = vec![b'q'],
+            Err(RecvTimeoutError::Timeout) => held = if held == [0x1b] { vec![0] } else { vec![] },
+            Err(RecvTimeoutError::Disconnected) => {
+                let _ = hear.send(Heard::Gone);
+                return;
+            }
+        }
+        let long = held.len();
+        while let Some(said) = said(&mut held) {
+            if hear.send(Heard::Said(said)).is_err() {
+                return;
+            }
+        }
+        if held.len() < long {
+            (since, quit) = (Instant::now(), false);
+        }
+    }
+}
+
 /// Listens to the keys and to the signals. The threads end with the program.
 fn listen(hear: &Sender<Heard>, before: &str, resumed: &Arc<AtomicBool>) -> std::io::Result<()> {
     // Set before anything else runs again, so that no picture sees the time that has gone by.
     signal_hook::flag::register(SIGCONT, resumed.clone())?;
     let mut signals = signal_hook::iterator::Signals::new([SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGTSTP, SIGCONT, SIGWINCH])?;
-    let (typed, hear, before) = (hear.clone(), hear.clone(), before.to_string());
+    let (typed, bytes) = channel();
+    let (keys, hear, before) = (hear.clone(), hear.clone(), before.to_string());
+    std::thread::spawn(move || understand(&bytes, &keys));
     std::thread::spawn(move || {
         let mut bytes = [0; 1024];
         loop {
@@ -760,7 +795,7 @@ fn listen(hear: &Sender<Heard>, before: &str, resumed: &Arc<AtomicBool>) -> std:
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 read => read.unwrap_or(0),
             };
-            if typed.send(Heard::Typed(bytes[..read].to_vec())).is_err() || read == 0 {
+            if read == 0 || typed.send(bytes[..read].to_vec()).is_err() {
                 return;
             }
         }

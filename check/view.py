@@ -68,7 +68,8 @@ class Screen:
 class Terminal:
     """A program in a pseudo-terminal. `says` is what this terminal answers: ghostty, plain (it answers, but shows no pictures) or nothing.
 
-    Also ph, which says yes to a file that is not there, far, which cannot read our files, and silent, which answers the questions and no picture.
+    Also ph, which says yes to a file that is not there, far, which cannot read our files, silent, which answers the questions and no picture, and
+    cut, which breaks off in its answer to the first question about pictures.
     `delay` is how long it takes for a picture, `rate` how many bytes a second come through the line, and `apart` sends each byte of an answer alone.
     """
 
@@ -159,7 +160,9 @@ class Terminal:
                 continue
             if keys.get(b"a") == b"q" and self.says not in ("plain", "nothing"):
                 there = keys.get(b"t") != b"f" or self.says == "ph" or (self.says != "far" and Path(base64.b64decode(data).decode()).exists())
-                self.reply(b"\x1b_Gi=%s;%s\x1b\\" % (keys[b"i"], b"OK" if there else b"EINVAL: invalid data"))
+                answer = b"\x1b_Gi=%s;%s\x1b\\" % (keys[b"i"], b"OK" if there else b"EINVAL: invalid data")
+                self.reply(answer[:8] if self.says == "cut" else answer)
+                self.says = "nothing" if self.says == "cut" else self.says
             elif keys.get(b"a") == b"T":
                 said = self.show(keys, data)
                 if self.says not in ("plain", "nothing", "silent") and keys.get(b"q", b"0") == b"0":
@@ -985,6 +988,39 @@ def flow():
     t.close()
 
 
+def cut_answers():
+    """An answer that has no end, as a line that breaks off leaves it. The keys after it are keys."""
+    ends = lambda t, most: None if t.code == 0 and time.time() - pressed < most else f"exit {t.code} after {time.time() - pressed:.1f} s"
+    t = view(TRUCK, says="cut")
+    t.listen(20, lambda: b"\x1b[?2026l" in t.got)
+    pressed = t.key("q")
+    t.listen(8)
+    yield "the first answer of all, then q", ends(t, 4)
+    t.ended(0), t.close()
+    for half, name in ((b"\x1b_Gi=7;OK", "an answer about a picture"), (b"\x1bP>|gho", "a name"), (b"\x1b[6;2", "a size"), (b"\x1b", "an escape")):
+        for keys, what in ((["q"], "q once"), (["\x03"], "ctrl-c once"), (["x"] + ["q"] * 10, "x and ten times q")):
+            t = view(TRUCK)
+            t.settle()
+            os.write(t.fd, half)
+            t.listen(0.1)
+            for key in keys:
+                if t.code is None:
+                    pressed = t.key(key)
+                    t.listen(0.03)
+            t.listen(6)
+            yield f"{name}, then {what}", ends(t, 3)
+            t.ended(0), t.close()
+    t = view(TRUCK, *SEEN)
+    _, size, _, _ = t.settle()
+    os.write(t.fd, b"\x1b_Gi=7;OK")
+    t.listen(0.1)
+    t.key("right")
+    want = drawn(TRUCK, size, own_camera(*turned(*CAMERA, middle(TRUCK), ["right"])))[0]
+    yield "an answer about a picture, then an arrow, which turns it", same(t.settle(1.5)[2], want)
+    yield "and q", quit(t)
+    t.close()
+
+
 def resting():
     """After a while without a key time stops, and a key makes it go on."""
     t = view(MAN, "--play", "0", "--rest", "3")
@@ -1191,6 +1227,7 @@ def checks():
     yield "pictures are memory and not files on the disk", "program", memory()
     yield "how the pictures come", "own", ways()
     yield "pictures do not queue up", "own", flow()
+    yield "an answer without an end swallows no key", "own", cut_answers()
     yield "in the real tmux", "program", in_tmux()
     yield "in the real screen", "program", in_screen()
     yield "rest", "own", resting()
