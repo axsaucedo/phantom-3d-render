@@ -351,14 +351,17 @@ def in_ph():
         text, left = ph("read", pane), list((home / "files").rglob("*"))
         yield "ctrl-c ends it too", None if re.search(r"^ended_0", text, re.M) and not left else f"{text[-200:]!r} {left[:3]}"
     finally:
-        if window:
-            os.kill(window.pid, signal.SIGTERM)
-            window.ended()
-            window.close()
-        daemon.terminate()
-        daemon.wait(20)
-        # Under load a ph command can find the socket not ready yet and start a second daemon on it, which nobody else would end.
-        subprocess.run(["/usr/bin/pkill", "-f", f"ph daemon {home / 's'} "])
+        try:
+            if window:
+                os.kill(window.pid, signal.SIGTERM)
+                window.ended()
+                window.close()
+        finally:
+            # Reading the last of the window can fail on a picture that is gone. The daemon has to end all the same.
+            daemon.terminate()
+            daemon.wait(20)
+            # Under load a ph command can find the socket not ready yet and start a second daemon on it, which nobody else would end.
+            subprocess.run(["/usr/bin/pkill", "-f", f"ph daemon {home / 's'} "])
 
 
 def halves(screen, rows, columns):
