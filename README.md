@@ -14,11 +14,13 @@ It needs Rust 1.90 or newer, and on a Mac Xcode's command line tools, which brin
 cargo install --locked --git https://github.com/axsaucedo/renderer-3d e3d
 ```
 
-This installs `e3d`, and the same program a second time under the name `gltfpane`. Building took 48 seconds on an Apple M1 Max with two jobs at a time, the download of the crates not counted.
+The repository is `renderer-3d`, the program is `e3d`, and `gltfpane` is a second name of the same program that is installed with it. If your shell doesn't find `e3d` afterwards, cargo's last line says which folder has to be on your `PATH`.
+
+Building took 48 seconds on an Apple M1 Max with two jobs at a time, without downloading the crates. On a busy machine it can take a few minutes.
 
 ## First result
 
-The examples are in the repository, so nothing else is downloaded.
+`e3d view` shows any `.glb` or `.gltf` file that you have. The examples used here come with the repository, so get that first:
 
 ```sh
 git clone https://github.com/axsaucedo/renderer-3d
@@ -50,7 +52,7 @@ There are no shadows, no reflections of the surroundings, no mipmaps, and no poi
 
 ## Where it shows pictures
 
-`view` asks the terminal what it can do. It sends pictures with the [kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), as files or through the stream, and falls back to two colours in each cell.
+`view` asks the terminal what it can do. It sends pictures with the [kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), as files or through the stream, and falls back to coloured cells: each character of the terminal then shows two dots of colour, one above the other, so the picture is coarse but there.
 
 | Where | What you get | Tried? |
 |---|---|---|
@@ -119,11 +121,11 @@ What we didn't find elsewhere is metallic-roughness materials together with skel
 A scene file has one line for each thing. [examples/deep.scene](examples/deep.scene) is the one in the film.
 
 ```text
-# a knot that turns on a tray, in warm light
-add tray node pos=0,1,0
-add tray/knot model file=examples/knot.glb
+# a knot that turns, in warm light
+add middle node pos=0,1,0
+add middle/knot model file=examples/knot.glb
 add sun sun turn=-45,30,0 power=3 color=1,0.9,0.8
-script tray spin speed=30
+script middle spin speed=30
 ```
 
 A path names a node, and its parent has to be there already. Files are found from the folder of the scene file, so this one belongs at the top of the repository. A scene file can be the `file=` of a model in another one.
@@ -139,6 +141,8 @@ printf '%s\n' 'step 0.5' 'set deep/warm power=200' 'draw later.png' | e3d run ex
 A script is a Rust type in `src/scripts.rs` and a line in `make` there, which gives it its name and reads its keys. This one lets a node hop:
 
 ```rust
+use crate::scene::file::quote;
+
 struct Hop {
     time: f64,
 }
@@ -151,9 +155,13 @@ impl Script for Hop {
 }
 ```
 
-The line in `make` is `"hop" => Ok(Box::new(Hop { time: 0.0 })),`, and then `script tray hop` puts it on a node.
+And this is its line in `make`, beside `"spin"`:
 
-`quote` is in `src/scene/file.rs`, has to be imported, and keeps a path with blanks in one word. `enter`, `ready`, `frame` and `exit` come in Godot's order. A script may change `me.place`, its own place, and ask for any line of `e3d run` but `step`. A line that is refused changes nothing.
+```rust
+"hop" => Ok(Box::new(Hop { time: 0.0 })),
+```
+
+After `make build`, `script middle hop` in a scene file puts it on a node. `quote` keeps a path with blanks in one word. `enter`, `ready`, `frame` and `exit` come in Godot's order. A script may change `me.place`, its own place, and ask for any line of `e3d run` but `step`. A line that is refused changes nothing.
 
 ## Contributing and licence
 
