@@ -2,7 +2,7 @@
 
 use crate::draw::light::{Lights, Shade};
 use crate::draw::surface::Paint;
-use crate::draw::texture::{encoded, linear};
+use crate::draw::texture::{self, encoded, linear};
 use crate::draw::{fill::Frame, fill::Surface, shapes::Shapes, view::View};
 use crate::gpu::draw::{self as gpu, Ask, surfaces};
 use crate::load::{check::check, open::File, read};
@@ -236,6 +236,12 @@ pub fn open(path: &Path) -> Result<File, String> {
     Ok(file)
 }
 
+/// Refuses a scene whose textures take too much memory, as far as these names of `raw`, or a picture, may need them.
+fn room(tree: &Tree, options: &Options, show: Option<&[String]>) -> Result<(), String> {
+    let parts = tree.nodes.iter().flat_map(|n| &n.mesh).flat_map(|m| &m.parts);
+    texture::room(parts.flat_map(|p| gpu::textures(&p.material, show)).flatten(), options.gpu)
+}
+
 /// Pictures are decoded when a pixel needs them, so a broken one shows only afterwards.
 fn decoded(tree: &Tree) -> Result<(), String> {
     let parts = tree.nodes.iter().flat_map(|n| &n.mesh).flat_map(|m| &m.parts);
@@ -254,6 +260,7 @@ pub fn draw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
 /// Red, green and blue of each pixel, as a screen takes them.
 pub fn picture(tree: &Tree, options: &Options) -> Result<Vec<u8>, String> {
     let tree = &*options.posed(tree)?;
+    room(tree, options, None)?;
     let globals = tree.globals();
     let (width, height, smooth) = (options.width, options.height, options.smooth);
     if options.gpu {
@@ -287,6 +294,7 @@ fn eight(c: f64) -> u8 {
 pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
     options.shows()?;
     let tree = &*options.posed(tree)?;
+    room(tree, options, Some(&options.show))?;
     let globals = tree.globals();
     let (order, mut row_of) = (tree.order(), vec![-1i32; tree.nodes.len()]);
     for (row, node) in order.iter().enumerate() {
@@ -415,6 +423,7 @@ pub fn at(tree: &Tree, options: &Options, x: &str, y: &str) -> Result<At, String
     let (width, height) = (options.width, options.height);
     let [x, y] = options.pixel(x, y)?;
     let tree = &*options.posed(tree)?;
+    room(tree, options, Some(&["normal".into()]))?;
     let globals = tree.globals();
     if options.gpu {
         let mut out = At { x, y, seen: None };

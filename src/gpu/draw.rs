@@ -6,6 +6,7 @@ use crate::draw::light::Lights;
 use crate::draw::shapes::{Drawn, Shapes};
 use crate::draw::texture::{Picture, Texture, linear};
 use crate::draw::view::View;
+use crate::load::read::Material;
 use glam::DVec3;
 use rayon::prelude::*;
 use std::cell::RefCell;
@@ -153,6 +154,18 @@ pub fn picture(ask: &Ask) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Do these names of `raw`, or a finished picture, need the colours of a surface, and its direction?
+fn shows(show: Option<&[String]>) -> (bool, bool) {
+    let any = |names: &[&str]| show.is_none_or(|show| show.iter().any(|n| names.contains(&n.as_str())));
+    (any(&TERMS[1..]), any(&["normal", "diffuse", "specular", "light"]))
+}
+
+/// The textures of a material that these names, or a finished picture, may need, with either renderer.
+pub fn textures<'a>(material: &'a Material, show: Option<&[String]>) -> [Option<&'a Texture>; 5] {
+    let (painted, bent) = shows(show);
+    wanted(material, painted, bent)
+}
+
 impl Gpu {
     fn new() -> Result<Gpu, String> {
         let mut source = concat!(include_str!("draw.metal"), include_str!("light.metal")).to_string();
@@ -169,18 +182,23 @@ impl Gpu {
         if wanted.len() == self.pictures.len() && wanted.iter().zip(&self.pictures).all(|(a, (b, _))| Arc::ptr_eq(a, b)) {
             return Ok(());
         }
+        // The ones before go first, so that never both are there.
+        let first = std::mem::take(&mut self.pictures).is_empty();
+        if !crate::fault("gpu_stale") {
+            self.texels = self.metal.buffer::<u32>(&[])?;
+        }
         // Decoding takes longer than drawing, and each picture keeps what it decoded.
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| format!("cannot start {threads} threads: {e}"))?;
         pool.install(|| wanted.par_iter().for_each(|p| _ = p.count()));
         // Straight into the memory of the GPU: a copy on the way there would take as much again.
-        let (mut pictures, mut first) = (vec![], 0);
+        let (mut pictures, mut at) = (vec![], 0);
         let texels = self.metal.words(wanted.iter().map(|p| p.count()).sum(), |out| {
             for picture in wanted {
-                pictures.push((picture.clone(), picture.words(out, first)));
-                first += picture.count();
+                pictures.push((picture.clone(), picture.words(out, at)));
+                at += picture.count();
             }
         })?;
-        if !crate::fault("gpu_stale") || self.pictures.is_empty() {
+        if !crate::fault("gpu_stale") || first {
             self.texels = texels;
         }
         self.pictures = pictures;
@@ -190,10 +208,10 @@ impl Gpu {
     /// Draws the picture and gives `done` each tile, for each term that is wanted.
     fn tiles(&mut self, ask: &Ask, want: Want, mut done: impl FnMut(usize, &Done)) -> Result<(), String> {
         let shapes = ask.shapes;
-        let shows = |names: &[&str]| if let Want::Terms(show, _) = want { show.iter().any(|n| names.contains(&n.as_str())) } else { true };
-        let (painted, bent) = (shows(&TERMS[1..]), shows(&["normal", "diffuse", "specular", "light"]));
+        let show = if let Want::Terms(show, _) = want { Some(show) } else { None };
+        let bent = shows(show).1;
         let mut pictures: Vec<Arc<Picture>> = vec![];
-        for texture in shapes.parts.iter().flat_map(|p| wanted(&p.material, painted, bent)).flatten() {
+        for texture in shapes.parts.iter().flat_map(|p| textures(&p.material, show)).flatten() {
             if !pictures.iter().any(|p| Arc::ptr_eq(p, &texture.picture)) {
                 pictures.push(texture.picture.clone());
             }
@@ -206,7 +224,7 @@ impl Gpu {
         let (mut parts, mut uv, mut colors) = (vec![], vec![], vec![]);
         for part in &shapes.parts {
             let firsts: Vec<usize> = part.uv.iter().map(|set| (uv.len(), uv.extend_from_slice(set)).0).collect();
-            parts.push(Part::new(part, wanted(&part.material, painted, bent), &firsts, colors.len(), place));
+            parts.push(Part::new(part, textures(&part.material, show), &firsts, colors.len(), place));
             colors.extend_from_slice(&part.colors);
         }
         let bend = |i: usize| [four(shapes.normals[i].normalize_or_zero(), 0.0), four(shapes.tangents[i].normalize_or_zero(), shapes.hands[i])];

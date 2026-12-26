@@ -129,7 +129,7 @@ pub fn option(command: &str, name: &str) -> Option<&'static str> {
 
 /// What to do about an error of the command line: all these words are in it, and this helps. The first that fits counts. The lines of `run` answer
 /// without it, since a program reads them.
-const ADVICE: [(&[&str], &str); 28] = [
+const ADVICE: [(&[&str], &str); 29] = [
     (&["no place for pictures"], "make room there, set TMPDIR to another folder, or take --pictures cells"),
     (&[" has no option "], "{} help {command} lists them"),
     (&["would be lost"], "give it another name"),
@@ -150,6 +150,7 @@ const ADVICE: [(&[&str], &str); 28] = [
     (&["valid UTF-8"], "a scene file is text, and the name of a model ends in .gltf or .glb"),
     (&[" is broken: "], "{} check FILE lists all that is wrong with it"),
     (&[" requires ", "does not support"], "programs that know it, such as Blender or gltf-transform, can often open the model and save it again without that"),
+    (&["the textures take"], "make them smaller in the model"),
     (&["cannot be decoded"], "replace that image in the model"),
     (&["needs ffmpeg"], "install it, as with brew install ffmpeg or apt install ffmpeg"),
     (&["no GPU"], "without --gpu the processor draws the same"),

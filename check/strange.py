@@ -74,12 +74,20 @@ def many():
             yield f"tree {name}", None if found and found == wants and got[3] < 8 else f"exit {got[0]} after {got[3]:.1f} s, {len(found)} nodes: {got[2][:200]}"
 
 
-def texture(name, picture):
-    """A square with this picture on it, as the data of a file."""
-    made = Made([{"mesh": 0}], materials=[{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}], textures=[{"source": 0}])
-    made.json["images"] = [{"bufferView": made.view(picture), "mimeType": "image/jpeg" if picture[:2] == b"\xff\xd8" else "image/png"}]
-    made.mesh([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2], [0, 2, 3]], TEXCOORD_0=made.add([[0, 0], [1, 0], [1, 1], [0, 1]], "VEC2"))
+def texture(name, *pictures):
+    """A square with this picture on it, as the data of a file, and one behind the other if there are more."""
+    count = range(len(pictures))
+    made = Made([{"mesh": i} for i in count], materials=[{"pbrMetallicRoughness": {"baseColorTexture": {"index": i}}} for i in count], textures=[{"source": i} for i in count])
+    made.json["images"] = [{"bufferView": made.view(picture), "mimeType": "image/jpeg" if picture[:2] == b"\xff\xd8" else "image/png"} for picture in pictures]
+    for i in count:
+        made.mesh([[-1, -1, -i], [1, -1, -i], [1, 1, -i], [-1, 1, -i]], [[0, 1, 2], [0, 2, 3]], i, TEXCOORD_0=made.add([[0, 0], [1, 0], [1, 1], [0, 1]], "VEC2"))
     return made.save(name, FOLDER)
+
+
+def claims(side, depth, kind):
+    """A PNG that is only its head and has nothing behind it. Kind 2 is RGB and 6 RGBA."""
+    chunk = lambda name, data: struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, depth, kind, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"")) + chunk(b"IEND", b"")
 
 
 def textures():
@@ -89,9 +97,8 @@ def textures():
         for size in sizes:
             Image.new("RGB", size, (90, 160, 220)).save(FOLDER / "side", kind)
             packed[f"{kind} {size[0]}x{size[1]}"] = (FOLDER / "side").read_bytes()
-    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     for side in (30_000, 1_000_000):
-        packed[f"PNG {side}x{side}"] = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"")) + chunk(b"IEND", b"")
+        packed[f"PNG {side}x{side}"] = claims(side, 8, 6)
     for name, picture in packed.items():
         file, good = texture(name.replace(" ", "-"), picture), name in ("PNG 16384x1", "JPEG 16384x8")
         got = held("draw", file, "-o", "side.png", "--size", "32x32")
@@ -100,6 +107,31 @@ def textures():
         if not good:
             free = [held("check", file), held("tree", file), held("raw", file, "-o", "raw", "--show", "depth", "--size", "32x32")]
             yield f"check, tree and raw --show depth do not need {name}", None if all(g[0] == 0 for g in free) else f"{[(g[0], g[2][:100]) for g in free]}"
+
+
+def together():
+    """Each of these is allowed alone. Nothing is behind their heads, so a program that begins to decode them gives another error."""
+    small, eight, sixteen = ["--size", "32x32"], claims(16384, 8, 6), claims(16384, 16, 6)
+    # 16384 x 16384 texels with 4 bytes each, or 8, and as much again for the raw bytes of one of them. RGB has 3 raw bytes.
+    texels = 16384**2
+    said = lambda size: f"the textures take {size / 1e9:.1f} GB of memory together, and 4 GB is the most"
+    for name, pictures, gpu, size in [
+        ("four of 16384x16384", [eight] * 4, False, 20 * texels),
+        ("twelve of 16384x16384", [eight] * 12, False, 52 * texels),
+        ("one with 16 bits", [sixteen], False, 16 * texels),
+        ("two with RGB", [claims(16384, 8, 2)] * 2, False, None),
+        ("two with RGB, and their copy for the GPU", [claims(16384, 8, 2)] * 2, True, 19 * texels),
+    ]:
+        file, more = texture(name.replace(" ", "-").replace(",", ""), *pictures), small + ["--gpu"] * gpu
+        wants = [said(size)] if size else ["image ", " cannot be decoded"]
+        yield f"draw {name}", refused(held("draw", file, "-o", "none.png", *more), *wants)
+        yield f"raw --show base {name}", refused(held("raw", file, "-o", "none", "--show", "base", *more), *wants)
+        free = [held("check", file), held("tree", file), held("at", file, 16, 16, *more), held("raw", file, "-o", "free", "--show", "depth,normal", *more)]
+        yield f"check, tree, at and raw --show depth,normal do not need {name}", None if all(g[0] == 0 for g in free) else f"{[(g[0], g[2][:100]) for g in free]}"
+    many, one = texture("many", *[eight] * 12), texture("one", light.png(light.COLORS))
+    got = held("run", stdin=f"add a model file={many}\ndraw a.png size=32x32\nremove a\nadd b model file={one}\ndraw b.png size=32x32\n")
+    answers = [json.loads(line) for line in got[1].splitlines()]
+    yield "a session goes on", None if len(answers) == 5 and answers.pop(1) == {"error": said(52 * texels)} and answers == [{"ok": True}] * 4 else f"{answers} {got[2][:200]}"
 
 
 def ordinary():
@@ -278,6 +310,7 @@ def checks():
     FOLDER.mkdir(parents=True)
     yield "a great many nodes in seconds, with the same names", "own", many()
     yield "a picture of a texture has at most 16384 pixels on a side", "own", textures()
+    yield "textures take at most 4 GB together", "own", together()
     yield "a scene file is an ordinary file", "own", ordinary()
     yield "a tree holds a million nodes", "own", limit()
     yield "the real reason where check finds none", "own", reasons()

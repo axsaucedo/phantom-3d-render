@@ -1,9 +1,10 @@
 //! Pictures on surfaces: decoding a file, and the colour at a place of it.
 
 use glam::DVec4;
+use std::collections::HashSet;
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 use zune_jpeg::JpegDecoder;
 use zune_jpeg::zune_core::{colorspace::ColorSpace, options::DecoderOptions};
 
@@ -20,12 +21,17 @@ pub fn encoded(c: f64) -> f64 {
 /// The longest side of a picture on a surface. A small file can claim any size, and that would take all memory.
 const LARGEST: usize = 16384;
 
+/// The most bytes that the textures of a picture may take together: seven times what the largest of the sample models needs, or half of that with the GPU.
+const ROOM: usize = 4_000_000_000;
+
 static LINEAR: LazyLock<[f64; 256]> = LazyLock::new(|| std::array::from_fn(|i| linear(i as f64 / 255.0)));
 
 /// An image of a file. It is decoded when a pixel asks for it first, since many commands never do.
 pub struct Picture {
     pub number: usize,
     bytes: Vec<u8>,
+    /// What `needs` has found.
+    needs: OnceLock<[usize; 2]>,
     texels: OnceLock<Result<Texels, String>>,
     /// Has a pixel asked for it in vain since `broken` was last called?
     missed: AtomicBool,
@@ -45,7 +51,7 @@ enum Data {
 
 impl Picture {
     pub fn new(number: usize, bytes: Vec<u8>) -> Picture {
-        Picture { number, bytes, texels: OnceLock::new(), missed: AtomicBool::new(false) }
+        Picture { number, bytes, needs: OnceLock::new(), texels: OnceLock::new(), missed: AtomicBool::new(false) }
     }
 
     fn texels(&self) -> Result<&Texels, &String> {
@@ -54,6 +60,24 @@ impl Picture {
 
     fn decode(&self) -> Result<Texels, String> {
         if self.bytes.starts_with(b"\xff\xd8") { jpeg(&self.bytes) } else { png(&self.bytes, LARGEST) }
+    }
+
+    /// The bytes that it takes when it is decoded, and those that decoding takes for a moment, as its head tells. None if it is broken.
+    fn needs(&self) -> [usize; 2] {
+        let find = || {
+            let ([width, height], raw, wide) = if self.bytes.starts_with(b"\xff\xd8") {
+                let mut decoder = jpeg_of(&self.bytes);
+                decoder.decode_headers().ok()?;
+                let (width, height) = decoder.dimensions()?;
+                ([width, height], width.saturating_mul(height).saturating_mul(3), 4)
+            } else {
+                let reader = png_of(&self.bytes).ok()?;
+                let head = reader.info();
+                ([head.width, head.height].map(|n| n as usize), reader.output_buffer_size()?, if head.bit_depth == png::BitDepth::Sixteen { 8 } else { 4 })
+            };
+            fits(width, height, LARGEST).ok().map(|()| [width * height * wide, raw])
+        };
+        *self.needs.get_or_init(|| find().unwrap_or_default())
     }
 
     /// How many words `words` gives, none if it is broken.
@@ -86,23 +110,46 @@ impl Picture {
     }
 }
 
+/// Refuses textures that take too much memory together, before there is any for them. The GPU has a copy of each.
+pub fn room<'a>(textures: impl Iterator<Item = &'a Texture>, gpu: bool) -> Result<(), String> {
+    let (mut seen, mut kept, mut most) = (HashSet::new(), 0usize, 0);
+    for texture in textures {
+        if seen.insert(Arc::as_ptr(&texture.picture)) {
+            let [bytes, raw] = texture.picture.needs();
+            kept = kept.saturating_add(bytes * if gpu { 2 } else { 1 });
+            most = most.max(raw);
+        }
+    }
+    let all = kept.saturating_add(most);
+    let gb = |bytes: usize| bytes as f64 / 1e9;
+    if all > ROOM { Err(format!("the textures take {:.1} GB of memory together, and {} GB is the most", gb(all), gb(ROOM))) } else { Ok(()) }
+}
+
 /// Refuses a picture by the size that its head names, before there is memory for it.
 fn fits(width: usize, height: usize, most: usize) -> Result<(), String> {
     if width.max(height) > most { Err(format!("it has {width}x{height} pixels, and a texture has at most {most} on a side")) } else { Ok(()) }
 }
 
-fn png(bytes: &[u8], most: usize) -> Result<Texels, String> {
+fn png_of(bytes: &[u8]) -> Result<png::Reader<Cursor<&[u8]>>, String> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND);
-    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    decoder.read_info().map_err(|e| e.to_string())
+}
+
+fn jpeg_of(bytes: &[u8]) -> JpegDecoder<Cursor<&[u8]>> {
+    JpegDecoder::new_with_options(Cursor::new(bytes), DecoderOptions::default().set_max_width(usize::MAX).set_max_height(usize::MAX).jpeg_set_out_colorspace(ColorSpace::RGB))
+}
+
+fn png(bytes: &[u8], most: usize) -> Result<Texels, String> {
+    let mut reader = png_of(bytes)?;
     fits(reader.info().width as usize, reader.info().height as usize, most)?;
     let mut data = vec![0; reader.output_buffer_size().ok_or("it is too large")?];
     let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
     data.truncate(info.buffer_size());
     let channels = info.color_type.samples();
     let data = if info.bit_depth == png::BitDepth::Sixteen {
-        let wide: Vec<u16> = data.chunks_exact(2).map(|b| u16::from_be_bytes([b[0], b[1]])).collect();
-        Data::Sixteen(four(&wide, channels, u16::MAX))
+        // Straight from the bytes, since a list of the numbers on the way would take as much again.
+        Data::Sixteen(four(data.as_chunks().0, channels, [0xff; 2]).into_iter().map(|p| p.map(u16::from_be_bytes)).collect())
     } else {
         Data::Eight(four(&data, channels, u8::MAX))
     };
@@ -110,8 +157,7 @@ fn png(bytes: &[u8], most: usize) -> Result<Texels, String> {
 }
 
 fn jpeg(bytes: &[u8]) -> Result<Texels, String> {
-    let mut decoder =
-        JpegDecoder::new_with_options(Cursor::new(bytes), DecoderOptions::default().set_max_width(usize::MAX).set_max_height(usize::MAX).jpeg_set_out_colorspace(ColorSpace::RGB));
+    let mut decoder = jpeg_of(bytes);
     decoder.decode_headers().map_err(|e| e.to_string())?;
     let (width, height) = decoder.dimensions().ok_or("it has no size")?;
     fits(width, height, LARGEST)?;
@@ -185,7 +231,7 @@ impl Wrap {
 
 /// How a material uses a picture.
 pub struct Texture {
-    pub picture: std::sync::Arc<Picture>,
+    pub picture: Arc<Picture>,
     /// Which uv of the mesh.
     pub set: usize,
     pub wrap: [Wrap; 2],
