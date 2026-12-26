@@ -9,10 +9,11 @@ from PIL import Image
 
 from film import street
 from look import COLOUR, NEON, PLAIN, mixed
-from tool import ASSETS, CLEAN, E3D, TMP, Made, ask, run, usage
+from tool import ROOT, ASSETS, CLEAN, E3D, TMP, Made, ask, run, usage
 
 MODELS = ASSETS / "samples/Models"
 MAN, TRUCK = (MODELS / f"{name}/glTF/{name}.gltf" for name in ("CesiumMan", "CesiumMilkTruck"))
+DEEP = ROOT / "examples/deep.scene"
 FOLDER = TMP / "view"
 PH = Path.home() / ".local/bin/ph"
 TMUX = "/opt/homebrew/bin/tmux"
@@ -757,6 +758,22 @@ def ending():
             t.listen(8)
             yield f"{name} while it {when}", clean_end(t, 128 + number)
             t.close()
+
+    # In the middle of a picture that takes long: no picture comes between the key or the signal and the end.
+    for name in ("q", "\x03", "TERM", "INT", "HUP", "USR1"):
+        t = view(DEEP, "--smooth", "16", size=(100, 320))
+        t.listen(20, lambda: b"\x1b[?1049h" in t.got)
+        t.listen(2.5)
+        count, pressed = len(t.pictures), time.time()
+        if name in ("q", "\x03"):
+            t.key(name)
+        else:
+            os.kill(t.child(), getattr(signal, f"SIG{name}"))
+        t.listen(20)
+        took = time.time() - pressed
+        wrong = clean_end(t, 128 + getattr(signal, f"SIG{name}") if hasattr(signal, f"SIG{name}") else 0)
+        yield f"{name!r} in the middle of a slow picture", wrong or (None if took < 2 and len(t.pictures) == count else f"{took:.1f} s and {len(t.pictures) - count} pictures")
+        t.close()
 
     # Straight in the terminal, without a shell between, as in a pane that ph or tmux starts with a command.
     t = view(MAN, "--play", "0")

@@ -3,7 +3,7 @@
 use super::look::{Rgb, STTY};
 use super::map::Shared;
 use crate::scene::commands::Options;
-use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGSTOP, SIGTERM, SIGTSTP, SIGWINCH};
+use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGSTOP, SIGTERM, SIGTSTP, SIGUSR1, SIGWINCH};
 use signal_hook::low_level::emulate_default_handler;
 use std::collections::VecDeque;
 use std::fs::File;
@@ -29,8 +29,11 @@ const PIECE: usize = 4096;
 const PATIENCE: Duration = Duration::from_secs(1);
 /// How long the rest of an answer may take.
 const MOMENT: Duration = Duration::from_millis(500);
-/// After this long a program that was told to end does so, whatever it waits for.
+/// After this long a program that was told to end does so in the middle of a picture, and after the second in the middle of putting the terminal back.
+const SOON: Duration = Duration::from_millis(700);
 const END: Duration = Duration::from_secs(3);
+/// Ends a picture that was cut off on its way through the stream.
+const HALF: &str = "\x1b_Gm=0,q=2\x1b\\";
 /// What the terminal is told at the start: another screen, no cursor, nothing on it.
 const ENTER: &str = "\x1b[?1049h\x1b[?25l\x1b[2J";
 /// Files that are used in turn, so that a terminal that is behind still finds a whole picture.
@@ -185,6 +188,46 @@ fn stty(args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Gives the terminal the modes that it had.
+fn restore(before: &str) {
+    stty(&[before]);
+    // macOS marks a terminal that takes whole lines again until somebody reads from it. The thread that listens does so, and is given the time.
+    for _ in 0..20 {
+        if stty(&["-g"]).is_none_or(|now| now == before) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Ends a program that was told to, by a signal or a key, unless the scene does so by itself before: it may be at a picture that takes minutes, or wait
+/// for a terminal that does not read.
+fn end(signal: Option<i32>, before: &str, cut: &AtomicBool) {
+    std::thread::sleep(SOON);
+    let text = back().take();
+    if let Some(text) = text {
+        cut.store(true, SeqCst);
+        let (tell, told) = channel();
+        // Beside this, since the terminal may not take it.
+        std::thread::spawn(move || {
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+            let _ = tell.send(());
+        });
+        let _ = told.recv_timeout(PATIENCE / 2);
+    } else {
+        std::thread::sleep(END - SOON);
+    }
+    restore(before);
+    if let Some(folder) = LEFT.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        let _ = std::fs::remove_dir_all(folder);
+    }
+    match signal {
+        Some(signal) => drop(emulate_default_handler(signal)),
+        None => std::process::exit(0),
+    }
+}
+
 /// Columns and rows of the terminal.
 fn size() -> Option<(usize, usize)> {
     let out = stty(&["size"])?;
@@ -201,6 +244,13 @@ struct Folder {
 /// Why the terminal cannot get a file. src/help.rs says what to do about it.
 fn nowhere(folder: &Path, why: &dyn std::fmt::Display) -> String {
     format!("there is no place for pictures in {}: {why}", folder.display())
+}
+
+/// What puts the screen back, as long as nobody has begun to. Whoever takes it does it.
+static BACK: Mutex<Option<String>> = Mutex::new(None);
+
+fn back() -> std::sync::MutexGuard<'static, Option<String>> {
+    BACK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// What is removed if the program has to end while it still waits for something.
@@ -326,7 +376,7 @@ impl Pane {
         let (before, size) = ask().ok_or("view cannot ask the terminal for its size")?;
         let (hear, heard) = channel();
         let (cut, resumed) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
-        listen(&hear, &before, &resumed).map_err(|e| format!("view cannot listen for signals: {e}"))?;
+        listen(&hear, &before, &resumed, &cut).map_err(|e| format!("view cannot listen for signals: {e}"))?;
         let out = writer(hear, cut.clone());
         let mut pane = Pane {
             before,
@@ -365,6 +415,8 @@ impl Pane {
             signal: None,
             gone: false,
         };
+        *back() = Some(String::new());
+        pane.remember();
         stty(&["raw", "-echo"]).ok_or("view cannot set the terminal")?;
         // The last question is one that every terminal answers, so nobody waits long for one that does not know the others.
         pane.screen = std::env::var_os("TERM").is_some_and(|t| t.to_string_lossy().starts_with("screen"));
@@ -374,6 +426,7 @@ impl Pane {
             // The cells take their number from the colour, and only the 256 come through as they are. Two views have the same in one of 222 cases.
             pane.number = 34 + std::process::id() % 222;
         }
+        pane.remember();
         if pane.talks {
             pane.ask()?;
         }
@@ -427,7 +480,23 @@ impl Pane {
         if way != self.way {
             (self.way, self.fresh) = (way, true);
             self.asked.clear();
+            self.remember();
         }
+    }
+
+    /// Keeps what puts the screen back up to date, for the case that this thread is not there to do it.
+    fn remember(&self) {
+        let text = self.farewell(if self.way == Way::Stream { HALF } else { "" });
+        if let Some(back) = &mut *back() {
+            *back = text;
+        }
+    }
+
+    /// The end of the picture, the usual colours, the cursor and the screen from before.
+    fn farewell(&self, half: &str) -> String {
+        let picture = if self.placed() { self.wrap(&format!("{half}\x1b[?2026l\x1b_Ga=d,d=I,i={},q=2\x1b\\", self.number)) } else { String::new() };
+        let back = if crate::fault("view_alternate") { "" } else { "\x1b[?1049l" };
+        format!("{picture}\x1b[?2026l\x1b[0m\x1b[?25h{back}")
     }
 
     /// What the terminal around tmux is told, and not tmux itself.
@@ -551,29 +620,29 @@ impl Pane {
         if std::mem::replace(&mut self.left, true) {
             return;
         }
+        if back().take().is_none() {
+            // The thread that listens is at it already, and ends the program.
+            loop {
+                std::thread::sleep(END);
+            }
+        }
         // What is on its way comes to its end first, but on a slow line without the rest of the picture.
         self.until(PATIENCE / 4, |p| p.writing == 0);
         self.cut.store(true, SeqCst);
-        let half = if self.way == Way::Stream && self.writing > 0 { "\x1b_Gm=0,q=2\x1b\\" } else { "" };
+        let half = if self.way == Way::Stream && self.writing > 0 { HALF } else { "" };
         self.until(PATIENCE, |p| p.writing == 0);
         self.cut.store(false, SeqCst);
-        // In tmux the terminal around it answers later than tmux does.
-        let outside = |text: &str| if self.placed() { self.wrap(text) } else { text.into() };
-        let picture = if self.placed() { outside(&format!("{half}\x1b[?2026l\x1b_Ga=d,d=I,i={},q=2\x1b\\", self.number)) } else { String::new() };
-        let back = if crate::fault("view_alternate") { "" } else { "\x1b[?1049l" };
-        // Answers that still come belong to us and not to the shell. The one to the last question is the last.
-        let ask = if self.talks { outside("\x1b[c") } else { String::new() };
+        // Answers that still come belong to us and not to the shell. The one to the last question is the last. In tmux the terminal around it answers later
+        // than tmux does.
+        let ask = match (self.talks, self.placed()) {
+            (true, true) => self.wrap("\x1b[c"),
+            (true, false) => "\x1b[c".into(),
+            _ => String::new(),
+        };
         self.done = !self.talks;
-        self.send(vec![format!("{picture}\x1b[?2026l\x1b[0m\x1b[?25h{back}{ask}")]);
+        self.send(vec![self.farewell(half) + &ask]);
         self.until(PATIENCE, |p| p.done && p.writing == 0);
-        stty(&[&self.before]);
-        // macOS marks a terminal that takes whole lines again until somebody reads from it. The thread that listens does so, and is given the time.
-        for _ in 0..20 {
-            if self.gone || stty(&["-g"]).is_none_or(|now| now == self.before) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        restore(&self.before);
     }
 
     /// Takes the terminal again after a stop, if there was one.
@@ -585,6 +654,8 @@ impl Pane {
         if self.until(Duration::from_millis(50), |p| p.ends().is_some()) {
             return true;
         }
+        *back() = Some(String::new());
+        self.remember();
         stty(&["raw", "-echo"]);
         self.size = size().unwrap_or(self.size);
         // What was typed or answered before this belongs to the shell.
@@ -747,7 +818,7 @@ fn writer(hear: Sender<Heard>, cut: Arc<AtomicBool>) -> Sender<Vec<String>> {
 }
 
 /// Makes keys and answers of the bytes from the terminal. An answer without an end is given up after a moment, and must not swallow the keys.
-fn understand(typed: &Receiver<Vec<u8>>, hear: &Sender<Heard>) {
+fn understand(typed: &Receiver<Vec<u8>>, hear: &Sender<Heard>, before: &str, cut: &Arc<AtomicBool>) {
     let (mut held, mut since, mut quit): (Vec<u8>, _, _) = (vec![], Instant::now(), false);
     loop {
         let bytes = if held.is_empty() { typed.recv().map_err(RecvTimeoutError::from) } else { typed.recv_timeout((since + MOMENT).saturating_duration_since(Instant::now())) };
@@ -769,6 +840,10 @@ fn understand(typed: &Receiver<Vec<u8>>, hear: &Sender<Heard>) {
         }
         let long = held.len();
         while let Some(said) = said(&mut held) {
+            if let Said::Quit = said {
+                let (before, cut) = (before.to_string(), cut.clone());
+                std::thread::spawn(move || end(None, &before, &cut));
+            }
             if hear.send(Heard::Said(said)).is_err() {
                 return;
             }
@@ -780,13 +855,14 @@ fn understand(typed: &Receiver<Vec<u8>>, hear: &Sender<Heard>) {
 }
 
 /// Listens to the keys and to the signals. The threads end with the program.
-fn listen(hear: &Sender<Heard>, before: &str, resumed: &Arc<AtomicBool>) -> std::io::Result<()> {
+fn listen(hear: &Sender<Heard>, before: &str, resumed: &Arc<AtomicBool>, cut: &Arc<AtomicBool>) -> std::io::Result<()> {
     // Set before anything else runs again, so that no picture sees the time that has gone by.
     signal_hook::flag::register(SIGCONT, resumed.clone())?;
-    let mut signals = signal_hook::iterator::Signals::new([SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGTSTP, SIGCONT, SIGWINCH])?;
+    let mut signals = signal_hook::iterator::Signals::new([SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1, SIGTSTP, SIGCONT, SIGWINCH])?;
     let (typed, bytes) = channel();
-    let (keys, hear, before) = (hear.clone(), hear.clone(), before.to_string());
-    std::thread::spawn(move || understand(&bytes, &keys));
+    let (keys, hear) = (hear.clone(), hear.clone());
+    let ([before, was], [cut, off]) = ([before.to_string(), before.to_string()], [cut.clone(), cut.clone()]);
+    std::thread::spawn(move || understand(&bytes, &keys, &was, &off));
     std::thread::spawn(move || {
         let mut bytes = [0; 1024];
         loop {
@@ -807,13 +883,7 @@ fn listen(hear: &Sender<Heard>, before: &str, resumed: &Arc<AtomicBool>) -> std:
                 signal => hear.send(Heard::Signal(signal)),
             };
             if ![SIGWINCH, SIGCONT, SIGTSTP].contains(&signal) {
-                // The scene has its time to end well. A terminal that does not read, or a picture that takes minutes, must not keep it.
-                std::thread::sleep(END);
-                stty(&[&before]);
-                if let Some(folder) = LEFT.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                    let _ = std::fs::remove_dir_all(folder);
-                }
-                let _ = emulate_default_handler(signal);
+                end(Some(signal), &before, &cut);
             }
         }
     });
