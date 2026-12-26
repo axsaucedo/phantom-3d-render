@@ -102,7 +102,7 @@ The renderer for the GPU is held against the one for the processor, sample by sa
 
 Ten models drawn beside Blender Cycles, with one sun, no shadows and no light that bounces, differ by a mean FLIP below 0.01 in nine cases. The tenth, Sponza, differs by 0.044. `make pictures` makes the page with all of them.
 
-One check is red: 130 of 131 passed in the last full run. It expects the line `add a node` to be refused, and was written before `add` existed. The line is valid now. The rule here is that nobody changes a check to make it pass, so it stays red until somebody decides.
+One check is red, and the other 175 pass. Those about speed need a quiet machine: in the last full run, at low priority on a busy one, four failed, and passed when they ran again alone. The red one expects the line `add a node` to be refused, and was written before `add` existed. The line is valid now. The rule here is that nobody changes a check to make it pass, so it stays red until somebody decides.
 
 ## Others that do this
 
