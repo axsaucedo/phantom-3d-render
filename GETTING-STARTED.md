@@ -22,40 +22,54 @@
 
 A file goes in on the left, pixels or numbers come out on the right.
 
-```text
-  model.glb ───► load ─────────► scene ─────────► draw ─────────► show ───► your terminal
-  a 3D model     finds every     a tree of        the processor   │         a PNG
-                 error, reads    parts, moved     makes pixels    │         an mp4 film
-                 the shapes      by animations                    │         a report, or JSON
-                     ▲           and scripts ───► gpu ────────────┘
-                     │              ▲             the same picture,
-  my.scene ──────────┼──────────────┤             if you say --gpu
-  a text file that   │              │
-  names models ──────┘              └──── lines typed into "e3d run"
-  and lamps
+```mermaid
+flowchart LR
+    model["model.glb<br/>a 3D model"]
+    scenefile["my.scene<br/>a text file that names models and lamps"]
+    lines["lines typed into e3d run"]
+    load["load<br/>finds every error, reads the shapes"]
+    scene["scene<br/>a tree of parts, moved by animations and scripts"]
+    draw["draw<br/>the processor makes pixels"]
+    gpu["gpu<br/>the same picture, if you say --gpu"]
+    show["show"]
+    pane["your terminal"]
+    files["a PNG or an mp4 film"]
+    report["a report, or JSON"]
+
+    model --> load
+    load --> scene
+    scenefile --> scene
+    scenefile -->|names models| load
+    lines --> scene
+    scene --> draw
+    scene --> gpu
+    draw --> show
+    gpu --> show
+    show --> pane
+    show --> files
+    show --> report
 ```
 
 Each word in the middle is a folder in `src/`. There are two renderers on purpose: `draw` is the slow and exact one, and `gpu` is held against it, sample by sample. Nothing stays after a command ends, there is no server, and the program never uses the network.
 
 What happens when you type `e3d view`:
 
-```text
-  you                e3d                                   your terminal
-   │                  │                                         │
-   │ e3d view ...     │  who are you, can you show pictures?    │
-   ├─────────────────►├────────────────────────────────────────►│
-   │                  │  yes, from memory / yes, as data / no   │
-   │                  │◄────────────────────────────────────────┤
-   │                  │                                         │
-   │                  │  picture 1, 2, 3 ...   30 a second      │
-   │                  ├────────────────────────────────────────►│
-   │                  │  got it                                 │
-   │                  │◄────────────────────────────────────────┤  slow answers, fewer pictures
-   │ arrow key        │                                         │
-   ├─────────────────►│  the camera glides there in 0.2 s       │
-   │ q                ├────────────────────────────────────────►│
-   ├─────────────────►│  the pane is as it was before           │
-   │                  ├────────────────────────────────────────►│
+```mermaid
+sequenceDiagram
+    participant You
+    participant E3d as e3d
+    participant Terminal as your terminal
+    You->>E3d: e3d view ...
+    E3d->>Terminal: who are you, can you show pictures?
+    Terminal-->>E3d: yes, from memory / yes, as data / no
+    loop 30 times a second
+        E3d->>Terminal: the next picture
+        Terminal-->>E3d: got it (slow answers, fewer pictures)
+    end
+    You->>E3d: arrow key
+    E3d->>Terminal: the camera glides there in 0.2 s
+    You->>E3d: q
+    E3d->>Terminal: the pane is as it was before
 ```
 
 "From memory" means that e3d puts each picture under a file name in the temporary folder, but in memory that both programs share, so nothing is written to the disk itself. That works on one Mac. "As data" means that the picture goes through the connection, which also works over ssh. For each picture the terminal answers that it has it, so a slow one gets fewer pictures and never old ones.
@@ -183,13 +197,17 @@ The first answer is for opening the scene, then comes one for each line: half a 
 
 A script is a small behaviour that sits on one part of the scene. `spin` turns its part, as above. `probe` writes down when it is called, which shows the order of things. With `on=frame do="..."` it also carries out that line, once, in its first frame.
 
-```text
-  a part appears            each frame                    a part leaves
-  ┌───────┐   ┌───────┐     ┌──────────────┐ ┌───────┐    ┌──────┐
-  │ enter ├──►│ ready ├────►│ animations   ├►│ frame ├───►│ exit │
-  └───────┘   └───────┘     │ move first   │ └───┬───┘    └──────┘
-                            └──────▲───────┘     │
-                                   └─────────────┘
+```mermaid
+flowchart LR
+    appears(["a part appears"]) --> enter["enter"]
+    enter --> ready["ready"]
+    ready --> animations["animations move first"]
+    subgraph each["each frame"]
+        animations --> frame["frame"]
+        frame -->|next frame| animations
+    end
+    frame --> leaves(["the part leaves"])
+    leaves --> exit["exit"]
 ```
 
 ```sh
@@ -395,12 +413,13 @@ target/release/e3d help
 
 The same command works everywhere, with what the terminal can do:
 
-```text
-  Ghostty, ph                          pictures, read from memory
-  tmux with allow-passthrough on       pictures, handed on by tmux
-  ssh                                  pictures, sent through the connection
-  tmux without it, plain terminals     coarse coloured cells
-  a pipe, TERM=dumb                    one line that says why not
+```mermaid
+flowchart LR
+    ghostty["Ghostty, ph"] --> memory["pictures, read from memory"]
+    tmuxon["tmux with allow-passthrough on"] --> handed["pictures, handed on by tmux"]
+    ssh["ssh"] --> sent["pictures, sent through the connection"]
+    plain["tmux without it, plain terminals"] --> cells["coarse coloured cells"]
+    pipe["a pipe, or TERM=dumb"] --> why["one line that says why not"]
 ```
 
 In your own tmux, `set -g allow-passthrough on` in its settings turns the pictures on. This tries it in a tmux of its own, which does not touch yours and ends with `q`:
