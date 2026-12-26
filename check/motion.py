@@ -9,7 +9,7 @@ from shapes import SIZE, ask_views, blender, camera, differs, first, judge, numb
 from tool import TMP, Made, arrays, ask, run
 
 OUT = TMP / "motion"
-# The spike found that these agree with Blender at their keys. Between them Blender blends turns in a straight line and drops tangents.
+# These agree with Blender at their keys. Between them Blender blends turns in a straight line and drops tangents.
 MODELS = ["Animation_Node_00", "Animation_Node_01", "Animation_Node_02", "Animation_Node_03", "Animation_Node_04", "Animation_Node_05",
           "Animation_NodeMisc_01", "Animation_NodeMisc_03", "Animation_SamplerType_01", "Animation_Skin_01", "Animation_Skin_04", "Animation_Skin_09",
           "InterpolationTest", "AnimatedMorphCube", "SimpleMorph", "MorphStressTest", "AnimatedCube", "BoxAnimated", "CesiumMilkTruck", "VirtualCity",
@@ -70,7 +70,7 @@ def walkers():
 
 
 def at_keys(gltf, animation):
-    """The first, the middle and the last time of the channel with the most keys, as in the spike."""
+    """The first, the middle and the last time of the channel with the most keys."""
     keys = max((gltf.accessor(animation["samplers"][c["sampler"]]["input"])[:, 0] for c in animation["channels"]), key=len)
     return dict.fromkeys(keys[[0, len(keys) // 2, -1]])
 
@@ -89,7 +89,7 @@ def over_models(times):
 
 
 def formulas(jobs):
-    """What the reader of the spike sees, by the formulas of the specification. In order, since a file is read once for its neighbours."""
+    """What reader.py sees, by the formulas of the specification. In order, since a file is read once for its neighbours."""
     out, last, gltf = [], None, None
     for job in jobs:
         if job["model"] != last:

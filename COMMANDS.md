@@ -1,6 +1,6 @@
 # Commands of e3d
 
-This is the contract: the engine is built to it and the checks are written from it. A change here needs a line in `DECISIONS.md`.
+This is the contract: the program is built to it and the checks are written from it. A change of what the program does starts here.
 
 ```text
 e3d check FILE...                         what is wrong with glTF files
@@ -68,7 +68,7 @@ The same command gives the same bytes each time on the same Mac, also in a sessi
 
 A command that fails before its first picture is done writes nothing: `draw` and `film` leave a file that was there as it was, and `raw` makes no folder. A film that fails later leaves nothing of itself, and the film that was there before stays, as without the flag.
 
-**How fast.** From the pose to the pixels at 1920x1080 it is at least ten times faster than one thread for the scenes of ADR-002. `view` shows at least 28 pictures a second at that size, and none later than 100 ms, on a machine that is not overloaded. The first start compiles the shaders and takes up to half a second more.
+**How fast.** From the pose to the pixels at 1920x1080 it is at least ten times faster than one thread for the models Sponza and DamagedHelmet and for `scenes/street.scene`. `view` shows at least 28 pictures a second at that size, and none later than 100 ms, on a machine that is not overloaded. The first start compiles the shaders and takes up to half a second more.
 
 A broken texture is an error only if a sample needs it for what is asked, and it does not spoil the next picture of a session. For a cut-out surface it is needed at every sample that the surface covers and nothing hides, whatever its other alphas are. Where a surface in front hides it, there may be an error or not. Surfaces more than 1e30 m away may be missing. Places are kept in 32 bits, counted from the eye: a lamp that is nearer to a surface than a ten-thousandth of the distance to the eye loses digits, and so do uv above 1e30. `--size` and `--smooth` have the same limits as without the flag, also where that is more than one texture of the GPU can hold.
 

@@ -10,7 +10,8 @@ from tool import CLEAN, E3D, ROOT, TMP, Made, ask, run, terminal
 KNOT = ROOT / "examples/knot.glb"
 LINUX, MAC = "x86_64-unknown-linux-musl", "aarch64-apple-darwin"
 # Nothing is fetched.
-OFFLINE = os.environ | {"CARGO_NET_OFFLINE": "true"}
+# Without the settings of the make that runs these checks: its pipe for shared jobs is closed here, and rustc complains about that.
+OFFLINE = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "CARGO_MAKEFLAGS")} | {"CARGO_NET_OFFLINE": "true"}
 # The first bytes by the ELF specification (64 bit, machine 62) and by Mach-O's loader.h (64 bit, CPU_TYPE_ARM64).
 HEADS = {LINUX: lambda b: b[:5] == b"\x7fELF\x02" and b[18:20] == b"\x3e\x00", MAC: lambda b: b[:8] == bytes.fromhex("cffaedfe0c000001")}
 
@@ -26,11 +27,14 @@ def pack(target):
         top = file.name.removesuffix(".tar.gz")
         names = {n.removeprefix(top + "/") for n in tar.getnames() if n != top}
         models = {f"examples/{p.name}" for kind in ("*.glb", "*.scene") for p in (ROOT / "examples").glob(kind)}
-        want = {"e3d", "gltfpane", "README.md", "LICENSE", "examples"} | models
+        want = {"e3d", "gltfpane", "README.md", "LICENSE", "THIRD-PARTY.txt", "examples"} | models
         yield "what is in it", None if names == want else f"{names ^ want}"
         owners = {m.uname for m in tar.getmembers()} - {""}
         yield "it does not name who packed it", f"{owners}" if owners else None
-        program = tar.extractfile(f"{top}/e3d").read()
+        program, notices = tar.extractfile(f"{top}/e3d").read(), tar.extractfile(f"{top}/THIRD-PARTY.txt").read().decode()
+    direct = tomllib.loads((ROOT / "Cargo.toml").read_text())["dependencies"]
+    missing = [name for name in [*direct, "The Rust Standard Library"] if name not in notices]
+    yield "the notices of the crates in it", None if not missing and str(Path.home()) not in notices else f"missing: {missing}, or a folder of who built it"
     yield "a program for that system", None if HEADS[target](program) else f"it starts with {program[:20]}"
     yield "it does not name the folder of who built it", None if str(Path.home()).encode() not in program else "it does"
 

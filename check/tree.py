@@ -6,7 +6,7 @@ import numpy as np
 from tool import LIMITS, ROOT, TMP, Made, paths, run
 
 GODOT = "/Applications/Godot.app/Contents/MacOS/Godot"
-SCRIPT = ROOT / ".github/adrs/001-engine-3d/research/spikes/godot-reference/tree.gd"
+SCRIPT = ROOT / "check/tree.gd"
 ONE = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 
 

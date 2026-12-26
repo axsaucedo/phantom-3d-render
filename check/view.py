@@ -1,7 +1,6 @@
 """`e3d view` in a real ph pane and in a terminal of its own, with real keys. The pictures that arrive are held against `draw`.
 
-ph is a daemon of this check, with its own socket and HOME in ./tmp. The window it is seen in is played by this script, which answers as Ghostty would and reads what a terminal would show. The owner's ph is not involved.
-"""
+ph is a daemon of this check, with its own socket and HOME in ./tmp. The window it is seen in is played by this script, which answers as Ghostty would and reads what a terminal would show."""
 import base64, contextlib, fcntl, io, json, math, os, re, select, shutil, signal, struct, subprocess, termios, time
 from pathlib import Path
 

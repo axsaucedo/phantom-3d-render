@@ -1,6 +1,6 @@
 """`e3d check` against the reports recorded with the Khronos glTF Validator.
 
-Only errors count: the same codes at the same places, repeats counted. Message texts, warnings and hints do not (DECISIONS.md).
+Only errors count: the same codes at the same places, repeats counted. Message texts, warnings and hints do not.
 """
 import json
 from collections import Counter

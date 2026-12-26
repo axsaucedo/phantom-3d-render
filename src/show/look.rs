@@ -1,4 +1,4 @@
-//! How e3d looks on a screen: the numbers of LOOK.md, which come from phactory. Nothing else names a colour.
+//! How e3d looks on a screen: the numbers of LOOK.md. Nothing else names a colour.
 //!
 //! `Look::new(json, terminal)` chooses between plain output, a terminal, and a terminal inside ph, whose shader lights the neon.
 //! A report is `title`, then rows that start with two blanks and are made of `paint` and `mark`.

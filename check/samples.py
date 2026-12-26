@@ -1,10 +1,10 @@
-"""The Khronos sample models. The live validator finds no error in them (loader-suite.md), so neither may e3d."""
+"""The Khronos sample models. Their validator, run once over all of them, found no error, so neither may e3d."""
 import json, struct
 from collections import Counter
 
 from tool import ASSETS, check, run
 
-# Each requires an extension that version 1 does not have. The other 145 models open.
+# Each requires an extension that e3d does not have. The other 145 models open.
 REFUSED = {
     "ClearCoatCarPaint": ["KHR_materials_clearcoat"],
     "CommercialRefrigerator": ["KHR_materials_transmission"],
@@ -60,7 +60,7 @@ def checks():
             cases.append((f"{file.parts[-3]}/{file.name}", None if want == got else f"{len(want)} primitives are points or lines, {len(got)} warnings"))
     yield "points and lines are warned about", "own", cases
 
-    # COMMANDS.md: one warning for each extension of a file that version 1 does not have, and nothing else in an ordinary file.
+    # COMMANDS.md: one warning for each extension of a file that e3d does not have, and nothing else in an ordinary file.
     cases = []
     for file, answer in zip(files, answers):
         data = file.read_bytes()

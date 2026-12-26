@@ -48,7 +48,7 @@ def main():
         i = args.index("--json")
         record = args[i + 1]
         del args[i : i + 2]
-    every = sorted(p.stem for p in HERE.glob("*.py") if p.stem not in ("run", "tool", "faults", "formulas", "pictures", "gpu_table") and not p.stem.startswith("blender_"))
+    every = sorted(p.stem for p in HERE.glob("*.py") if p.stem not in ("run", "tool", "faults", "formulas", "reader", "pictures", "gpu_table", "notices") and not p.stem.startswith("blender_"))
     # Until gpu.py says that --gpu can show something, it only runs by its name.
     usual = [t for t in every if t != "gpu" or importlib.import_module("gpu").BUILT]
     if unknown := set(args) - set(every):

@@ -1,4 +1,13 @@
-//! Is what the GPU drew right? The rules 1 to 7 of ADR-002, by the software renderer of e3d.
+//! Is what the GPU drew right? The software renderer of e3d is asked, also between samples. None of src/gpu is used, or this would share its faults.
+//!
+//! 1. Every sample is asked about. It is right if one surface that the software renderer finds there, or within a step, fits in node, depth and
+//!    every term that is shown.
+//! 2. A term fits if it is as near as the rounding of that triangle, its texels and its lamps allows.
+//! 3. A step is 1/256 of the distance between two samples, or the last bits of a depth. Few samples may need one.
+//! 4. A sample whose limits are too wide to see a fault does not count as judged. Each scene has a least share of judged samples.
+//! 5. Of two equal triangles the first one wins. No step excuses the second.
+//! 6. The light of see-through surfaces is that of the software renderer for the whole pile, in any order where they lie in one plane.
+//! 7. A finished pixel is worked out from its samples, and may be half a step of 8 bits and their limits away.
 //!
 //! One question a line, one line of JSON back:
 //!

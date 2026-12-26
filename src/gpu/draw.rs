@@ -1,4 +1,4 @@
-//! Draws a scene on the GPU: blocks that are packed at once, tiles of them, and short pieces of work, since the same GPU draws the owner's screen.
+//! Draws a scene on the GPU: blocks that are packed at once, tiles of them, and short pieces of work, since the same GPU draws the screen.
 
 use super::metal::{Buffer, Metal, Pass, Target};
 use super::pack::{Block, Faces, Four, Part, flat_scale, four, lamps, wanted};

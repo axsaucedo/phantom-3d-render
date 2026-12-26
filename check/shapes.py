@@ -1,5 +1,5 @@
 """What each pixel sees: Blender's rays on real models, geometry on small files, and e3d against itself."""
-import json, subprocess, sys
+import json, subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
@@ -7,12 +7,8 @@ from urllib.parse import unquote
 import numpy as np
 from PIL import Image
 
-import formulas
+import formulas, reader
 from tool import ASSETS, E3D, LIMITS, ROOT, TMP, Made, arrays, ask, blender, paths, run
-
-# The second opinion of the spike, written from the specification with numpy alone.
-sys.path.append(str(ROOT / ".github/adrs/001-engine-3d/research/spikes/blender-reference"))
-import reader
 
 RAYS = LIMITS["rays"]
 SIZE = (256, 144)
@@ -171,7 +167,7 @@ def against_programs():
     for name, needs in REFUSED.items():
         out = run("raw", path_of(name), "-o", OUT / "refused", "--show", "depth")
         cases.append((name, None if out.returncode == 1 and needs in out.stderr else f"not refused for {needs}: {out.stderr!r}"))
-    yield "models of the 100 that need more than version 1", "recorded", cases
+    yield "models of the 100 that need more than e3d reads", "recorded", cases
 
 
 SQUARE = [[-1, -0.6, 0], [1, -0.6, 0], [1, 0.6, 0], [-1, 0.6, 0]]

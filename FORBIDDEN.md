@@ -1,6 +1,6 @@
 # Forbidden dependencies
 
-What this project may not borrow, so the run cannot import the hard part instead of building it. `make lint` enforces it: the names below may not appear in `Cargo.lock`, directly or through another crate.
+What this project may not borrow. Reading glTF, drawing and the scene tree are what it is about, so they are written here and not imported. `make lint` enforces it: the names below may not appear in `Cargo.lock`, directly or through another crate.
 
 ## By kind
 
@@ -12,6 +12,6 @@ What this project may not borrow, so the run cannot import the hard part instead
 
 ## Allowed
 
-Maths (`glam`), JSON (`serde_json`), PNG and JPEG files (`png`, `zune-jpeg`), threads (`rayon`), and for stage 2 the plain binding to Metal: `objc2-metal` with `objc2` and `objc2-foundation`. It draws nothing by itself; the shaders and the passes are ours. `memmap2` maps the files of `view` into memory, and `signal-hook` tells it of signals. Every other crate needs a line in `DECISIONS.md`.
+Maths (`glam`), JSON (`serde_json`), PNG and JPEG files (`png`, `zune-jpeg`), threads (`rayon`), and the plain binding to Metal: `objc2-metal` with `objc2` and `objc2-foundation`. It draws nothing by itself; the shaders and the passes are ours. `memmap2` maps the files of `view` into memory, and `signal-hook` tells it of signals. Every other crate needs a reason, given here.
 
 Blender, Godot, ffmpeg and FLIP are run as separate programs by the checks. ffmpeg also writes the film. None of their code is copied here.
