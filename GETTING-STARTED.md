@@ -1,6 +1,6 @@
 # Getting started with e3d
 
-**A fresh reader has not been through this yet.**
+**A second fresh reader is going through this now.**
 
 1. [What it is](#1-what-it-is)
 2. [How it fits together](#2-how-it-fits-together)
@@ -58,7 +58,7 @@ What happens when you type `e3d view`:
    │                  ├────────────────────────────────────────►│
 ```
 
-The pictures lie in memory, and the terminal reads them there. Nothing is written to your disk.
+"From memory" means that e3d puts each picture under a file name in the temporary folder, but in memory that both programs share, so nothing is written to the disk itself. That works on one Mac. "As data" means that the picture goes through the connection, which also works over ssh. For each picture the terminal answers that it has it, so a slow one gets fewer pictures and never old ones.
 
 ## 3. Get started
 
@@ -110,9 +110,13 @@ One command for any `.glb` or `.gltf` file. Put the path of your file in place o
 target/release/e3d view examples/knot.glb
 ```
 
-You see the knot, seen so that all of it fits. A model with lamps in it uses those; one without gets a sun. This knot has an animation, and models only play one if you ask: add `--play turn`.
+You see the knot, seen so that all of it fits. A model with lamps in it uses those; one without gets a sun. It stands still, since a model plays an animation only if you name it. This one has one called `turn`:
 
-*Checked: VERIFIED. Nobody has tried a model of yours.*
+```sh
+target/release/e3d view examples/knot.glb --play turn
+```
+
+*Checked: run by a fresh agent on 2026-12-26. Nobody has tried a model of yours.*
 
 ### Build a scene from a text file
 
@@ -134,9 +138,13 @@ open tmp/mine.png
   ● tmp/mine.png 640x400
 ```
 
-You see the knot in red and pink light, the left one of the two pictures under the next heading. Open `tmp/mine.scene` in an editor, change a `color` (red, green, blue from 0 to 1) or a `power`, and draw again. Use `view` in place of `draw` to watch it spin.
+You see the knot in red and pink light, the left one of the two pictures under the next heading. Open `tmp/mine.scene` in an editor, change a `color` (red, green, blue from 0 to 1) or a `power`, and draw again. This shows it spinning in the pane:
 
-*Checked: VERIFIED.*
+```sh
+target/release/e3d view tmp/mine.scene
+```
+
+*Checked: run by a fresh agent on 2026-12-26.*
 
 ### Change a scene while it runs
 
@@ -169,7 +177,7 @@ The first answer is for opening the scene, then comes one for each line: half a 
 
 *Left `mine.png`, right `changed.png`. The knot has lamps of its own too, so the green light mixes with red.*
 
-*Checked: VERIFIED.*
+*Checked: run by a fresh agent on 2026-12-26.*
 
 ### Let parts act by themselves
 
@@ -207,7 +215,7 @@ target/release/e3d run < tmp/calls.txt
 
 In the first frame `world` removes its child. The child says `exit` and gets no frame any more. This is the order that Godot, the game engine, uses. These two are all the scripts there are; a new one is a few lines of Rust and a new build.
 
-*Checked: VERIFIED. The order is compared with Godot by `make test`.*
+*Checked: run by a fresh agent on 2026-12-26. The order is compared with Godot by `make test`.*
 
 ### Make a film
 
@@ -226,7 +234,7 @@ A bar counts the pictures, and then:
 
 ![One picture of the film: the jellyfish between the rings, over the round floor](docs/guide/film.png)
 
-*Checked: VERIFIED.*
+*Checked: run by a fresh agent on 2026-12-26.*
 
 ### Use the graphics chip
 
@@ -255,7 +263,7 @@ The scale goes from 0, the same picture, to 1, black against white. "Different" 
 
 When it pays off: `view` in a large pane, films, and very large pictures. For one small picture, all cores without `--gpu` are as fast.
 
-*Checked: VERIFIED.*
+*Checked: run by a fresh agent on 2026-12-26.*
 
 ### Hold it against Blender
 
@@ -278,13 +286,13 @@ target/release/e3d compare tmp/hall.png docs/walkthrough/04-hall-blender.png
   largest 0.7128 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━───────────────────────
 ```
 
-![A stone hall with coloured curtains, twice, and hard to tell apart](docs/guide/blender.png)
+![A stone hall with coloured curtains, twice, and nearly the same](docs/guide/blender.png)
 
-*Left e3d, right Blender. It is dark because both have one sun and nothing else.*
+*Left e3d, right Blender. It is dark because both have one sun and nothing else. Look at the floor for a difference: faint lines on the left, plain black on the right.*
 
 This hall is the worst of the ten models we compared. The other nine are below 0.01.
 
-*Checked: VERIFIED. The picture by Blender was made by the builder.*
+*Checked: run by a fresh agent on 2026-12-26. The picture by Blender was made by the builder.*
 
 ### Draw metal and textures
 
@@ -297,7 +305,7 @@ open tmp/helmet.png
 
 The scratches look deep, the signs glow and the metal shines. `--eye` is where you stand and `--look` is the point you look at, in metres.
 
-*Checked: VERIFIED.*
+*Checked: run by a fresh agent on 2026-12-26.*
 
 ### Ask what is at a pixel, and what is in a file
 
@@ -333,9 +341,25 @@ target/release/e3d tree examples/knot.glb
 
 `position` is the place in the scene, `face` the way the surface faces, and `normal` the same with the fine relief of its texture. The last line of `tree` is an animation, by the name that `--play` takes.
 
-In a pipe every command answers in plain JSON without colours, so another program can read it. `target/release/e3d help raw` tells how to get such numbers for every pixel at once.
+`Thread` and `thread skin2` are names that whoever made the model gave its parts.
 
-*Checked: VERIFIED.*
+In a pipe the answers are plain JSON without colours, so another program can read them. Only `view` needs a terminal. The command `raw` writes such numbers for every pixel at once:
+
+```sh
+target/release/e3d at examples/deep.scene 320 200 | cat
+target/release/e3d raw examples/knot.glb -o tmp/numbers --show depth,normal
+ls tmp/numbers
+```
+
+```text
+{"x":320,"y":200,"node":"deep/jelly/thread skin2","distance":10.439406,"position":[0.009499075,-0.8092873,0.9759095],"face":[0.11895305,-0.11045143,0.9867374],"normal":[0.52039164,-0.096145704,0.8484978],"material":"Thread"}
+  ● tmp/numbers 640x400
+RAWLS
+```
+
+The `.npy` files are for numpy, the number library of Python.
+
+*Checked: run by a fresh agent on 2026-12-26.*
 
 ### Find out what is wrong with a file
 
@@ -360,9 +384,13 @@ target/release/e3d veiw
   ✕ there is no command veiw; e3d help lists them
 ```
 
-The names of the errors are those of the official glTF validator. `e3d help` lists all commands, and `e3d help draw` explains one.
+The names of the errors are those of the official glTF validator. This lists all commands. Add the name of one, such as `draw`, to have it explained:
 
-*Checked: VERIFIED.*
+```sh
+target/release/e3d help
+```
+
+*Checked: run by a fresh agent on 2026-12-26.*
 
 ### Use it in tmux, over ssh, or in a plain terminal
 
@@ -383,7 +411,7 @@ echo 'set -g allow-passthrough on' > tmp/tmux.conf
 TMUX= /opt/homebrew/bin/tmux -S tmp/tmux.socket -f tmp/tmux.conf new-session 'target/release/e3d view examples/deep.scene --gpu'
 ```
 
-You see the jellyfish as before, with one line of tmux below it. To see what a terminal without pictures gets, ask for the cells:
+You see the jellyfish as before, with one line of tmux below it. After `q` tmux says `[exited]`. To see what a terminal without pictures gets, ask for the cells:
 
 ```sh
 target/release/e3d view examples/deep.scene --pictures cells
@@ -391,7 +419,7 @@ target/release/e3d view examples/deep.scene --pictures cells
 
 ![The same jellyfish in coarse coloured blocks](docs/guide/cells.png)
 
-*Checked: VERIFIED. The builder saw the pictures in real Ghostty windows, also in tmux. Ssh was only tried to this same Mac, with a test program in place of `view`.*
+*Checked: run by a fresh agent on 2026-12-26. The builder saw the pictures in real Ghostty windows, also in tmux. Ssh was only tried to this same Mac, with a test program in place of `view`.*
 
 ### See what a stranger would get
 
@@ -405,7 +433,7 @@ make -C renderer-3d public
 
 Your paths, the records of the runs and the walkthrough stay out. If one slipped in, the command would stop and name it.
 
-*Checked: VERIFIED. The builder also built, installed and tried the program from that folder.*
+*Checked: run by a fresh agent on 2026-12-26. The builder also built, installed and tried the program from that folder.*
 
 ## 5. Decisions made without you
 
@@ -423,7 +451,7 @@ Your paths, the records of the runs and the walkthrough stay out. If one slipped
 | Which picture is the right one? | The processor's. The GPU has to match it | Two that may differ | It is the base of the design; nothing simple |
 | What if there is no GPU? | `--gpu` is an error in one line | Fall back quietly | `src/gpu/none.rs` and `COMMANDS.md` |
 | Shadows and reflections? | Not made | A later version | Add them in `src/draw/light.rs` and the GPU's light |
-| Which terminals? | All that speak the kitty picture protocol, else cells | Only ph | Nothing to undo |
+| Which terminals? | All that take pictures the way the terminal kitty does, as Ghostty and ph do, else cells | Only ph | Nothing to undo |
 | How do pictures get to the terminal? | Through memory. Before, up to 185 MB a second went to the disk | Files on the disk | `src/show/map.rs` |
 | A model without lamps? | One sun from the camera and some light from all sides | Black | `--ambient 0`, or put a lamp in |
 | A `view` that nobody looks at? | Time stops after 10 minutes without a key | It draws for ever | `--rest 0` |
@@ -458,7 +486,7 @@ All others are in `DECISIONS.md`, with the reasons.
 - A model of yours.
 - Whether it feels smooth. We count 30 pictures a second, but only you can judge how it looks.
 
-**The checks:** in the last full run, on 2026-12-26, 171 of 176 groups passed. Four more were about speed on a busy Mac and passed alone. The last is the outdated one above. 3,297 of 3,299 hidden checks pass, written by somebody who did not build the program; in the other two the validator is wrong.
+**The checks:** in the last full run, on 2026-12-26, 171 of 176 groups of checks passed. Four more were about speed on a busy Mac and passed alone. The last is the outdated one above. 3,297 of 3,299 hidden checks pass, written by somebody who did not build the program; in the other two the validator is wrong.
 
 ## 7. Where to read more
 
