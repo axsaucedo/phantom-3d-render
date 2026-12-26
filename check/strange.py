@@ -74,12 +74,43 @@ def many():
             yield f"tree {name}", None if found and found == wants and got[3] < 8 else f"exit {got[0]} after {got[3]:.1f} s, {len(found)} nodes: {got[2][:200]}"
 
 
-def texture(name, picture):
-    """A square with this picture on it, as the data of a file."""
-    made = Made([{"mesh": 0}], materials=[{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}], textures=[{"source": 0}])
-    made.json["images"] = [{"bufferView": made.view(picture), "mimeType": "image/jpeg" if picture[:2] == b"\xff\xd8" else "image/png"}]
-    made.mesh([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2], [0, 2, 3]], TEXCOORD_0=made.add([[0, 0], [1, 0], [1, 1], [0, 1]], "VEC2"))
+def texture(name, *pictures):
+    """A square with this picture on it, as the data of a file, and one behind the other if there are more."""
+    count = range(len(pictures))
+    made = Made([{"mesh": i} for i in count], materials=[{"pbrMetallicRoughness": {"baseColorTexture": {"index": i}}} for i in count], textures=[{"source": i} for i in count])
+    made.json["images"] = [{"bufferView": made.view(picture), "mimeType": "image/jpeg" if picture[:2] == b"\xff\xd8" else "image/png"} for picture in pictures]
+    for i in count:
+        made.mesh([[-1, -1, -i], [1, -1, -i], [1, 1, -i], [-1, 1, -i]], [[0, 1, 2], [0, 2, 3]], i, TEXCOORD_0=made.add([[0, 0], [1, 0], [1, 1], [0, 1]], "VEC2"))
     return made.save(name, FOLDER)
+
+
+def deep():
+    """A mesh and a camera below 100,000 nodes give the picture that they give at the top, and in seconds."""
+    def chain(levels, camera):
+        made = Made([{"children": [i + 1], "name": "n"} for i in range(levels)] + [{"children": [levels + 1, levels + 2]}, {"mesh": 0}, {"translation": [0, 0, 3]} | ({"camera": 0} if camera else {})])
+        made.json |= {"scenes": [{"nodes": [0]}], "scene": 0, "cameras": [{"type": "perspective", "perspective": {"yfov": 0.8, "znear": 0.1}}]}
+        made.mesh([[-1, -1, 0], [1, -1, 0], [0, 1, 0]], [[0, 1, 2]])
+        return made.save(f"deep{levels}-{camera}", FOLDER)
+
+    small = ["--size", "32x32"]
+    for camera, where in ((False, "without a camera"), (True, "with a camera at its end")):
+        file, top = chain(100_000, camera), chain(0, camera)
+        for more, how in (([], ""), (["--gpu"], " by the GPU")):
+            want = held("draw", top, "-o", "top.png", *small, *more)
+            got = held("draw", file, "-o", "deep.png", *small, *more)
+            same = got[0] == want[0] == 0 and (FOLDER / "deep.png").read_bytes() == (FOLDER / "top.png").read_bytes()
+            yield f"draw {where}{how}", None if same and got[3] < 8 else f"exit {got[0]} after {got[3]:.1f} s: {got[2][:200]}"
+        got = held("at", file, 16, 16, *small)
+        found = json.loads(got[1])["node"] if got[0] == 0 else ""
+        yield f"at {where}", None if found == f"{file.stem}{'/n' * 100_000}/node100000/node100001" and got[3] < 8 else f"exit {got[0]} after {got[3]:.1f} s: {found[-40:]} {got[2][:200]}"
+        got = held("film", file, "-o", "deep.mp4", *small, "--seconds", "0.1")
+        yield f"film {where}", None if got[0] == 0 and got[3] < 8 else f"exit {got[0]} after {got[3]:.1f} s: {got[2][:200]}"
+
+
+def claims(side, depth, kind):
+    """A PNG that is only its head and has nothing behind it. Kind 2 is RGB and 6 RGBA."""
+    chunk = lambda name, data: struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, depth, kind, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"")) + chunk(b"IEND", b"")
 
 
 def textures():
@@ -89,9 +120,8 @@ def textures():
         for size in sizes:
             Image.new("RGB", size, (90, 160, 220)).save(FOLDER / "side", kind)
             packed[f"{kind} {size[0]}x{size[1]}"] = (FOLDER / "side").read_bytes()
-    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     for side in (30_000, 1_000_000):
-        packed[f"PNG {side}x{side}"] = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"")) + chunk(b"IEND", b"")
+        packed[f"PNG {side}x{side}"] = claims(side, 8, 6)
     for name, picture in packed.items():
         file, good = texture(name.replace(" ", "-"), picture), name in ("PNG 16384x1", "JPEG 16384x8")
         got = held("draw", file, "-o", "side.png", "--size", "32x32")
@@ -100,6 +130,31 @@ def textures():
         if not good:
             free = [held("check", file), held("tree", file), held("raw", file, "-o", "raw", "--show", "depth", "--size", "32x32")]
             yield f"check, tree and raw --show depth do not need {name}", None if all(g[0] == 0 for g in free) else f"{[(g[0], g[2][:100]) for g in free]}"
+
+
+def together():
+    """Each of these is allowed alone. Nothing is behind their heads, so a program that begins to decode them gives another error."""
+    small, eight, sixteen = ["--size", "32x32"], claims(16384, 8, 6), claims(16384, 16, 6)
+    # 16384 x 16384 texels with 4 bytes each, or 8, and as much again for the raw bytes of one of them. RGB has 3 raw bytes.
+    texels = 16384**2
+    said = lambda size: f"the textures take {size / 1e9:.1f} GB of memory together, and 4 GB is the most"
+    for name, pictures, gpu, size in [
+        ("four of 16384x16384", [eight] * 4, False, 20 * texels),
+        ("twelve of 16384x16384", [eight] * 12, False, 52 * texels),
+        ("one with 16 bits", [sixteen], False, 16 * texels),
+        ("two with RGB", [claims(16384, 8, 2)] * 2, False, None),
+        ("two with RGB, and their copy for the GPU", [claims(16384, 8, 2)] * 2, True, 19 * texels),
+    ]:
+        file, more = texture(name.replace(" ", "-").replace(",", ""), *pictures), small + ["--gpu"] * gpu
+        wants = [said(size)] if size else ["image ", " cannot be decoded"]
+        yield f"draw {name}", refused(held("draw", file, "-o", "none.png", *more), *wants)
+        yield f"raw --show base {name}", refused(held("raw", file, "-o", "none", "--show", "base", *more), *wants)
+        free = [held("check", file), held("tree", file), held("at", file, 16, 16, *more), held("raw", file, "-o", "free", "--show", "depth,normal", *more)]
+        yield f"check, tree, at and raw --show depth,normal do not need {name}", None if all(g[0] == 0 for g in free) else f"{[(g[0], g[2][:100]) for g in free]}"
+    many, one = texture("many", *[eight] * 12), texture("one", light.png(light.COLORS))
+    got = held("run", stdin=f"add a model file={many}\ndraw a.png size=32x32\nremove a\nadd b model file={one}\ndraw b.png size=32x32\n")
+    answers = [json.loads(line) for line in got[1].splitlines()]
+    yield "a session goes on", None if len(answers) == 5 and answers.pop(1) == {"error": said(52 * texels)} and answers == [{"ok": True}] * 4 else f"{answers} {got[2][:200]}"
 
 
 def ordinary():
@@ -125,6 +180,14 @@ def limit():
         file.write_text('{"asset":{"version":"2.0"},"nodes":[' + ",".join(["{}"] * count) + "]}")
         got = held("at", file, "1", "1", "--size", "4x4", "--eye", "0,0,9", "--look", "0,0,0")
         yield name, (None if got[0] == 0 else f"exit {got[0]}: {got[2][:300]}") if good else refused(got, said, f" {MOST + 1} ")
+        got = held("check", file)
+        wants = [] if good else [{"code": "TOO_MANY_NODES", "at": "/nodes", "message": f"A tree holds at most {MOST} nodes, and this makes it {MOST + 1}, so it cannot be opened."}]
+        yield f"check {name}", None if got[0] == 0 and json.loads(got[1])["warnings"] == wants and json.loads(got[1])["errors"] == [] else f"exit {got[0]}: {got[1][:300]}{got[2][:200]}"
+    # As many nodes, and most of them are not in the scene.
+    spare = FOLDER / "spare.gltf"
+    spare.write_text('{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[' + ",".join(["{}"] * MOST) + "]}")
+    got = held("check", spare)
+    yield "check too many that are not in the scene", None if got[0] == 0 and json.loads(got[1])["warnings"] == [] else f"exit {got[0]}: {got[1][:300]}{got[2][:200]}"
     # Eight short files, each with the next one ten times.
     for i in range(1, 9):
         (FOLDER / f"ten{i}.scene").write_text("".join(f"add m{k} model file=ten{i + 1}.scene\n" for k in range(10)) if i < 8 else "add a node\n" * 1)
@@ -233,6 +296,54 @@ def outputs():
     yield "save onto the scene that was opened", None if got[1].splitlines() == ['{"ok":true}'] * 4 and '"path":"z"' in again[1] and '"path":"i/k' in again[1] else f"{got} {again[1][-200:]}"
 
 
+def endings():
+    """What a name says about a file is so. No name is written that a program would open as something else."""
+    a, b = FOLDER / "a.png", FOLDER / "b.png"
+    for name, colour in ((a, 9), (b, 200)):
+        Image.new("RGB", (32, 32), (colour, 0, 0)).save(name)
+    small = ["--size", "32x32"]
+    film = ["film", KNOT, *small, "--seconds", "0.1", "-o"]
+    wrong = lambda out, right: [out, f"give it the ending {right}"]
+    for out in ("o.jpg", "o.jpeg", "o.JPG", "o.webp", "o.gif", "o.mp4", "o.tiff"):
+        yield f"draw {out}", refused(held("draw", KNOT, *small, "-o", out), *wrong(out, ".png"))
+    yield "compare o.jpg", refused(held("compare", a, b, "-o", "o.jpg"), *wrong("o.jpg", ".png"))
+    for out in ("o.png", "o.gif", "o.webm", "o.mov", "o.mp3"):
+        yield f"film {out}", refused(held(*film, out), *wrong(out, ".mp4"))
+    # The words come before the scene.
+    yield "before the scene is opened", refused(held("draw", "none.glb", "-o", "o.jpg"), "give it the ending .png")
+    got = held("run", KNOT, stdin="draw o.jpg size=32x32\ndraw fine.png size=32x32\n")
+    yield "draw in run", None if got[0] == 0 and "give it the ending .png" in got[1].splitlines()[1] and got[1].splitlines()[2] == '{"ok":true}' else f"{got}"
+    yield "and none of them is there", None if not (left := [f.name for f in FOLDER.glob("o.*")]) else f"{left}"
+    for out in ("fine", "fine.PNG", "fine.2026-12-26", "/dev/null"):
+        got = held("draw", KNOT, *small, "-o", out)
+        yield f"draw {out}", None if got[0] == 0 and (out == "/dev/null" or (FOLDER / out).read_bytes()[:4] == b"\x89PNG") else f"{got}"
+    for out in ("film", "film.MP4"):
+        got = held(*film, out)
+        yield f"film {out}", None if got[0] == 0 and (FOLDER / out).read_bytes()[4:8] == b"ftyp" else f"{got}"
+
+
+def nothing():
+    """A picture of nothing is what was asked for, and somebody may wonder about it."""
+    small, said = ["--size", "32x32"], "has nothing to draw"
+    (FOLDER / "nothing.scene").write_text("add a node\nadd l lamp pos=0,1,0\n")
+    glb("bare", [{}])
+    points = Made([{"mesh": 0}])
+    points.mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]])
+    points.json["meshes"][0]["primitives"][0]["mode"] = 0
+    for name in ("nothing.scene", "bare.glb", points.save("points-only", FOLDER).name):
+        for words in (["draw", name, "-o", "nothing.png"], ["raw", name, "-o", "nothing", "--show", "depth"], ["film", name, "-o", "nothing.mp4", "--seconds", "0.1"]):
+            got = held(*words, *small)
+            yield f"{words[0]} {name}", None if got[:2] == (0, '{"ok":true}\n') and got[2].count("\n") == 1 and name in got[2] and said in got[2] else f"{got}"
+    rows = Image.open(FOLDER / "nothing.png").convert("RGB")
+    yield "the picture is the ground alone", None if all(rows.crop((0, y, 32, y + 1)).getcolors() == [(32, rows.getpixel((0, y)))] for y in range(32)) else "something is in it"
+    got = held("draw", KNOT, "-o", "nothing.png", *small)
+    yield "a scene with something in it", None if got[:3] == (0, '{"ok":true}\n', "") else f"{got}"
+    got = held("draw", "nothing.scene", "-o", "none/nothing.png", *small)
+    yield "one line and no more if it fails", refused(got, "cannot write")
+    text, code = terminal("draw", FOLDER / "nothing.scene", "-o", FOLDER / "nothing.png", *small)
+    yield "in a terminal it has the mark of a warning", None if code == 0 and text.count("\n") == 2 and "▲" in text and said in text else repr(text)
+
+
 def told():
     """One short line that names the reason, with nothing in it that turns a terminal round."""
     (FOLDER / "bin").mkdir(exist_ok=True)
@@ -259,6 +370,10 @@ def told():
         ("a folder without a name", ["raw", KNOT, "-o", "", "--show", "depth"], ["the name to write to is empty"]),
         ("a scene without a name", ["tree", ""], ["is empty"]),
         ("a camera without a name", ["draw", KNOT, *out, "--camera", ""], ["camera takes a name"]),
+        ("eye and look at one point", ["draw", KNOT, *out, "--eye", "1,2,3", "--look", "1,2,3"], ["eye and look are the same point"]),
+        ("an eye that is too far away", ["draw", KNOT, *out, "--eye", "1e300,0,0", "--look", "0,0,0"], ["there is no direction from eye to look", "too far apart"]),
+        ("an eye that is too near", ["at", KNOT, "1", "1", "--eye", "1e-200,0,0", "--look", "0,0,0"], ["there is no direction from eye to look"]),
+        ("an eye and a look past the largest number", ["draw", KNOT, *out, "--eye", "1.7e308,0,0", "--look", "-1.7e308,0,0"], ["there is no direction from eye to look"]),
         ("an extension", ["draw", "needs.gltf", *out], [needs, "Blender", "without that"]),
     ]:
         got = held(*words)
@@ -277,10 +392,14 @@ def checks():
     shutil.rmtree(FOLDER, ignore_errors=True)
     FOLDER.mkdir(parents=True)
     yield "a great many nodes in seconds, with the same names", "own", many()
+    yield "a deep chain is drawn in seconds", "own", deep()
     yield "a picture of a texture has at most 16384 pixels on a side", "own", textures()
+    yield "textures take at most 4 GB together", "own", together()
     yield "a scene file is an ordinary file", "own", ordinary()
     yield "a tree holds a million nodes", "own", limit()
     yield "the real reason where check finds none", "own", reasons()
     yield "a time that is no number", "own", numbers()
     yield "an output that was read is refused", "own", outputs()
+    yield "the ending of an output is that of its kind", "own", endings()
+    yield "a scene with nothing to draw", "own", nothing()
     yield "errors are one short line with the real reason", "own", told()

@@ -13,6 +13,15 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     draft.done()
 }
 
+/// Refuses a name that says another kind of file than the one that is written: `ending` is "png" or "mp4". A name without an ending is
+/// fine. A picture may also have one that belongs to no picture or film, since numbered and dated names have dots too.
+pub fn ending(to: &Path, ending: &str) -> Result<(), String> {
+    const OTHERS: [&str; 16] = ["jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "avif", "heic", "exr", "svg", "pdf", "mp4", "mov", "webm", "mkv"];
+    let given = to.extension().map(|e| e.to_string_lossy().to_lowercase()).filter(|_| !to.starts_with("/dev"));
+    let wrong = given.is_some_and(|given| given != ending && (ending == "mp4" || OTHERS.contains(&given.as_str())));
+    if wrong { Err(format!("{} has the ending of another kind of file: give it the ending .{ending}", to.display())) } else { Ok(()) }
+}
+
 /// Refuses an output that is one of the files that were read, whatever name or link it goes by: what was in it would be gone.
 pub fn spare<'a>(to: &Path, read: impl IntoIterator<Item = &'a PathBuf>) -> Result<(), String> {
     let same = |file: &Path| fs::metadata(file).ok().map(|m| (m.dev(), m.ino()));

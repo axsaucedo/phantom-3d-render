@@ -11,3 +11,5 @@
 - 2026-12-25: At a load of 300 to 440 a terminal may answer the first question after more than a second. view now asks the rest when it does, and does not stay with half blocks.
 - 2026-12-26: The thread that draws may be busy for minutes, so whatever has to work always (a key that ends, a signal, the end of the screen) belongs to a thread that only listens. Who puts the screen back is decided by one lock: whoever takes the text writes it.
 - 2026-12-26: An answer of a terminal can break off anywhere. A parser that waits for the end of a string without a limit of time swallows every key after it.
+- 2026-12-26: The numbers of a colour command are also numbers that a colour may have. A search for "8;2;" works until a colour is 8,2,0. A sequence is read from its escape to its last letter.
+- 2026-12-26: The release build aborts on a panic, so nothing that puts the terminal back in a drop runs. A panic hook still does, in the thread that failed, and it can do what the end by a signal does.

@@ -18,7 +18,7 @@ pub struct Tree {
 }
 
 /// The most nodes in a tree. A few short scene files that name each other could ask for more than any memory holds.
-const MOST: usize = 1_000_000;
+pub const MOST: usize = 1_000_000;
 
 #[derive(Clone, Default)]
 pub struct Node {

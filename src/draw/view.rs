@@ -55,15 +55,18 @@ impl View {
 
     /// From a camera node. No scale changes its direction, not even a negative one.
     pub fn of_node(tree: &Tree, globals: &[DMat4], node: usize) -> Option<View> {
-        let turn = tree.turned(node);
+        // First of all, since every node is asked, and how one is turned takes a walk up to its root.
         let camera = tree.nodes[node].camera?;
+        let turn = tree.turned(node);
         Some(View::new(globals[node].w_axis.truncate(), turn * DVec3::NEG_Z, turn * DVec3::Y, camera))
     }
 
     /// `fov` in degrees.
-    pub fn looking(eye: DVec3, target: DVec3, fov: f64) -> Option<View> {
-        let forward = (target - eye).try_normalize()?;
-        Some(View::new(eye, forward, upright(forward), Camera { lens: Lens::Angle(fov.to_radians()), near: 0.001, far: f64::INFINITY }))
+    pub fn looking(eye: DVec3, target: DVec3, fov: f64) -> Result<View, String> {
+        let same = "eye and look are the same point";
+        let none = "there is no direction from eye to look: they are too far apart, or too near for the digits of a number";
+        let forward = (target - eye).try_normalize().ok_or(if eye == target { same } else { none })?;
+        Ok(View::new(eye, forward, upright(forward), Camera { lens: Lens::Angle(fov.to_radians()), near: 0.001, far: f64::INFINITY }))
     }
 
     /// The middle of the box round all that is drawn, and the radius of the ball round that box.

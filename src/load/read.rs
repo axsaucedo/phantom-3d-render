@@ -130,28 +130,43 @@ pub enum Curve {
     Cubic,
 }
 
+/// The numbers in a list that are those of nodes.
+fn numbers(json: &Value, list_of: &Value) -> Vec<usize> {
+    let count = list(json, "nodes").len();
+    list_of.as_array().into_iter().flatten().filter_map(whole).filter(|n| *n < count).collect()
+}
+
+/// The nodes at the top of the scene that is drawn.
+fn top(json: &Value) -> Vec<usize> {
+    if list(json, "scenes").is_empty() {
+        let nodes = list(json, "nodes");
+        let below: HashSet<usize> = nodes.iter().flat_map(|n| numbers(json, &n["children"])).collect();
+        (0..nodes.len()).filter(|i| !below.contains(i)).collect()
+    } else {
+        numbers(json, &json["scenes"][whole(&json["scene"]).unwrap_or(0)]["nodes"])
+    }
+}
+
+/// How many nodes a file brings into a tree: those of its scene, and the `model` above them.
+pub fn count(json: &Value) -> usize {
+    let (nodes, mut open, mut count) = (list(json, "nodes"), top(json), 1);
+    let mut inside = vec![false; nodes.len()];
+    while let Some(i) = open.pop() {
+        if !std::mem::replace(&mut inside[i], true) {
+            count += 1;
+            open.extend(numbers(json, &nodes[i]["children"]));
+        }
+    }
+    count
+}
+
 /// Adds the scene of a file below a new `model` node. Changes nothing if it fails.
 pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> Result<usize, String> {
     let json = &file.json;
     let nodes = list(json, "nodes");
-    let numbers = |value: &Value| -> Vec<usize> { value.as_array().into_iter().flatten().filter_map(whole).filter(|n| *n < nodes.len()).collect() };
-    let scenes = list(json, "scenes");
-    let top = if scenes.is_empty() {
-        let below: HashSet<usize> = nodes.iter().flat_map(|n| numbers(&n["children"])).collect();
-        (0..nodes.len()).filter(|i| !below.contains(i)).collect()
-    } else {
-        numbers(&json["scenes"][whole(&json["scene"]).unwrap_or(0)]["nodes"])
-    };
     // Only if all of them would be too many it counts which are in the scene.
     if tree.room(nodes.len() + 1).is_err() {
-        let (mut inside, mut open, mut count) = (vec![false; nodes.len()], top.clone(), 1);
-        while let Some(i) = open.pop() {
-            if !std::mem::replace(&mut inside[i], true) {
-                count += 1;
-                open.extend(numbers(&nodes[i]["children"]));
-            }
-        }
-        tree.room(count)?;
+        tree.room(count(json))?;
     }
 
     let pictures: Vec<Option<Arc<Picture>>> = (0..list(json, "images").len()).map(|i| Some(Arc::new(Picture::new(i, file.image(i)?.to_vec())))).collect();
@@ -184,7 +199,7 @@ pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> R
 
     // Where each node of the file is in the tree. One that is there already is not added again, so a loop ends.
     let mut placed = vec![None; nodes.len()];
-    let mut open = vec![(model, top)];
+    let mut open = vec![(model, top(json))];
     while let Some((above, children)) = open.pop() {
         let mut taken = HashSet::new();
         let mut last = HashMap::new();
@@ -207,7 +222,7 @@ pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> R
             };
             let number = tree.add(Some(above), node);
             placed[i] = Some(number);
-            open.push((number, numbers(&from["children"])));
+            open.push((number, numbers(json, &from["children"])));
         }
     }
 

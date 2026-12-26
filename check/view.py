@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+import light
 from film import street
 from look import COLOUR, NEON, PLAIN, mixed
 from tool import ROOT, ASSETS, CLEAN, E3D, TMP, Made, ask, run, usage
@@ -411,6 +412,8 @@ def outside():
 
 CAMERA = (4, 2.5, 6), (0, 1, 0)
 SEEN = ["--eye", "4,2.5,6", "--look", "0,1,0"]
+# As linear light. It is 8,2,0 on the screen, whose command is "48;2;8;2;0".
+DARK = "0.002428,0.000607,0"
 
 
 @contextlib.contextmanager
@@ -761,7 +764,8 @@ def ending():
 
     # In the middle of a picture that takes long: no picture comes between the key or the signal and the end.
     for name in ("q", "\x03", "TERM", "INT", "HUP", "USR1"):
-        t = view(DEEP, "--smooth", "16", size=(100, 320))
+        # On a quiet machine the usual size is done in 3 s, which is about when the key comes.
+        t = view(DEEP, "--smooth", "16", "--size", "1280x800", size=(100, 320))
         t.listen(20, lambda: b"\x1b[?1049h" in t.got)
         t.listen(2.5)
         count, pressed = len(t.pictures), time.time()
@@ -823,6 +827,25 @@ def ending():
         t.ended()
     yield "and both leave nothing", clean_end(first, 0, sorted(others))
     first.close(), second.close()
+
+
+def panics():
+    """A fault in the program itself, in the thread of the scene, in one that draws and in one that listens. Only the build of `make faults` has them, so faults.py asks for this."""
+    for fault, where in (("panic_scene", "of the scene"), ("panic_drawing", "that draws"), ("panic_key", "that listens")):
+        for how in ("file", "stream", "cells"):
+            t = view(MAN, "--play", "0", "--pictures", how, env={"E3D_FAULT": fault})
+            made = t.listen(10, lambda: bool(folders())) if how == "file" else True
+            if fault == "panic_key":
+                t.listen(1.5)
+                t.key("right")
+            t.listen(20)
+            after = COLOUR.sub("", t.got.decode(errors="replace").split("\x1b[?1049l")[-1]).replace("\r", "")
+            wrong = clean_end(t, 1) or (None if t.screen().modes.get(2026) is False else "the screen is still held")
+            wrong = wrong or (None if after.count("\n") == 1 and "\x1b" not in after and "a fault in e3d itself" in after and "src/" in after else repr(after[:300]))
+            yield f"in the thread {where}, with {how}", wrong or (None if made else "there were no files to remove")
+            if t.code is None:
+                t.ended(0)
+            t.close()
 
 
 def stopping():
@@ -922,16 +945,29 @@ def ways():
         yield f"{name}: and q", quit(t)
         t.close()
     # screen gives no name, and lets the terminal outside say yes to pictures that it cannot show.
-    t = view(TRUCK, says="plain", env={"TERM": "screen"}, size=(24, 70))
-    t.listen(20, lambda: HALF.encode() in t.got)
-    t.listen(0.5)
-    want = np.frombuffer(drawn(TRUCK, (70, 46), "")[0], np.uint8).reshape(-1, 3).astype(int)
-    table = np.array(PALETTE[16:])
-    best = ((want[:, None] - table) ** 2).sum(-1).min(1)
-    got = np.frombuffer(halves(t.screen(), 23, 70), np.uint8).reshape(-1, 3).astype(int)
-    yield "in screen each colour is the nearest of the 256", None if got.shape == want.shape and (((got - want) ** 2).sum(-1) == best).all() and b"8;2;" not in t.got else "another one"
-    yield "in screen: and q", quit(t)
-    t.close()
+    # The numbers that stand in a colour command itself are also colours: 38 and 48 say which one it is, 2 and 8 come with them.
+    numbers = [[(a, b, c) for a in (2, 8, 38, 48) for b in (2, 8, 38, 48)] for c in (2, 8, 38, 48)]
+    square = Made([{"mesh": 0}], textures=[{"source": 0, "sampler": 0}], samplers=[{"magFilter": 9728}], extensionsUsed=["KHR_materials_unlit"])
+    square.json["materials"] = [{"extensions": {"KHR_materials_unlit": {}}, "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]
+    square.json["images"] = [{"bufferView": square.view(light.png(np.array(numbers, np.uint8))), "mimeType": "image/png"}]
+    square.mesh([[-2, -1, 0], [2, -1, 0], [2, 1, 0], [-2, 1, 0]], [[0, 1, 2], [0, 2, 3]], TEXCOORD_0=square.add([[0, 1], [1, 1], [1, 0], [0, 0]], "VEC2"))
+    for name, scene, how in (
+        ("in screen", TRUCK, {}),
+        ("in screen on a ground of 8,2,0", TRUCK, {"background": DARK}),
+        ("in screen with 2, 8, 38 and 48 everywhere", square.save("numbers"), {"eye": "0,0,3", "look": "0,0,0"}),
+    ):
+        t = view(scene, *(word for k, v in how.items() for word in (f"--{k}", v)), says="plain", env={"TERM": "screen", "STY": "1.x"}, size=(24, 70))
+        t.listen(20, lambda: HALF.encode() in t.got)
+        t.listen(0.5)
+        want = np.frombuffer(drawn(scene, (70, 46), " ".join(f"{k}={v}" for k, v in how.items()))[0], np.uint8).reshape(-1, 3).astype(int)
+        table = np.array(PALETTE[16:])
+        best = ((want[:, None] - table) ** 2).sum(-1).min(1)
+        got = np.frombuffer(halves(t.screen(), 23, 70), np.uint8).reshape(-1, 3).astype(int)
+        yield f"{name} each colour is the nearest of the 256", None if got.shape == want.shape and (((got - want) ** 2).sum(-1) == best).all() and b"8;2;" not in t.got else f"another one: {t.got[-200:]!r}"
+        yield f"{name}: and q", quit(t)
+        t.close()
+    missing = {tuple(c) for row in numbers for c in row} - set(map(tuple, want.tolist()))
+    yield "all these colours are in that picture", None if not missing else f"{missing}"
     for name, args in {"no such way": ["--pictures", "sixel"], "no way": ["--pictures"], "a rest before now": ["--rest", "-1"], "a rest of words": ["--rest", "soon"]}.items():
         out = run("view", TRUCK, *args)
         yield name, None if out.returncode == 1 and args[0][2:] in out.stderr and "terminal" not in out.stderr and out.stderr.count("\n") == 1 else f"exit {out.returncode}: {out.stderr}"
@@ -1205,21 +1241,22 @@ def in_screen():
     conf = FOLDER / "screenrc"
     conf.write_text("startup_message off\ndefutf8 on\n")
     env = CLEAN | {"SCREENDIR": str(place), "TMPDIR": str(files), "LANG": "en_US.UTF-8"}
-    t = Terminal("/usr/bin/screen", "-U", "-c", conf, "-S", "e3d", E3D, "view", TRUCK, *SEEN, "--threads", "2", env=env, size=(24, 70))
-    t.listen(30, lambda: t.got.decode(errors="replace").count(HALF) >= 23 * 70)
-    t.listen(1)
-    screen = t.screen()
-    rows = [screen.row(y) for y in range(24)]
-    # screen draws the last cell of a row only with the next one.
-    filled = sum(set(row[:69]) == {HALF} for row in rows[:23])
-    yield "half blocks fill it, with the line below, and no picture command comes through", None if filled == 23 and "cells" in rows[23] and "quit" in rows[23] and b"_G" not in t.got else f"{filled} rows, {rows[23]!r}"
-    t.key("q")
-    t.listen(20)
-    yield "q ends it, and screen with it", None if t.code is not None and not folders() else f"{t.code}, {folders()}"
-    if t.code is None:
-        subprocess.run(["/usr/bin/screen", "-S", "e3d", "-X", "quit"], env=env, capture_output=True, timeout=20)
-        t.ended()
-    t.close()
+    for name, more in (("", []), ("on a ground of 8,2,0 ", ["--background", DARK])):
+        t = Terminal("/usr/bin/screen", "-U", "-c", conf, "-S", "e3d", E3D, "view", TRUCK, *SEEN, *more, "--threads", "2", env=env, size=(24, 70))
+        t.listen(30, lambda: t.got.decode(errors="replace").count(HALF) >= 23 * 70)
+        t.listen(1)
+        screen = t.screen()
+        rows = [screen.row(y) for y in range(24)]
+        # screen draws the last cell of a row only with the next one.
+        filled = sum(set(row[:69]) == {HALF} for row in rows[:23])
+        yield f"{name}half blocks fill it, with the line below, and no picture command comes through", None if filled == 23 and "cells" in rows[23] and "quit" in rows[23] and b"_G" not in t.got else f"{filled} rows, {rows[23]!r}"
+        t.key("q")
+        t.listen(20)
+        yield f"{name}q ends it, and screen with it", None if t.code is not None and not folders() else f"{t.code}, {folders()}"
+        if t.code is None:
+            subprocess.run(["/usr/bin/screen", "-S", "e3d", "-X", "quit"], env=env, capture_output=True, timeout=20)
+            t.ended()
+        t.close()
 
 
 def refused():

@@ -220,6 +220,7 @@ fn show(pane: &mut Pane, mut stage: Stage, name: &str, look: Look) -> Result<(),
         let wanted = Some((stage.options.turned, at));
         if room && (last != wanted || crate::fault("view_rest")) {
             let pixels = stage.picture()?;
+            assert!(!(crate::fault("panic_scene") && at > 0.5), "planted");
             picture = pane.picture(&stage.options, &pixels)?;
             last = wanted;
         } else {

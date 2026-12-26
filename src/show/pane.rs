@@ -1,6 +1,6 @@
 //! The terminal while the scene is in it: what is sent to it, what it says, and how it is left.
 
-use super::look::{Rgb, STTY};
+use super::look::{Rgb, STTY, fail};
 use super::map::Shared;
 use crate::scene::commands::Options;
 use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGSTOP, SIGTERM, SIGTSTP, SIGUSR1, SIGWINCH};
@@ -204,6 +204,15 @@ fn restore(before: &str) {
 /// for a terminal that does not read.
 fn end(signal: Option<i32>, before: &str, cut: &AtomicBool) {
     std::thread::sleep(SOON);
+    give_back(before, cut, END - SOON);
+    match signal {
+        Some(signal) => drop(emulate_default_handler(signal)),
+        None => std::process::exit(0),
+    }
+}
+
+/// Gives the terminal back and removes the files, from beside the scene. Whoever has begun to already is given `time` for it.
+fn give_back(before: &str, cut: &AtomicBool, time: Duration) {
     let text = back().take();
     if let Some(text) = text {
         cut.store(true, SeqCst);
@@ -216,16 +225,24 @@ fn end(signal: Option<i32>, before: &str, cut: &AtomicBool) {
         });
         let _ = told.recv_timeout(PATIENCE / 2);
     } else {
-        std::thread::sleep(END - SOON);
+        std::thread::sleep(time);
     }
     restore(before);
     if let Some(folder) = LEFT.lock().unwrap_or_else(|e| e.into_inner()).take() {
         clear(&folder);
     }
-    match signal {
-        Some(signal) => drop(emulate_default_handler(signal)),
-        None => std::process::exit(0),
-    }
+}
+
+/// Lets no fault of the program itself leave the terminal as it is. Nothing is dropped after a panic, since the program ends without going back up.
+fn guard(before: &str, cut: &Arc<AtomicBool>) {
+    let (before, cut, first) = (before.to_string(), cut.clone(), Mutex::new(()));
+    std::panic::set_hook(Box::new(move |fault| {
+        // Several threads that draw may fail together. The first ends the program, and the others wait here for that.
+        let _first = first.lock();
+        give_back(&before, &cut, PATIENCE);
+        fail(false, &format!("a fault in e3d itself: {}", fault.to_string().replace('\n', " ")));
+        std::process::exit(1);
+    }));
 }
 
 /// Columns and rows of the terminal.
@@ -428,6 +445,7 @@ impl Pane {
         };
         *back() = Some(String::new());
         pane.remember();
+        guard(&pane.before, &pane.cut);
         stty(&["raw", "-echo"]).ok_or("view cannot set the terminal")?;
         // The last question is one that every terminal answers, so nobody waits long for one that does not know the others.
         pane.screen = std::env::var_os("TERM").is_some_and(|t| t.to_string_lossy().starts_with("screen"));
@@ -851,6 +869,7 @@ fn understand(typed: &Receiver<Vec<u8>>, hear: &Sender<Heard>, before: &str, cut
         }
         let long = held.len();
         while let Some(said) = said(&mut held) {
+            assert!(!(crate::fault("panic_key") && matches!(said, Said::Turn(_))), "planted");
             if let Said::Quit = said {
                 let (before, cut) = (before.to_string(), cut.clone());
                 std::thread::spawn(move || end(None, &before, &cut));
@@ -923,15 +942,22 @@ fn base64(bytes: &[u8]) -> String {
 
 /// The same text with each colour as the nearest of the 256 that screen knows.
 fn few(text: &str) -> String {
-    let mut parts = text.split("8;2;");
+    let mut parts = text.split("\x1b[");
     let mut out = parts.next().unwrap_or_default().to_string();
     for part in parts {
-        let end = part.bytes().enumerate().filter(|(_, b)| !b.is_ascii_digit()).nth(2).map_or(part.len(), |(i, _)| i);
-        let colour: Vec<u8> = part[..end].split(';').filter_map(|n| n.parse().ok()).collect();
-        match <Rgb>::try_from(colour) {
-            Ok(colour) => out += &format!("8;5;{}{}", nearest(colour), &part[end..]),
-            Err(_) => out += &format!("8;2;{part}"),
+        let (numbers, rest) = part.split_at(part.find(|c: char| !c.is_ascii_digit() && c != ';').unwrap_or(part.len()));
+        let (numbers, mut kept) = (numbers.split(';').collect::<Vec<_>>(), vec![]);
+        let mut left = &numbers[..];
+        // From the front, since the numbers of a colour may be 38 and 2 themselves.
+        while let [first, more @ ..] = left {
+            left = more;
+            kept.push(first.to_string());
+            if let ("38" | "48", ["2", r, g, b, more @ ..], true) = (*first, more, rest.starts_with('m')) {
+                kept.push(format!("5;{}", nearest([r, g, b].map(|n| n.parse().unwrap_or(0)))));
+                left = more;
+            }
         }
+        out += &format!("\x1b[{}{rest}", kept.join(";"));
     }
     out
 }
