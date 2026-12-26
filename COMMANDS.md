@@ -54,7 +54,7 @@ For `draw`, `raw`, `at`, `film` and `view`:
 
 A camera node gives its place and its direction. Scale above it moves it and changes nothing else.
 
-The view that fits the scene has a fov of 45. It looks at the middle of the box round all that is drawn, in the pose shown, from the direction 0.5,0.4,1, at the distance where the ball round that box just touches the nearer edges of the picture. If nothing is drawn, the box is the point 0,0,0 with a ball of 1 metre.
+The view that fits the scene has a fov of 45. It looks at the middle of the box round all that is drawn, in the pose shown, from the direction 0.5,0.4,1, at the distance where the ball round that box just touches the nearer edges of the picture. If nothing is drawn, the box is the point 0,0,0 with a ball of 1 metre. `draw`, `raw` and `film` then do what was asked and add one line on stderr, that the scene has nothing to draw.
 
 A scene with no light in it gets a sun of 3 lux that shines the way the camera looks.
 

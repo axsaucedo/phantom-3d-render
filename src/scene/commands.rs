@@ -239,6 +239,11 @@ pub fn open(path: &Path) -> Result<File, String> {
     Ok(file)
 }
 
+/// Has the tree no triangle at all?
+pub fn empty(tree: &Tree) -> bool {
+    tree.nodes.iter().flat_map(|n| &n.mesh).flat_map(|m| &m.parts).all(|p| p.triangles.is_empty())
+}
+
 /// Refuses a scene whose textures take too much memory, as far as these names of `raw`, or a picture, may need them.
 fn room(tree: &Tree, options: &Options, show: Option<&[String]>) -> Result<(), String> {
     let parts = tree.nodes.iter().flat_map(|n| &n.mesh).flat_map(|m| &m.parts);

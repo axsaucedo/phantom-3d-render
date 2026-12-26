@@ -296,6 +296,28 @@ def outputs():
     yield "save onto the scene that was opened", None if got[1].splitlines() == ['{"ok":true}'] * 4 and '"path":"z"' in again[1] and '"path":"i/k' in again[1] else f"{got} {again[1][-200:]}"
 
 
+def nothing():
+    """A picture of nothing is what was asked for, and somebody may wonder about it."""
+    small, said = ["--size", "32x32"], "has nothing to draw"
+    (FOLDER / "nothing.scene").write_text("add a node\nadd l lamp pos=0,1,0\n")
+    glb("bare", [{}])
+    points = Made([{"mesh": 0}])
+    points.mesh([[0, 0, 0], [1, 0, 0], [0, 1, 0]], [[0, 1, 2]])
+    points.json["meshes"][0]["primitives"][0]["mode"] = 0
+    for name in ("nothing.scene", "bare.glb", points.save("points-only", FOLDER).name):
+        for words in (["draw", name, "-o", "nothing.png"], ["raw", name, "-o", "nothing", "--show", "depth"], ["film", name, "-o", "nothing.mp4", "--seconds", "0.1"]):
+            got = held(*words, *small)
+            yield f"{words[0]} {name}", None if got[:2] == (0, '{"ok":true}\n') and got[2].count("\n") == 1 and name in got[2] and said in got[2] else f"{got}"
+    rows = Image.open(FOLDER / "nothing.png").convert("RGB")
+    yield "the picture is the ground alone", None if all(rows.crop((0, y, 32, y + 1)).getcolors() == [(32, rows.getpixel((0, y)))] for y in range(32)) else "something is in it"
+    got = held("draw", KNOT, "-o", "nothing.png", *small)
+    yield "a scene with something in it", None if got[:3] == (0, '{"ok":true}\n', "") else f"{got}"
+    got = held("draw", "nothing.scene", "-o", "none/nothing.png", *small)
+    yield "one line and no more if it fails", refused(got, "cannot write")
+    text, code = terminal("draw", FOLDER / "nothing.scene", "-o", FOLDER / "nothing.png", *small)
+    yield "in a terminal it has the mark of a warning", None if code == 0 and text.count("\n") == 2 and "▲" in text and said in text else repr(text)
+
+
 def told():
     """One short line that names the reason, with nothing in it that turns a terminal round."""
     (FOLDER / "bin").mkdir(exist_ok=True)
@@ -352,4 +374,5 @@ def checks():
     yield "the real reason where check finds none", "own", reasons()
     yield "a time that is no number", "own", numbers()
     yield "an output that was read is refused", "own", outputs()
+    yield "a scene with nothing to draw", "own", nothing()
     yield "errors are one short line with the real reason", "own", told()

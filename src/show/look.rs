@@ -182,10 +182,15 @@ pub fn me() -> &'static str {
 
 /// Says on stderr, in one line, why a command failed.
 pub fn fail(json: bool, why: &str) {
-    let why = &short(why);
+    tell(json, State::Error, why);
+}
+
+/// Says something on stderr, in one line with the mark of a state.
+pub fn tell(json: bool, state: State, what: &str) {
+    let what = &short(what);
     match Look::new(json, std::io::stderr().is_terminal()) {
-        Look::Plain => eprintln!("{}: {}", me(), clean(why)),
-        look => eprintln!("  {} {}", look.mark(State::Error), look.paint(BRIGHT, &clean(why))),
+        Look::Plain => eprintln!("{}: {}", me(), clean(what)),
+        look => eprintln!("  {} {}", look.mark(state), look.paint(BRIGHT, &clean(what))),
     }
 }
 

@@ -4,7 +4,7 @@ use crate::help;
 use crate::load::{check::check, open};
 use crate::scene::commands::{self, Options};
 use crate::scene::{tree::Tree, world::World};
-use crate::show::look::{BRIGHT, DIM, Look, State, clean, fail, me};
+use crate::show::look::{BRIGHT, DIM, Look, State, clean, fail, me, tell};
 use crate::show::report::{self, count};
 use crate::show::{compare, film, stage::Stage, view};
 use serde_json::Value;
@@ -42,7 +42,7 @@ pub fn main() -> ExitCode {
             Ok(true)
         }
         "check" => check_files(look, &args[1..]),
-        "draw" | "raw" | "at" | "tree" | "run" | "film" | "view" => scene(look, command, &args[1..]),
+        "draw" | "raw" | "at" | "tree" | "run" | "film" | "view" => scene(look, json, command, &args[1..]),
         "compare" => compare(look, &args[1..]),
         name => nothing(name),
     };
@@ -64,7 +64,7 @@ fn say(line: &str) {
 }
 
 /// The commands that need a scene.
-fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
+fn scene(look: Look, json: bool, command: &str, args: &[String]) -> Result<bool, String> {
     let (mut names, mut options, mut to) = (vec![], Options::default(), None);
     // It goes first, so that it is never the value of another option, and the rest reads as it does without it.
     let mut args = args.to_vec();
@@ -113,12 +113,19 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
     if let Some(path) = options.camera.as_ref().filter(|_| options.eye.is_none() && options.look.is_none()) {
         camera(world.tree(), path)?;
     }
+    let empty = commands::empty(world.tree());
+    // Told after the answer, since a command that fails says one line and no more.
+    let nothing = || {
+        if empty {
+            tell(json, State::Blocked, &format!("{} has nothing to draw, so there is only the background", names[0]));
+        }
+    };
     if command == "view" {
         let name = Path::new(names[0]).file_stem().unwrap_or_default().to_string_lossy();
         return view::view(Stage::new(world, options)?, &name, look).map(|()| true);
     }
     if command == "film" {
-        return film(look, Stage::new(world, options)?, to);
+        return film(look, Stage::new(world, options)?, to).inspect(|_| nothing());
     }
     let tree = world.tree();
     let rows = match command {
@@ -143,6 +150,9 @@ fn scene(look: Look, command: &str, args: &[String]) -> Result<bool, String> {
         }
     };
     say(&rows.join("\n"));
+    if ["draw", "raw"].contains(&command) {
+        nothing();
+    }
     Ok(true)
 }
 
