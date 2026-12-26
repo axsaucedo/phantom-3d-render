@@ -322,6 +322,10 @@ def told():
         ("a folder without a name", ["raw", KNOT, "-o", "", "--show", "depth"], ["the name to write to is empty"]),
         ("a scene without a name", ["tree", ""], ["is empty"]),
         ("a camera without a name", ["draw", KNOT, *out, "--camera", ""], ["camera takes a name"]),
+        ("eye and look at one point", ["draw", KNOT, *out, "--eye", "1,2,3", "--look", "1,2,3"], ["eye and look are the same point"]),
+        ("an eye that is too far away", ["draw", KNOT, *out, "--eye", "1e300,0,0", "--look", "0,0,0"], ["there is no direction from eye to look", "too far apart"]),
+        ("an eye that is too near", ["at", KNOT, "1", "1", "--eye", "1e-200,0,0", "--look", "0,0,0"], ["there is no direction from eye to look"]),
+        ("an eye and a look past the largest number", ["draw", KNOT, *out, "--eye", "1.7e308,0,0", "--look", "-1.7e308,0,0"], ["there is no direction from eye to look"]),
         ("an extension", ["draw", "needs.gltf", *out], [needs, "Blender", "without that"]),
     ]:
         got = held(*words)

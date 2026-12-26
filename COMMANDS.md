@@ -43,7 +43,7 @@ For `draw`, `raw`, `at`, `film` and `view`:
 |---|---|---|
 | `--size WxH` | 640x400 | Pixels. The size decides the shape of the picture, not the camera's own `aspectRatio` |
 | `--camera PATH` | the first camera in the tree, else a view that fits the whole scene | A camera node, perspective or orthographic. `yfov` or `ymag` sets the height of the picture and the size its width; `xmag` does not count. Nothing is drawn nearer than its `znear` or beyond its `zfar` |
-| `--eye X,Y,Z --look X,Y,Z --fov D` | fov 45 | A camera of your own in place of `--camera`. fov is the whole vertical angle. If it looks straight up or down, the top of the picture is towards -Z. It draws from 1 mm to any distance |
+| `--eye X,Y,Z --look X,Y,Z --fov D` | fov 45 | A camera of your own in place of `--camera`. fov is the whole vertical angle. If it looks straight up or down, the top of the picture is towards -Z. It draws from 1 mm to any distance. The two have to be different points, and near enough to each other that 64 bits hold a direction |
 | `--play NAME --time S` | nothing plays | The pose of an animation at S seconds on the clock of its keys. Before the first key and after the last the pose holds. NAME is a name, the first that fits, or else a number from 0. `--play` alone means time 0 in `draw`, `raw` and `at`, and `--time` alone is an error. Cameras and lamps that the animation moves are moved too |
 | `--ambient N` | 0 if the scene has a light, else 0.3 | Light from all sides: adds N x base colour x occlusion |
 | `--exposure N` | 1 | Multiplies the light before it is clipped |
