@@ -10,3 +10,5 @@
 - 2026-12-26: `cargo install --offline --git` refuses a repository that it has not seen, also a local one, and without --offline it asks crates.io for its index although every crate is there. Once it has the repository, --offline works.
 - 2026-12-26: Cargo writes .cargo_vcs_info.json only in a git repository, so the check of the package is red in a tree without one.
 - 2026-12-26: A script that pastes lines has to know which prompt is the new one. Ours took an old one, typed the next line into view, and waited for 10 minutes.
+- 2026-12-26: A test that parses the whole screen 120 times while view runs does not read its terminal meanwhile. It then looks as if q hangs, and the terminal looks as if it was left broken. Parse once.
+- 2026-12-26: tmux started without the terminfo of Ghostty ends at once for TERM=xterm-ghostty. In a ph pane of our own this did not happen.
