@@ -141,7 +141,8 @@ impl World {
     /// Seconds since the scene was opened.
     pub fn time(&self) -> f64 {
         // Steps of 0.1 do not sum up exactly, and nobody wants to read that.
-        (self.time * 1e12).round() / 1e12
+        let round = (self.time * 1e12).round() / 1e12;
+        if round.is_finite() { round } else { self.time }
     }
 
     /// One line of `e3d run`, answered in one line of JSON. `None` for a blank line or a comment.
@@ -167,8 +168,11 @@ impl World {
 
     /// One frame: animations move, then the frame of every script runs.
     pub fn step(&mut self, seconds: f64) -> Result<(), String> {
-        if !(seconds >= 0.0 && (self.time + seconds).is_finite()) {
+        if !(seconds >= 0.0 && seconds.is_finite()) {
             return Err(format!("step takes seconds from 0, not '{seconds}'"));
+        }
+        if !(self.time + seconds).is_finite() {
+            return Err("after this step the time would be no number any more".into());
         }
         self.log.clear();
         self.time += seconds;

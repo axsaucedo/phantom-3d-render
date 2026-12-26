@@ -2,7 +2,7 @@
 
 Each file is made here and small on the disk. A program that takes more than 1 GB or 20 seconds is ended, and that is a failure.
 """
-import json, os, shutil, struct, subprocess, time, zlib
+import base64, json, os, shutil, struct, subprocess, time, zlib
 from pathlib import Path
 
 from PIL import Image
@@ -167,6 +167,21 @@ def reasons():
         yield name, refused(got, why) or (None if "broken" not in got[2] and "e3d check" not in got[2] and json.loads(checked[1])["errors"] == [] else f"{got[2]}, and check: {checked[1][:300]}")
 
 
+def numbers():
+    """JSON has no word for infinity. A step that would lead there changes nothing."""
+    scene = FOLDER / "spin.scene"
+    scene.write_text("add a node\nadd a/b node pos=1,0,0\nscript a spin speed=1e300\n")
+    lines = ["step 1e308", "tree", "step 1e308", "tree", "step 0", "step 1"]
+    got = held("run", scene, stdin="\n".join(lines) + "\n")
+    told = [line for line in got[1].splitlines() if any(word in line.lower() for word in ("inf", "nan", "null"))]
+    yield "no answer has inf, nan or null", None if got[0] == 0 and len(got[1].splitlines()) == 7 and not told else f"exit {got[0]}: {told}{got[2][:200]}"
+    if told:
+        return
+    first, tree, second, after, *rest = (json.loads(line) for line in got[1].splitlines()[1:])
+    yield "the second step is refused", None if "no number" in second.get("error", "") else f"{second}"
+    yield "and changes nothing", None if "nodes" in tree and tree == after and [first] * 2 == rest and float(first["time"]) == 1e308 else f"{first} then {rest}"
+
+
 def checks():
     shutil.rmtree(FOLDER, ignore_errors=True)
     FOLDER.mkdir(parents=True)
@@ -175,3 +190,4 @@ def checks():
     yield "a scene file is an ordinary file", "own", ordinary()
     yield "a tree holds a million nodes", "own", limit()
     yield "the real reason where check finds none", "own", reasons()
+    yield "a time that is no number", "own", numbers()
