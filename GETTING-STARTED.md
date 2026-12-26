@@ -22,16 +22,17 @@ If the program is not there, `make -C renderer-3d build` makes it in about 40 se
 
 What it is **not** is a full game engine such as Godot or Unity. There is no editor, no physics, no sound and no input for a game. It has the part of such an engine that holds a scene together and draws it.
 
+![The parts of e3d: models and lines of text go into the tree, two renderers draw it, and pictures and data come back to you or an agent](docs/guide/diagram-parts.png)
+
 ```mermaid
-flowchart LR
+flowchart TD
     author["You, a script or an agent"]
     models["Models<br/>glTF files, made elsewhere"]
     text["A scene<br/>lines of text"]
     tree["The tree<br/>everything in the scene, and what moves it"]
     cpu["Renderer 1<br/>on the processor, the reference"]
     gpu["Renderer 2<br/>on the graphics card, fast"]
-    out["Pane, PNG, film"]
-    data["Numbers and names, as JSON"]
+    out["What comes back<br/>pane, PNG, film,<br/>numbers and names as JSON"]
     author -->|writes| text
     models --> tree
     text --> tree
@@ -39,10 +40,7 @@ flowchart LR
     tree --> gpu
     cpu --> out
     gpu --> out
-    cpu --> data
-    gpu --> data
-    data -->|what is where| author
-    out -->|how it looks| author
+    out -->|how it looks, what is where| author
 ```
 
 **It is written in Rust,** about 9,200 lines. Ours are the reading of models, the tree, both renderers, the light, the animation and the way into the terminal. Borrowed are small tools: vector maths, JSON, PNG and JPEG, sharing work among cores, and the bare connection to Apple's graphics card. ffmpeg, a separate program, packs the films.
@@ -160,6 +158,8 @@ The numbers are places in the world. The lamp has 3 as its height: 1 from `room`
 
 ### How an agent does it
 
+![How an agent works with e3d run: it sends a line and gets an answer, asks for data, draws a picture, looks at it, and saves](docs/guide/diagram-agent.png)
+
 ```mermaid
 sequenceDiagram
     participant A as Agent
@@ -221,6 +221,8 @@ save   {'ok': True}
 ## 5. How its work is verified
 
 There are two questions, and only the first has a strong answer today. Is **e3d** right? And is **a scene** that somebody builds with it right?
+
+![How a change to e3d is checked, step by step, and beside it how a scene is checked, which ends with somebody looking](docs/guide/diagram-checks.png)
 
 ```mermaid
 flowchart TD
