@@ -138,6 +138,14 @@ impl Metal {
         Ok(out)
     }
 
+    /// So many numbers that the GPU can read, written by `fill`.
+    pub fn words(&self, count: usize, fill: impl FnOnce(&mut [u32])) -> Result<Buffer, String> {
+        let out = room(&self.device, count * 4)?;
+        // SAFETY: the buffer is new, so nobody else knows it, it starts at a page and is long enough, and all bits are good numbers.
+        fill(unsafe { std::slice::from_raw_parts_mut(out.contents().as_ptr().cast(), count) });
+        Ok(out)
+    }
+
     /// `out` is how many numbers a kernel writes for each sample at most, and `marks` how many things it may mark. With `layers` there is room for those.
     pub fn target(&self, [width, height]: [usize; 2], out: usize, marks: usize, layers: bool) -> Result<Target, String> {
         // Rows of a texture in a buffer start at a multiple of 256 bytes.

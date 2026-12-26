@@ -74,7 +74,36 @@ def many():
             yield f"tree {name}", None if found and found == wants and got[3] < 8 else f"exit {got[0]} after {got[3]:.1f} s, {len(found)} nodes: {got[2][:200]}"
 
 
+def texture(name, picture):
+    """A square with this picture on it, as the data of a file."""
+    made = Made([{"mesh": 0}], materials=[{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}], textures=[{"source": 0}])
+    made.json["images"] = [{"bufferView": made.view(picture), "mimeType": "image/jpeg" if picture[:2] == b"\xff\xd8" else "image/png"}]
+    made.mesh([[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]], [[0, 1, 2], [0, 2, 3]], TEXCOORD_0=made.add([[0, 0], [1, 0], [1, 1], [0, 1]], "VEC2"))
+    return made.save(name, FOLDER)
+
+
+def textures():
+    """The size of a picture is in its head, so a short file can claim any."""
+    packed = {}
+    for kind, sizes in {"PNG": [(16384, 1), (16385, 1), (1, 16385)], "JPEG": [(16384, 8), (16385, 8), (8, 16385)]}.items():
+        for size in sizes:
+            Image.new("RGB", size, (90, 160, 220)).save(FOLDER / "side", kind)
+            packed[f"{kind} {size[0]}x{size[1]}"] = (FOLDER / "side").read_bytes()
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    for side in (30_000, 1_000_000):
+        packed[f"PNG {side}x{side}"] = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"")) + chunk(b"IEND", b"")
+    for name, picture in packed.items():
+        file, good = texture(name.replace(" ", "-"), picture), name in ("PNG 16384x1", "JPEG 16384x8")
+        got = held("draw", file, "-o", "side.png", "--size", "32x32")
+        said = f"it has {name.split()[1]} pixels, and a texture has at most 16384 on a side"
+        yield f"draw {name}", (None if got[0] == 0 else f"exit {got[0]}: {got[2][:300]}") if good else refused(got, "image 0 ", said)
+        if not good:
+            free = [held("check", file), held("tree", file), held("raw", file, "-o", "raw", "--show", "depth", "--size", "32x32")]
+            yield f"check, tree and raw --show depth do not need {name}", None if all(g[0] == 0 for g in free) else f"{[(g[0], g[2][:100]) for g in free]}"
+
+
 def checks():
     shutil.rmtree(FOLDER, ignore_errors=True)
     FOLDER.mkdir(parents=True)
     yield "a great many nodes in seconds, with the same names", "own", many()
+    yield "a picture of a texture has at most 16384 pixels on a side", "own", textures()
