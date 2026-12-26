@@ -1,6 +1,6 @@
 # Getting started with e3d
 
-**A fresh reader who built nothing here last got through this guide on 2026-12-26,** every command, in a clean state. It saw the pictures that `view` sends in a ph of its own, through a script that played the window. It could not see a real Ghostty window, whether the motion feels smooth, the windows that `open` brings up, ssh, a model from outside, or the checks that section 6 speaks of.
+**A fresh reader who built nothing here last got through this guide on 2026-12-26,** every command except the `open` lines, in a clean state. It saw the pictures that `view` sends in a ph of its own, through a script that played the window. It could not see a real Ghostty window, whether the motion feels smooth, ssh, a model from outside, or the checks that section 6 speaks of.
 
 1. [What it is](#1-what-it-is)
 2. [How it fits together](#2-how-it-fits-together)
