@@ -162,10 +162,7 @@ impl Options {
     fn view(&self, tree: &Tree, globals: &[DMat4], shapes: &Shapes) -> Result<View, String> {
         match (self.eye, self.look) {
             (Some(_), Some(_)) if self.camera.is_some() => return Err("a camera of your own, with eye and look, takes the place of camera: give one of them".into()),
-            (Some(eye), Some(look)) => return View::looking(eye, look, self.fov.unwrap_or(45.0)).ok_or_else(|| {
-                    let why = if eye == look { "eye and look are the same point" } else { "there is no direction from eye to look: they are too far apart, or too near for the digits of a number" };
-                    why.into()
-                }),
+            (Some(eye), Some(look)) => return View::looking(eye, look, self.fov.unwrap_or(45.0)),
             (None, None) if self.fov.is_some() => return Err("fov belongs to a camera of your own: give eye and look too".into()),
             (None, None) => {}
             _ => return Err("a camera of your own needs both eye and look".into()),

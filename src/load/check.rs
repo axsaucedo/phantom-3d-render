@@ -4,8 +4,8 @@
 //! images, cameras and lights, `check_mesh.rs` the meshes, and `check_node.rs` the nodes, skins and animations.
 
 use super::check_mesh::bound;
-use super::read::count;
 use super::open::{Elements, File, Issue, Opened, list, open, shape, size, stride, whole};
+use super::read::count;
 use super::schema::{escape, int, number, used, walk};
 use crate::scene::tree::MOST;
 use serde_json::Value;

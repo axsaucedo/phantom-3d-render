@@ -56,7 +56,7 @@ pub struct Hit {
 fn view(tree: &Tree, shapes: &Shapes, asked: &Asked, size: DVec2) -> Result<View, String> {
     let globals = tree.globals();
     if let (Some(eye), Some(look)) = (asked.three("eye"), asked.three("look")) {
-        return View::looking(eye, look, asked.number("fov").unwrap_or(45.0)).ok_or("eye and look are the same point".into());
+        return View::looking(eye, look, asked.number("fov").unwrap_or(45.0));
     }
     if let Some(path) = asked.get("camera") {
         return tree.find(path).and_then(|node| View::of_node(tree, &globals, node)).ok_or(format!("no camera {path}"));

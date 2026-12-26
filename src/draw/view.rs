@@ -62,9 +62,11 @@ impl View {
     }
 
     /// `fov` in degrees.
-    pub fn looking(eye: DVec3, target: DVec3, fov: f64) -> Option<View> {
-        let forward = (target - eye).try_normalize()?;
-        Some(View::new(eye, forward, upright(forward), Camera { lens: Lens::Angle(fov.to_radians()), near: 0.001, far: f64::INFINITY }))
+    pub fn looking(eye: DVec3, target: DVec3, fov: f64) -> Result<View, String> {
+        let same = "eye and look are the same point";
+        let none = "there is no direction from eye to look: they are too far apart, or too near for the digits of a number";
+        let forward = (target - eye).try_normalize().ok_or(if eye == target { same } else { none })?;
+        Ok(View::new(eye, forward, upright(forward), Camera { lens: Lens::Angle(fov.to_radians()), near: 0.001, far: f64::INFINITY }))
     }
 
     /// The middle of the box round all that is drawn, and the radius of the ball round that box.
