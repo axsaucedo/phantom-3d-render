@@ -10,15 +10,18 @@ use crate::scene::file::{carried, new, pairs, quote, relative, set, words, writt
 use crate::scene::tree::{Place, Tree, degrees_of, turn_of};
 use crate::scripts::{self, Me, Script};
 use crate::show::files;
+use crate::show::look::short;
 use glam::{DMat3, DMat4, DQuat, DVec3, DVec4};
 use serde_json::Value;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Default)]
 pub struct World {
     tree: Tree,
+    /// The scene file that all began with, onto which it may be saved.
+    opened: Option<PathBuf>,
     /// What the tree does not know about its nodes, by the same numbers.
     lives: Vec<Life>,
     /// Seconds since the scene was opened.
@@ -123,6 +126,7 @@ impl World {
             world.add(&["add".into(), stem.into(), "model".into(), format!("file={name}")], &Arc::default())?;
         } else {
             world.read(path, None, &Origin::default())?;
+            world.opened = path.canonicalize().ok();
         }
         world.pass(|w| w.enter(&w.tree.roots.clone()));
         Ok(world)
@@ -141,7 +145,8 @@ impl World {
     /// Seconds since the scene was opened.
     pub fn time(&self) -> f64 {
         // Steps of 0.1 do not sum up exactly, and nobody wants to read that.
-        (self.time * 1e12).round() / 1e12
+        let round = (self.time * 1e12).round() / 1e12;
+        if round.is_finite() { round } else { self.time }
     }
 
     /// One line of `e3d run`, answered in one line of JSON. `None` for a blank line or a comment.
@@ -167,8 +172,11 @@ impl World {
 
     /// One frame: animations move, then the frame of every script runs.
     pub fn step(&mut self, seconds: f64) -> Result<(), String> {
-        if !(seconds >= 0.0 && (self.time + seconds).is_finite()) {
+        if !(seconds >= 0.0 && seconds.is_finite()) {
             return Err(format!("step takes seconds from 0, not '{seconds}'"));
+        }
+        if !(self.time + seconds).is_finite() {
+            return Err("after this step the time would be no number any more".into());
         }
         self.log.clear();
         self.time += seconds;
@@ -292,7 +300,7 @@ impl World {
 
     /// The node of a path. In a scene file paths start below its model. What a script asks for may also start at the roots.
     fn find(&self, path: &str, origin: &Origin) -> Result<usize, String> {
-        self.tree.find_from(origin.top, path).or_else(|| self.tree.find(path)).ok_or(format!("no node {path}"))
+        self.tree.find_from(origin.top, path).or_else(|| self.tree.find(path)).ok_or_else(|| format!("no node {}", if path.is_empty() { "''" } else { path }))
     }
 
     /// Adds a node, and for a model all that is in its file. Nothing has entered yet.
@@ -310,16 +318,19 @@ impl World {
         let mut keys = pairs(keys)?;
         let file = keys.iter().position(|(k, _)| k == "file" && kind == "model").map(|k| keys.remove(k).1);
         set(&mut node, &mut life.degrees, &keys)?;
+        self.tree.room(1)?;
         if kind != "model" {
             let number = self.tree.add(parent, node);
             self.lives.push(life);
             return Ok(number);
         }
-        let given = file.ok_or("a model needs file=, a glTF file or a scene file")?;
+        let given = file.filter(|f| !f.is_empty()).ok_or("a model needs file=, a glTF file or a scene file")?;
         let file = found(&given, origin);
         life.file = Some((file.clone(), Path::new(&given).is_absolute()));
         let number = if is_gltf(&file) {
-            let number = read::add(&mut self.tree, parent, name, &commands::open(&file)?).map_err(|why| format!("{given} is broken: {why}"))?;
+            let opened = commands::open(&file)?;
+            let number = read::add(&mut self.tree, parent, name, &opened).map_err(|why| format!("{given}: {why}"))?;
+            self.tree.files.extend(opened.read);
             self.tree.nodes[number].place = node.place;
             self.lives.push(life);
             self.lives.resize_with(self.tree.nodes.len(), Life::default);
@@ -347,14 +358,18 @@ impl World {
     /// Reads the lines of a scene file, below a model or at the roots. Nothing has entered yet.
     fn read(&mut self, file: &Path, top: Option<usize>, above: &Origin) -> Result<(), String> {
         let name = file.display();
+        let said = text(file)?;
         let whole = file.canonicalize().map_err(|e| format!("cannot read {name}: {e}"))?;
         if above.files.contains(&whole) {
             return Err(format!("{name} contains itself"));
         }
-        let text = std::fs::read_to_string(file).map_err(|e| format!("cannot read {name}: {e}"))?;
+        if above.files.is_empty() {
+            self.tree.room(count(file, &mut HashMap::new())).map_err(|why| format!("{name}: {why}"))?;
+        }
+        self.tree.files.insert(whole.clone());
         let files = above.files.iter().cloned().chain([whole]).collect();
         let origin = Arc::new(Origin { folder: file.parent().unwrap_or(Path::new("")).into(), files, top });
-        for (number, line) in text.trim_start_matches('\u{feff}').split('\n').enumerate() {
+        for (number, line) in said.trim_start_matches('\u{feff}').split('\n').enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;
@@ -533,7 +548,7 @@ impl World {
         let among = parent.map_or(&self.tree.roots, |p| &self.tree.nodes[p].children);
         let there = || parent.map_or("the scene".into(), |p| self.tree.path(p));
         if among.iter().any(|n| self.tree.nodes[*n].name == name) || self.awaited.iter().any(|(to, n)| Some(*to) == parent && n == name) {
-            return Err(format!("{} already has a {name}", there()));
+            return Err(format!("{} already has a node '{name}'", there()));
         }
         let Some(parent) = parent else { return Ok(()) };
         if self.leaving.iter().any(|top| self.tree.line(parent).any(|n| n == *top)) {
@@ -589,6 +604,7 @@ impl World {
             open.extend(std::mem::take(&mut self.tree.nodes[node]).children);
             self.lives[node] = Life::default();
         }
+        self.tree.gone += all.len();
         if all.is_empty() {
             return;
         }
@@ -762,7 +778,7 @@ impl World {
         self.log.push(String::new());
         let went = match self.answer(line, origin, Some(path)) {
             Ok(_) => r#""ok":true"#.into(),
-            Err(why) => format!(r#""error":{}"#, Value::from(why)),
+            Err(why) => format!(r#""error":{}"#, Value::from(short(&why))),
         };
         self.log[at] = format!(r#"{{"path":{},"do":{},{went}}}"#, Value::from(path), Value::from(line));
     }
@@ -825,8 +841,41 @@ impl World {
                 out.push('\n');
             }
         }
+        files::spare(to, self.tree.files.iter().filter(|file| Some(*file) != self.opened.as_ref()))?;
         files::write(to, out.as_bytes())
     }
+}
+
+/// How many nodes a scene file brings in at least, before any of them is there. Each scene file is read once, however often it is named, and no model is.
+/// What is wrong with a file is told when it is opened.
+fn count(file: &Path, known: &mut HashMap<PathBuf, usize>) -> usize {
+    let Ok(whole) = file.canonicalize() else { return 0 };
+    if let Some(count) = known.get(&whole) {
+        return *count;
+    }
+    // One that contains itself is refused later.
+    known.insert(whole.clone(), 0);
+    let mut sum = 0usize;
+    for line in text(file).unwrap_or_default().split('\n').filter(|line| line.trim_start().starts_with("add")) {
+        let words = words(line).unwrap_or_default();
+        let below = words.iter().find_map(|w| w.strip_prefix("file=")).map(Path::new).filter(|f| !is_gltf(f));
+        let below = below.map_or(0, |f| count(&file.parent().unwrap_or(Path::new("")).join(f), known));
+        sum = sum.saturating_add(below).saturating_add(1);
+    }
+    known.insert(whole, sum);
+    sum
+}
+
+/// What a scene file says. A device could go on for ever, and a pipe would wait.
+fn text(file: &Path) -> Result<String, String> {
+    let name = file.display();
+    if name.to_string().is_empty() {
+        return Err("the name of the scene is empty".into());
+    }
+    if std::fs::metadata(file).is_ok_and(|m| !m.is_file() && !m.is_dir()) {
+        return Err(format!("{name} is not a file"));
+    }
+    std::fs::read_to_string(file).map_err(|e| format!("cannot read {name}: {e}"))
 }
 
 /// A file as the one that names it sees it.

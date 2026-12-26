@@ -4,7 +4,7 @@ use super::check::{Check, QUANTIZED, UNIT_VECTOR, below, holds, objects};
 use super::open::{EXTENSIONS, Issue, list, shape, size, stride, whole};
 use super::schema::{int, used};
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const POSITION: &[&str] = &["VEC3 FLOAT"];
 const TANGENT: &[&str] = &["VEC4 FLOAT"];
@@ -70,7 +70,7 @@ pub fn targets(part: &Value) -> usize {
 impl Check<'_> {
     pub fn meshes(&mut self) {
         // The accessors of each buffer view that vertices come from.
-        let mut first: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        let mut first: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
         let skins = self.joint_counts();
         for (m, mesh) in list(self.json, "meshes").iter().enumerate() {
             let at = format!("/meshes/{m}");
@@ -106,7 +106,7 @@ impl Check<'_> {
         counts
     }
 
-    fn primitive(&mut self, part: &Value, at: &str, first: &mut BTreeMap<usize, Vec<usize>>, joints: Option<usize>) {
+    fn primitive(&mut self, part: &Value, at: &str, first: &mut BTreeMap<usize, BTreeSet<usize>>, joints: Option<usize>) {
         if int(&part["mode"]).is_some_and(|mode| (0..4).contains(&mode)) && !crate::fault("lines") {
             self.warnings.push(Issue::new("NOT_DRAWN", format!("{at}/mode"), "Points and lines are not drawn."));
         }
@@ -165,7 +165,7 @@ impl Check<'_> {
     }
 
     /// The rules for any accessor that vertices come from.
-    fn vertices(&mut self, n: usize, accessor: &Value, name: &str, target: bool, first: &mut BTreeMap<usize, Vec<usize>>, at: &str) {
+    fn vertices(&mut self, n: usize, accessor: &Value, name: &str, target: bool, first: &mut BTreeMap<usize, BTreeSet<usize>>, at: &str) {
         self.use_accessor(n, "vertices", at);
         self.use_view(accessor, "vertices", at);
         if name == "POSITION" && ["min", "max"].iter().any(|name| !bound(accessor, name)) {
@@ -187,10 +187,9 @@ impl Check<'_> {
             self.error("MESH_PRIMITIVE_ACCESSOR_UNALIGNED", at, "Each attribute of a vertex starts at a multiple of 4 bytes.");
         }
         let others = first.entry(view).or_default();
-        if others.contains(&n) {
+        if !others.insert(n) {
             return;
         }
-        others.push(n);
         if others.len() > 1 && stride.is_none() {
             self.error("MESH_PRIMITIVE_ACCESSOR_WITHOUT_BYTESTRIDE", at, format!("Buffer view {view} serves several accessors and needs a byteStride."));
         }

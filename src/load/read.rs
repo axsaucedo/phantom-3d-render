@@ -133,6 +133,27 @@ pub enum Curve {
 /// Adds the scene of a file below a new `model` node. Changes nothing if it fails.
 pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> Result<usize, String> {
     let json = &file.json;
+    let nodes = list(json, "nodes");
+    let numbers = |value: &Value| -> Vec<usize> { value.as_array().into_iter().flatten().filter_map(whole).filter(|n| *n < nodes.len()).collect() };
+    let scenes = list(json, "scenes");
+    let top = if scenes.is_empty() {
+        let below: HashSet<usize> = nodes.iter().flat_map(|n| numbers(&n["children"])).collect();
+        (0..nodes.len()).filter(|i| !below.contains(i)).collect()
+    } else {
+        numbers(&json["scenes"][whole(&json["scene"]).unwrap_or(0)]["nodes"])
+    };
+    // Only if all of them would be too many it counts which are in the scene.
+    if tree.room(nodes.len() + 1).is_err() {
+        let (mut inside, mut open, mut count) = (vec![false; nodes.len()], top.clone(), 1);
+        while let Some(i) = open.pop() {
+            if !std::mem::replace(&mut inside[i], true) {
+                count += 1;
+                open.extend(numbers(&nodes[i]["children"]));
+            }
+        }
+        tree.room(count)?;
+    }
+
     let pictures: Vec<Option<Arc<Picture>>> = (0..list(json, "images").len()).map(|i| Some(Arc::new(Picture::new(i, file.image(i)?.to_vec())))).collect();
     let texture = |info: &Value| texture(json, &pictures, info);
     let materials: Vec<Arc<Material>> = list(json, "materials").iter().map(|m| Arc::new(material(m, texture))).collect();
@@ -160,15 +181,6 @@ pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> R
     let mut animations = list(json, "animations").iter().map(|a| animation(file, a)).collect::<Result<Vec<_>, _>>()?;
 
     let model = tree.add(parent, Node { name: name.into(), ..Node::default() });
-    let nodes = list(json, "nodes");
-    let numbers = |value: &Value| -> Vec<usize> { value.as_array().into_iter().flatten().filter_map(whole).filter(|n| *n < nodes.len()).collect() };
-    let scenes = list(json, "scenes");
-    let top = if scenes.is_empty() {
-        let below: HashSet<usize> = nodes.iter().flat_map(|n| numbers(&n["children"])).collect();
-        (0..nodes.len()).filter(|i| !below.contains(i)).collect()
-    } else {
-        numbers(&json["scenes"][whole(&json["scene"]).unwrap_or(0)]["nodes"])
-    };
 
     // Where each node of the file is in the tree. One that is there already is not added again, so a loop ends.
     let mut placed = vec![None; nodes.len()];
@@ -369,7 +381,21 @@ fn material(from: &Value, texture: impl Fn(&Value) -> Option<Texture>) -> Materi
 
 /// The elements of an accessor that has to have `width` numbers in each.
 fn read(file: &File, accessor: usize, width: usize) -> Result<Elements, String> {
-    file.elements(accessor).filter(|e| e.width == width).ok_or_else(|| format!("accessor {accessor} cannot be read"))
+    file.elements(accessor).filter(|e| e.width == width).ok_or_else(|| unread(file, accessor))
+}
+
+/// Why the elements of an accessor cannot be had, though `check` finds no error in the file.
+fn unread(file: &File, accessor: usize) -> String {
+    let from = &file.json["accessors"][accessor];
+    let Some(view) = whole(&from["bufferView"]) else {
+        return format!("accessor {accessor} has {} elements and no data for them, which is too many", from["count"]);
+    };
+    let buffer = whole(&file.json["bufferViews"][view]["buffer"]).unwrap_or(0);
+    match (file.buffers.get(buffer), file.json["buffers"][buffer]["uri"].as_str()) {
+        (Some(None), Some(uri)) => format!("buffer {buffer} is '{uri}', which is not beside the file and is not read"),
+        (Some(None), None) => format!("buffer {buffer} has no data"),
+        _ => format!("accessor {accessor} cannot be read"),
+    }
 }
 
 /// `None` for points and lines, which are not drawn, and for a primitive without positions.
@@ -393,7 +419,7 @@ fn part(file: &File, primitive: &Value, material: &Arc<Material>) -> Result<Opti
     // The numbers of an attribute for each point. How many that are, the file decides.
     let numbers = |name: String| -> Result<Option<(usize, Vec<f32>)>, String> {
         let Some(accessor) = whole(&primitive["attributes"][&name]) else { return Ok(None) };
-        let all = file.elements(accessor).filter(|e| e.count == points.len()).ok_or(format!("{name} cannot be read"))?;
+        let all = file.elements(accessor).filter(|e| e.count == points.len()).ok_or_else(|| unread(file, accessor))?;
         Ok(Some((all.width, all.floats())))
     };
     let (mut tangents, mut hands) = (vec![], vec![]);

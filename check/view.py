@@ -9,10 +9,11 @@ from PIL import Image
 
 from film import street
 from look import COLOUR, NEON, PLAIN, mixed
-from tool import ASSETS, CLEAN, E3D, TMP, Made, ask, run, usage
+from tool import ROOT, ASSETS, CLEAN, E3D, TMP, Made, ask, run, usage
 
 MODELS = ASSETS / "samples/Models"
 MAN, TRUCK = (MODELS / f"{name}/glTF/{name}.gltf" for name in ("CesiumMan", "CesiumMilkTruck"))
+DEEP = ROOT / "examples/deep.scene"
 FOLDER = TMP / "view"
 PH = Path.home() / ".local/bin/ph"
 TMUX = "/opt/homebrew/bin/tmux"
@@ -68,7 +69,8 @@ class Screen:
 class Terminal:
     """A program in a pseudo-terminal. `says` is what this terminal answers: ghostty, plain (it answers, but shows no pictures) or nothing.
 
-    Also ph, which says yes to a file that is not there, far, which cannot read our files, and silent, which answers the questions and no picture.
+    Also ph, which says yes to a file that is not there, far, which cannot read our files, silent, which answers the questions and no picture, and
+    cut, which breaks off in its answer to the first question about pictures.
     `delay` is how long it takes for a picture, `rate` how many bytes a second come through the line, and `apart` sends each byte of an answer alone.
     """
 
@@ -159,7 +161,9 @@ class Terminal:
                 continue
             if keys.get(b"a") == b"q" and self.says not in ("plain", "nothing"):
                 there = keys.get(b"t") != b"f" or self.says == "ph" or (self.says != "far" and Path(base64.b64decode(data).decode()).exists())
-                self.reply(b"\x1b_Gi=%s;%s\x1b\\" % (keys[b"i"], b"OK" if there else b"EINVAL: invalid data"))
+                answer = b"\x1b_Gi=%s;%s\x1b\\" % (keys[b"i"], b"OK" if there else b"EINVAL: invalid data")
+                self.reply(answer[:8] if self.says == "cut" else answer)
+                self.says = "nothing" if self.says == "cut" else self.says
             elif keys.get(b"a") == b"T":
                 said = self.show(keys, data)
                 if self.says not in ("plain", "nothing", "silent") and keys.get(b"q", b"0") == b"0":
@@ -755,6 +759,22 @@ def ending():
             yield f"{name} while it {when}", clean_end(t, 128 + number)
             t.close()
 
+    # In the middle of a picture that takes long: no picture comes between the key or the signal and the end.
+    for name in ("q", "\x03", "TERM", "INT", "HUP", "USR1"):
+        t = view(DEEP, "--smooth", "16", size=(100, 320))
+        t.listen(20, lambda: b"\x1b[?1049h" in t.got)
+        t.listen(2.5)
+        count, pressed = len(t.pictures), time.time()
+        if name in ("q", "\x03"):
+            t.key(name)
+        else:
+            os.kill(t.child(), getattr(signal, f"SIG{name}"))
+        t.listen(20)
+        took = time.time() - pressed
+        wrong = clean_end(t, 128 + getattr(signal, f"SIG{name}") if hasattr(signal, f"SIG{name}") else 0)
+        yield f"{name!r} in the middle of a slow picture", wrong or (None if took < 2 and len(t.pictures) == count else f"{took:.1f} s and {len(t.pictures) - count} pictures")
+        t.close()
+
     # Straight in the terminal, without a shell between, as in a pane that ph or tmux starts with a command.
     t = view(MAN, "--play", "0")
     t.listen(20, lambda: len(t.pictures) > 5)
@@ -775,9 +795,12 @@ def ending():
     t.ended()
     t.close()
     dead, files = folders(), FOLDER / "files"
-    others = [files / "e3d-view-1234", files / "e3d-view-notes"]
+    others = [files / "e3d-view-1234", files / "e3d-view-notes", files / f"{dead[0].name}1"]
     for folder in others:
         folder.mkdir()
+    # One that looks like ours in every way, but somebody has put a file into it.
+    (others[2] / "notes.txt").write_text("mine")
+    (others[2] / "0.rgb").write_text("left")
     link, away = files / f"{dead[0].name}0", FOLDER / "away"
     away.mkdir(exist_ok=True)
     (away / "0.rgb").write_text("mine")
@@ -786,11 +809,11 @@ def ending():
     first.listen(20, lambda: len(first.pictures) > 5)
     one = [f for f in folders() if f not in others]
     yield "the next one removes what a killed one left", None if len(dead) == 1 and len(one) == 1 and one != dead else f"{dead} then {one}"
-    yield "and nothing that only has a similar name, or is a link", None if all(o.exists() for o in others) and link.is_symlink() and (away / "0.rgb").exists() else f"{list(files.iterdir())}"
+    yield "and nothing that only has a similar name, or is a link, or that somebody else has put there", None if all(o.exists() for o in others) and [f.name for f in others[2].iterdir()] == ["notes.txt"] and link.is_symlink() and (away / "0.rgb").exists() else f"{list(files.iterdir())}"
     os.kill(first.child(), signal.SIGSTOP)
     second = view(MAN, "--play", "0", keep=True)
     second.listen(20, lambda: len(second.pictures) > 5)
-    yield "and not the one of a view that is only stopped", None if one[0].exists() and len(folders()) == 4 else f"{folders()}"
+    yield "and not the one of a view that is only stopped", None if one[0].exists() and len(folders()) == 5 else f"{folders()}"
     os.kill(first.child(), signal.SIGCONT)
     before = len(first.pictures)
     came = first.listen(5, lambda: len(first.pictures) > before + 5)
@@ -798,7 +821,7 @@ def ending():
     for t in (second, first):
         t.key("q")
         t.ended()
-    yield "and both leave nothing", clean_end(first, 0, others)
+    yield "and both leave nothing", clean_end(first, 0, sorted(others))
     first.close(), second.close()
 
 
@@ -982,6 +1005,39 @@ def flow():
         time.sleep(0.1)
     yield "TERM ends it within seconds although nobody reads", None if time.time() < end - 9 else f"{time.time() - end + 15:.1f} s"
     t.ended()
+    t.close()
+
+
+def cut_answers():
+    """An answer that has no end, as a line that breaks off leaves it. The keys after it are keys."""
+    ends = lambda t, most: None if t.code == 0 and time.time() - pressed < most else f"exit {t.code} after {time.time() - pressed:.1f} s"
+    t = view(TRUCK, says="cut")
+    t.listen(20, lambda: b"\x1b[?2026l" in t.got)
+    pressed = t.key("q")
+    t.listen(8)
+    yield "the first answer of all, then q", ends(t, 4)
+    t.ended(0), t.close()
+    for half, name in ((b"\x1b_Gi=7;OK", "an answer about a picture"), (b"\x1bP>|gho", "a name"), (b"\x1b[6;2", "a size"), (b"\x1b", "an escape")):
+        for keys, what in ((["q"], "q once"), (["\x03"], "ctrl-c once"), (["x"] + ["q"] * 10, "x and ten times q")):
+            t = view(TRUCK)
+            t.settle()
+            os.write(t.fd, half)
+            t.listen(0.1)
+            for key in keys:
+                if t.code is None:
+                    pressed = t.key(key)
+                    t.listen(0.03)
+            t.listen(6)
+            yield f"{name}, then {what}", ends(t, 3)
+            t.ended(0), t.close()
+    t = view(TRUCK, *SEEN)
+    _, size, _, _ = t.settle()
+    os.write(t.fd, b"\x1b_Gi=7;OK")
+    t.listen(0.1)
+    t.key("right")
+    want = drawn(TRUCK, size, own_camera(*turned(*CAMERA, middle(TRUCK), ["right"])))[0]
+    yield "an answer about a picture, then an arrow, which turns it", same(t.settle(1.5)[2], want)
+    yield "and q", quit(t)
     t.close()
 
 
@@ -1191,6 +1247,7 @@ def checks():
     yield "pictures are memory and not files on the disk", "program", memory()
     yield "how the pictures come", "own", ways()
     yield "pictures do not queue up", "own", flow()
+    yield "an answer without an end swallows no key", "own", cut_answers()
     yield "in the real tmux", "program", in_tmux()
     yield "in the real screen", "program", in_screen()
     yield "rest", "own", resting()

@@ -17,6 +17,9 @@ pub fn encoded(c: f64) -> f64 {
     if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
+/// The longest side of a picture on a surface. A small file can claim any size, and that would take all memory.
+const LARGEST: usize = 16384;
+
 static LINEAR: LazyLock<[f64; 256]> = LazyLock::new(|| std::array::from_fn(|i| linear(i as f64 / 255.0)));
 
 /// An image of a file. It is decoded when a pixel asks for it first, since many commands never do.
@@ -50,7 +53,7 @@ impl Picture {
     }
 
     fn decode(&self) -> Result<Texels, String> {
-        if self.bytes.starts_with(b"\xff\xd8") { jpeg(&self.bytes) } else { png(&self.bytes) }
+        if self.bytes.starts_with(b"\xff\xd8") { jpeg(&self.bytes) } else { png(&self.bytes, LARGEST) }
     }
 
     /// How many words `words` gives, none if it is broken.
@@ -58,18 +61,19 @@ impl Picture {
         self.texels().map_or(0, |t| t.width * t.height * if matches!(t.data, Data::Sixteen(_)) { 2 } else { 1 })
     }
 
-    /// Puts all texels behind `out` for the GPU, a word for each or two with 16 bits. Gives the number of the first word, the width, the height, and 2
-    /// with 16 bits, else 0.
-    pub fn words(&self, out: &mut Vec<u32>) -> Result<[u32; 4], String> {
+    /// Puts all texels into `out` from word `first` on, for the GPU: a word for each, or two with 16 bits. Gives the number of the first word, the
+    /// width, the height, and 2 with 16 bits, else 0.
+    pub fn words(&self, out: &mut [u32], first: usize) -> Result<[u32; 4], String> {
         let texels = self.texels()?;
-        let first = u32::try_from(out.len()).map_err(|_| "there are too many textures for the GPU")?;
+        let out = &mut out[first..];
+        let first = u32::try_from(first).map_err(|_| "there are too many textures for the GPU")?;
         let wide = match &texels.data {
             Data::Eight(data) => {
-                out.extend(data.iter().map(|p| u32::from_le_bytes(*p)));
+                out.iter_mut().zip(data).for_each(|(to, p)| *to = u32::from_le_bytes(*p));
                 0
             }
             Data::Sixteen(data) => {
-                out.extend(data.iter().flat_map(|[r, g, b, a]| [u32::from(*r) | u32::from(*g) << 16, u32::from(*b) | u32::from(*a) << 16]));
+                out.chunks_exact_mut(2).zip(data).for_each(|(to, [r, g, b, a])| to.copy_from_slice(&[u32::from(*r) | u32::from(*g) << 16, u32::from(*b) | u32::from(*a) << 16]));
                 2
             }
         };
@@ -82,10 +86,16 @@ impl Picture {
     }
 }
 
-fn png(bytes: &[u8]) -> Result<Texels, String> {
+/// Refuses a picture by the size that its head names, before there is memory for it.
+fn fits(width: usize, height: usize, most: usize) -> Result<(), String> {
+    if width.max(height) > most { Err(format!("it has {width}x{height} pixels, and a texture has at most {most} on a side")) } else { Ok(()) }
+}
+
+fn png(bytes: &[u8], most: usize) -> Result<Texels, String> {
     let mut decoder = png::Decoder::new(Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND);
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    fits(reader.info().width as usize, reader.info().height as usize, most)?;
     let mut data = vec![0; reader.output_buffer_size().ok_or("it is too large")?];
     let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
     data.truncate(info.buffer_size());
@@ -100,15 +110,18 @@ fn png(bytes: &[u8]) -> Result<Texels, String> {
 }
 
 fn jpeg(bytes: &[u8]) -> Result<Texels, String> {
-    let mut decoder = JpegDecoder::new_with_options(Cursor::new(bytes), DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB));
-    let data = decoder.decode().map_err(|e| e.to_string())?;
+    let mut decoder =
+        JpegDecoder::new_with_options(Cursor::new(bytes), DecoderOptions::default().set_max_width(usize::MAX).set_max_height(usize::MAX).jpeg_set_out_colorspace(ColorSpace::RGB));
+    decoder.decode_headers().map_err(|e| e.to_string())?;
     let (width, height) = decoder.dimensions().ok_or("it has no size")?;
+    fits(width, height, LARGEST)?;
+    let data = decoder.decode().map_err(|e| e.to_string())?;
     Ok(Texels { width, height, data: Data::Eight(four(&data, 3, u8::MAX)) })
 }
 
 /// A PNG as a screen without a ground of its own shows it: over black, with 8 bits. Its width, its height and its pixels.
 pub fn over_black(bytes: &[u8]) -> Result<(usize, usize, Vec<[u8; 3]>), String> {
-    let texels = png(bytes)?;
+    let texels = png(bytes, usize::MAX)?;
     let lay = |[r, g, b, a]: [u8; 4]| [r, g, b].map(|c| ((c as u32 * a as u32 * 2 + 255) / 510) as u8);
     let pixels = match texels.data {
         Data::Eight(data) => data.into_iter().map(lay).collect(),

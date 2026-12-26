@@ -172,11 +172,16 @@ impl Gpu {
         // Decoding takes longer than drawing, and each picture keeps what it decoded.
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().map_err(|e| format!("cannot start {threads} threads: {e}"))?;
         pool.install(|| wanted.par_iter().for_each(|p| _ = p.count()));
-        // Their full room at once: macOS keeps large blocks that have grown, also after they are given back.
-        let mut texels = Vec::with_capacity(wanted.iter().map(|p| p.count()).sum());
-        let pictures = wanted.into_iter().map(|p| (p.clone(), p.words(&mut texels))).collect();
+        // Straight into the memory of the GPU: a copy on the way there would take as much again.
+        let (mut pictures, mut first) = (vec![], 0);
+        let texels = self.metal.words(wanted.iter().map(|p| p.count()).sum(), |out| {
+            for picture in wanted {
+                pictures.push((picture.clone(), picture.words(out, first)));
+                first += picture.count();
+            }
+        })?;
         if !crate::fault("gpu_stale") || self.pictures.is_empty() {
-            self.texels = self.metal.buffer(&texels)?;
+            self.texels = texels;
         }
         self.pictures = pictures;
         Ok(())

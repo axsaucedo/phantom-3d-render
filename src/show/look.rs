@@ -152,9 +152,23 @@ impl Look {
     }
 }
 
-/// Text from a file, safe to put on a screen: it cannot move the cursor or change a colour.
+/// Text from a file, safe to put on a screen: it cannot move the cursor, change a colour or turn the direction of a line round.
 pub fn clean(text: &str) -> String {
-    text.chars().map(|c| if c.is_control() { '\u{FFFD}' } else { c }).collect()
+    let turns = |c| matches!(c, '\u{61C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    text.chars().map(|c| if c.is_control() || turns(c) { '\u{FFFD}' } else { c }).collect()
+}
+
+/// An error that quotes no word of a file at any length: what is too long loses its middle, since the end of a path says the most.
+pub fn short(text: &str) -> String {
+    let cut = |text: &str, most: usize| {
+        let count = text.chars().count();
+        if count <= most {
+            return text.to_string();
+        }
+        let half = most / 2;
+        text.chars().take(half).chain("...".chars()).chain(text.chars().skip(count - half)).collect()
+    };
+    cut(&text.split_inclusive(char::is_whitespace).map(|word| cut(word, 200)).collect::<String>(), 2000)
 }
 
 /// The name that this program was started with, since it is installed under two.
@@ -168,6 +182,7 @@ pub fn me() -> &'static str {
 
 /// Says on stderr, in one line, why a command failed.
 pub fn fail(json: bool, why: &str) {
+    let why = &short(why);
     match Look::new(json, std::io::stderr().is_terminal()) {
         Look::Plain => eprintln!("{}: {}", me(), clean(why)),
         look => eprintln!("  {} {}", look.mark(State::Error), look.paint(BRIGHT, &clean(why))),

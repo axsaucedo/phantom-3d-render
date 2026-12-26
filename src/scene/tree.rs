@@ -3,13 +3,22 @@
 use crate::draw::view::Camera;
 use crate::load::read::{Animation, Light, Mesh, Skin};
 use glam::{DMat3, DMat4, DQuat, DVec3};
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Clone, Default)]
 pub struct Tree {
     pub nodes: Vec<Node>,
     pub roots: Vec<usize>,
+    /// How many of the nodes are empty, since they have left. Their numbers are not used again.
+    pub gone: usize,
+    /// Every file that it was read from.
+    pub files: HashSet<PathBuf>,
 }
+
+/// The most nodes in a tree. A few short scene files that name each other could ask for more than any memory holds.
+const MOST: usize = 1_000_000;
 
 #[derive(Clone, Default)]
 pub struct Node {
@@ -102,6 +111,12 @@ impl Place {
 }
 
 impl Tree {
+    /// Is there room for so many more nodes?
+    pub fn room(&self, more: usize) -> Result<(), String> {
+        let all = (self.nodes.len() - self.gone).saturating_add(more);
+        if all > MOST { Err(format!("a tree holds at most {MOST} nodes, and this makes it {all} or more")) } else { Ok(()) }
+    }
+
     /// Adds a node as the last child of `parent`, or as a root.
     pub fn add(&mut self, parent: Option<usize>, node: Node) -> usize {
         let number = self.nodes.len();

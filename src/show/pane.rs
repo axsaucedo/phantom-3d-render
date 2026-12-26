@@ -3,7 +3,7 @@
 use super::look::{Rgb, STTY};
 use super::map::Shared;
 use crate::scene::commands::Options;
-use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGSTOP, SIGTERM, SIGTSTP, SIGWINCH};
+use signal_hook::consts::{SIGCONT, SIGHUP, SIGINT, SIGQUIT, SIGSTOP, SIGTERM, SIGTSTP, SIGUSR1, SIGWINCH};
 use signal_hook::low_level::emulate_default_handler;
 use std::collections::VecDeque;
 use std::fs::File;
@@ -27,8 +27,13 @@ const SLOW: Duration = Duration::from_millis(200);
 const PIECE: usize = 4096;
 /// How long the terminal may take to answer, and to take what is on its way to it.
 const PATIENCE: Duration = Duration::from_secs(1);
-/// After this long a program that was told to end does so, whatever it waits for.
+/// How long the rest of an answer may take.
+const MOMENT: Duration = Duration::from_millis(500);
+/// After this long a program that was told to end does so in the middle of a picture, and after the second in the middle of putting the terminal back.
+const SOON: Duration = Duration::from_millis(700);
 const END: Duration = Duration::from_secs(3);
+/// Ends a picture that was cut off on its way through the stream.
+const HALF: &str = "\x1b_Gm=0,q=2\x1b\\";
 /// What the terminal is told at the start: another screen, no cursor, nothing on it.
 const ENTER: &str = "\x1b[?1049h\x1b[?25l\x1b[2J";
 /// Files that are used in turn, so that a terminal that is behind still finds a whole picture.
@@ -115,23 +120,34 @@ pub enum Said {
     Done,
 }
 
+/// Where a string from the terminal ends, and whether it is whole. No string has a ctrl-c in it, or an escape without its backslash: then the rest of it does not come.
+fn ended(rest: &[u8]) -> Option<(usize, bool)> {
+    let end = rest.iter().position(|b| [0x1b, 3].contains(b))?;
+    match rest[end..] {
+        [0x1b] => None,
+        [0x1b, b'\\', ..] => Some((end + 4, true)),
+        _ => Some((end + 2, false)),
+    }
+}
+
 /// Takes what is whole from the front of `held`.
 fn said(held: &mut Vec<u8>) -> Option<Said> {
     loop {
         let (used, said) = match held.as_slice() {
             [] | [0x1b] => return None,
             [0x1b, b'_', rest @ ..] => {
-                let end = rest.windows(2).position(|w| w == b"\x1b\\")?;
-                let text = String::from_utf8_lossy(&rest[..end]);
+                let (used, whole) = ended(rest)?;
+                let text = String::from_utf8_lossy(&rest[..used - if whole { 4 } else { 2 }]);
                 let id = text.split([',', ';', 'G']).find_map(|key| key.strip_prefix("i=")?.parse().ok());
-                (end + 4, id.map(|id| Said::Answer(id, text.ends_with(";OK"))))
+                (used, id.filter(|_| whole).map(|id| Said::Answer(id, text.ends_with(";OK"))))
             }
             [0x1b, b'P', rest @ ..] => {
-                let end = rest.windows(2).position(|w| w == b"\x1b\\")?;
-                (end + 4, rest[..end].strip_prefix(b">|").map(|name| Said::Name(String::from_utf8_lossy(name).into())))
+                let (used, whole) = ended(rest)?;
+                let name = rest[..used - if whole { 4 } else { 2 }].strip_prefix(b">|").filter(|_| whole);
+                (used, name.map(|name| Said::Name(String::from_utf8_lossy(name).into())))
             }
-            [0x1b, b'[' | b'O', rest @ ..] => {
-                let end = rest.iter().position(|b| (0x40..=0x7e).contains(b))?;
+            [0x1b, kind @ (b'[' | b'O'), rest @ ..] => {
+                let end = rest.iter().position(|b| (0x40..=0x7e).contains(b) || [0x1b, 3].contains(b))?;
                 let numbers: Vec<usize> = rest[..end].split(|b| *b == b';').filter_map(|n| std::str::from_utf8(n).ok()?.parse().ok()).collect();
                 let turn = if crate::fault("view_keys") { -1.0 } else { 1.0 };
                 let said = match (rest[end], &numbers[..]) {
@@ -141,9 +157,11 @@ fn said(held: &mut Vec<u8>) -> Option<Said> {
                     (b'B', _) => Some(Said::Turn([0.0, -turn, 0.0])),
                     (b't', [6, high, wide]) if high * wide > 0 => Some(Said::Cell(*wide, *high)),
                     (b'c', _) => Some(Said::Done),
+                    // No terminal ends an answer so, but a cut one may stand before a key.
+                    (b'q', _) if *kind == b'[' => Some(Said::Quit),
                     _ => None,
                 };
-                (end + 3, said)
+                (end + if [0x1b, 3].contains(&rest[end]) { 2 } else { 3 }, said)
             }
             // "=" is "+" without the shift key.
             [key, ..] => (
@@ -170,6 +188,46 @@ fn stty(args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+/// Gives the terminal the modes that it had.
+fn restore(before: &str) {
+    stty(&[before]);
+    // macOS marks a terminal that takes whole lines again until somebody reads from it. The thread that listens does so, and is given the time.
+    for _ in 0..20 {
+        if stty(&["-g"]).is_none_or(|now| now == before) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Ends a program that was told to, by a signal or a key, unless the scene does so by itself before: it may be at a picture that takes minutes, or wait
+/// for a terminal that does not read.
+fn end(signal: Option<i32>, before: &str, cut: &AtomicBool) {
+    std::thread::sleep(SOON);
+    let text = back().take();
+    if let Some(text) = text {
+        cut.store(true, SeqCst);
+        let (tell, told) = channel();
+        // Beside this, since the terminal may not take it.
+        std::thread::spawn(move || {
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+            let _ = tell.send(());
+        });
+        let _ = told.recv_timeout(PATIENCE / 2);
+    } else {
+        std::thread::sleep(END - SOON);
+    }
+    restore(before);
+    if let Some(folder) = LEFT.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        clear(&folder);
+    }
+    match signal {
+        Some(signal) => drop(emulate_default_handler(signal)),
+        None => std::process::exit(0),
+    }
+}
+
 /// Columns and rows of the terminal.
 fn size() -> Option<(usize, usize)> {
     let out = stty(&["size"])?;
@@ -186,6 +244,13 @@ struct Folder {
 /// Why the terminal cannot get a file. src/help.rs says what to do about it.
 fn nowhere(folder: &Path, why: &dyn std::fmt::Display) -> String {
     format!("there is no place for pictures in {}: {why}", folder.display())
+}
+
+/// What puts the screen back, as long as nobody has begun to. Whoever takes it does it.
+static BACK: Mutex<Option<String>> = Mutex::new(None);
+
+fn back() -> std::sync::MutexGuard<'static, Option<String>> {
+    BACK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// What is removed if the program has to end while it still waits for something.
@@ -216,10 +281,21 @@ impl Folder {
     }
 }
 
+/// The one file that only the question about files is for.
+const TEST: &str = "test";
+
+/// Removes the files that a view makes, and the folder if nothing else is in it. Somebody may have put something there.
+fn clear(folder: &Path) {
+    for name in (0..FILES).map(|n| format!("{n}.rgb")).chain([TEST.into()]) {
+        let _ = std::fs::remove_file(folder.join(name));
+    }
+    let _ = std::fs::remove_dir(folder);
+}
+
 impl Drop for Folder {
     fn drop(&mut self) {
         if !crate::fault("view_files") {
-            let _ = std::fs::remove_dir_all(&self.path);
+            clear(&self.path);
         }
     }
 }
@@ -238,7 +314,7 @@ fn tidy(above: &Path, user: u32) {
             && let Ok(lock) = File::open(entry.path())
             && lock.try_lock().is_ok()
         {
-            let _ = std::fs::remove_dir_all(entry.path());
+            clear(&entry.path());
         }
     }
 }
@@ -276,9 +352,6 @@ pub struct Pane {
     /// The two colours of each half-block cell that is on the screen now. Empty if none is.
     pub shown: Vec<[Rgb; 2]>,
     heard: Receiver<Heard>,
-    /// What came from the terminal and is not whole yet, and since when.
-    held: Vec<u8>,
-    held_since: Instant,
     out: Sender<Vec<String>>,
     /// What is on its way to the terminal, and that the rest of it is not wanted any more.
     writing: usize,
@@ -314,7 +387,7 @@ impl Pane {
         let (before, size) = ask().ok_or("view cannot ask the terminal for its size")?;
         let (hear, heard) = channel();
         let (cut, resumed) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
-        listen(&hear, &before, &resumed).map_err(|e| format!("view cannot listen for signals: {e}"))?;
+        listen(&hear, &before, &resumed, &cut).map_err(|e| format!("view cannot listen for signals: {e}"))?;
         let out = writer(hear, cut.clone());
         let mut pane = Pane {
             before,
@@ -341,8 +414,6 @@ impl Pane {
             size,
             shown: vec![],
             heard,
-            held: vec![],
-            held_since: Instant::now(),
             out,
             writing: 0,
             cut,
@@ -355,6 +426,8 @@ impl Pane {
             signal: None,
             gone: false,
         };
+        *back() = Some(String::new());
+        pane.remember();
         stty(&["raw", "-echo"]).ok_or("view cannot set the terminal")?;
         // The last question is one that every terminal answers, so nobody waits long for one that does not know the others.
         pane.screen = std::env::var_os("TERM").is_some_and(|t| t.to_string_lossy().starts_with("screen"));
@@ -364,6 +437,7 @@ impl Pane {
             // The cells take their number from the colour, and only the 256 come through as they are. Two views have the same in one of 222 cases.
             pane.number = 34 + std::process::id() % 222;
         }
+        pane.remember();
         if pane.talks {
             pane.ask()?;
         }
@@ -385,7 +459,7 @@ impl Pane {
             return Ok(());
         }
         let folder = Folder::new()?;
-        let (test, none) = (folder.path.join("test"), folder.path.join("none"));
+        let (test, none) = (folder.path.join(TEST), folder.path.join("none"));
         std::fs::write(&test, [0; 3]).map_err(|e| nowhere(&folder.path, &e))?;
         self.folder = Some(folder);
         let name = |path: &Path| base64(path.to_string_lossy().as_bytes());
@@ -417,7 +491,23 @@ impl Pane {
         if way != self.way {
             (self.way, self.fresh) = (way, true);
             self.asked.clear();
+            self.remember();
         }
+    }
+
+    /// Keeps what puts the screen back up to date, for the case that this thread is not there to do it.
+    fn remember(&self) {
+        let text = self.farewell(if self.way == Way::Stream { HALF } else { "" });
+        if let Some(back) = &mut *back() {
+            *back = text;
+        }
+    }
+
+    /// The end of the picture, the usual colours, the cursor and the screen from before.
+    fn farewell(&self, half: &str) -> String {
+        let picture = if self.placed() { self.wrap(&format!("{half}\x1b[?2026l\x1b_Ga=d,d=I,i={},q=2\x1b\\", self.number)) } else { String::new() };
+        let back = if crate::fault("view_alternate") { "" } else { "\x1b[?1049l" };
+        format!("{picture}\x1b[?2026l\x1b[0m\x1b[?25h{back}")
     }
 
     /// What the terminal around tmux is told, and not tmux itself.
@@ -481,39 +571,29 @@ impl Pane {
     /// Takes the next that is heard until then. False if there was nothing.
     pub fn hear(&mut self, until: Instant) -> bool {
         match self.heard.recv_timeout(until.saturating_duration_since(Instant::now())) {
-            Ok(Heard::Typed(bytes)) if bytes.is_empty() => self.gone = true,
-            Ok(Heard::Typed(bytes)) => {
-                // The rest of an answer that was cut off does not come any more, and must not swallow the keys.
-                if self.held.len() > 1 && self.held_since.elapsed() > 2 * PATIENCE {
-                    self.held.clear();
-                }
-                self.held.extend(bytes);
-                self.held_since = Instant::now();
-                while let Some(said) = said(&mut self.held) {
-                    match said {
-                        Said::Answer(id @ FILE..=DATA, ok) => {
-                            self.oks[id - FILE] = Some(ok);
-                            // One that comes late still counts.
-                            if self.judged {
-                                self.judge();
-                            }
-                        }
-                        Said::Answer(..) => self.answered(),
-                        Said::Name(name) => (self.tmux, self.screen) = (name.starts_with("tmux"), false),
-                        Said::Cell(wide, high) => {
-                            self.fresh |= self.cell != (wide, high);
-                            self.cell = (wide, high);
-                        }
-                        Said::Done => {
-                            self.done = true;
-                            if self.way == Way::Cells {
-                                self.answered();
-                            }
-                        }
-                        key => self.keys.push(key),
+            Ok(Heard::Gone) => self.gone = true,
+            Ok(Heard::Said(said)) => match said {
+                Said::Answer(id @ FILE..=DATA, ok) => {
+                    self.oks[id - FILE] = Some(ok);
+                    // One that comes late still counts.
+                    if self.judged {
+                        self.judge();
                     }
                 }
-            }
+                Said::Answer(..) => self.answered(),
+                Said::Name(name) => (self.tmux, self.screen) = (name.starts_with("tmux"), false),
+                Said::Cell(wide, high) => {
+                    self.fresh |= self.cell != (wide, high);
+                    self.cell = (wide, high);
+                }
+                Said::Done => {
+                    self.done = true;
+                    if self.way == Way::Cells {
+                        self.answered();
+                    }
+                }
+                key => self.keys.push(key),
+            },
             Ok(Heard::Size(size)) if size != self.size => {
                 (self.size, self.fresh) = (size, true);
                 // Another size of the letters gives another number of cells.
@@ -551,29 +631,29 @@ impl Pane {
         if std::mem::replace(&mut self.left, true) {
             return;
         }
+        if back().take().is_none() {
+            // The thread that listens is at it already, and ends the program.
+            loop {
+                std::thread::sleep(END);
+            }
+        }
         // What is on its way comes to its end first, but on a slow line without the rest of the picture.
         self.until(PATIENCE / 4, |p| p.writing == 0);
         self.cut.store(true, SeqCst);
-        let half = if self.way == Way::Stream && self.writing > 0 { "\x1b_Gm=0,q=2\x1b\\" } else { "" };
+        let half = if self.way == Way::Stream && self.writing > 0 { HALF } else { "" };
         self.until(PATIENCE, |p| p.writing == 0);
         self.cut.store(false, SeqCst);
-        // In tmux the terminal around it answers later than tmux does.
-        let outside = |text: &str| if self.placed() { self.wrap(text) } else { text.into() };
-        let picture = if self.placed() { outside(&format!("{half}\x1b[?2026l\x1b_Ga=d,d=I,i={},q=2\x1b\\", self.number)) } else { String::new() };
-        let back = if crate::fault("view_alternate") { "" } else { "\x1b[?1049l" };
-        // Answers that still come belong to us and not to the shell. The one to the last question is the last.
-        let ask = if self.talks { outside("\x1b[c") } else { String::new() };
+        // Answers that still come belong to us and not to the shell. The one to the last question is the last. In tmux the terminal around it answers later
+        // than tmux does.
+        let ask = match (self.talks, self.placed()) {
+            (true, true) => self.wrap("\x1b[c"),
+            (true, false) => "\x1b[c".into(),
+            _ => String::new(),
+        };
         self.done = !self.talks;
-        self.send(vec![format!("{picture}\x1b[?2026l\x1b[0m\x1b[?25h{back}{ask}")]);
+        self.send(vec![self.farewell(half) + &ask]);
         self.until(PATIENCE, |p| p.done && p.writing == 0);
-        stty(&[&self.before]);
-        // macOS marks a terminal that takes whole lines again until somebody reads from it. The thread that listens does so, and is given the time.
-        for _ in 0..20 {
-            if self.gone || stty(&["-g"]).is_none_or(|now| now == self.before) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        restore(&self.before);
     }
 
     /// Takes the terminal again after a stop, if there was one.
@@ -585,14 +665,15 @@ impl Pane {
         if self.until(Duration::from_millis(50), |p| p.ends().is_some()) {
             return true;
         }
+        *back() = Some(String::new());
+        self.remember();
         stty(&["raw", "-echo"]);
         self.size = size().unwrap_or(self.size);
-        // What was typed or answered before this belongs to the shell, or is half of an answer.
+        // What was typed or answered before this belongs to the shell.
         self.done = !self.talks;
         self.send(vec![format!("{ENTER}{}", if self.talks { "\x1b[c" } else { "" })]);
         self.until(PATIENCE / 2, |p| p.done);
         self.keys.clear();
-        self.held.clear();
         self.asked.clear();
         (self.left, self.fresh) = (false, true);
         true
@@ -723,8 +804,9 @@ impl Pane {
 
 /// What the program hears of.
 enum Heard {
-    /// Empty when the terminal is gone.
-    Typed(Vec<u8>),
+    Said(Said),
+    /// The terminal has.
+    Gone,
     Size((usize, usize)),
     Signal(i32),
     /// The terminal has taken what was sent.
@@ -738,7 +820,7 @@ fn writer(hear: Sender<Heard>, cut: Arc<AtomicBool>) -> Sender<Vec<String>> {
         for pieces in pieces {
             let mut out = std::io::stdout().lock();
             let done = pieces.iter().take_while(|_| !cut.load(SeqCst)).try_for_each(|p| out.write_all(p.as_bytes())).and_then(|()| out.flush());
-            if hear.send(if done.is_ok() { Heard::Written } else { Heard::Typed(vec![]) }).is_err() {
+            if hear.send(if done.is_ok() { Heard::Written } else { Heard::Gone }).is_err() {
                 return;
             }
         }
@@ -746,12 +828,52 @@ fn writer(hear: Sender<Heard>, cut: Arc<AtomicBool>) -> Sender<Vec<String>> {
     out
 }
 
+/// Makes keys and answers of the bytes from the terminal. An answer without an end is given up after a moment, and must not swallow the keys.
+fn understand(typed: &Receiver<Vec<u8>>, hear: &Sender<Heard>, before: &str, cut: &Arc<AtomicBool>) {
+    let (mut held, mut since, mut quit): (Vec<u8>, _, _) = (vec![], Instant::now(), false);
+    loop {
+        let bytes = if held.is_empty() { typed.recv().map_err(RecvTimeoutError::from) } else { typed.recv_timeout((since + MOMENT).saturating_duration_since(Instant::now())) };
+        match bytes {
+            Ok(bytes) => {
+                if held.is_empty() {
+                    (since, quit) = (Instant::now(), false);
+                }
+                quit |= bytes == b"q";
+                held.extend(bytes);
+            }
+            // A q that came alone was a key after all, and so was an escape with nothing behind it.
+            Err(RecvTimeoutError::Timeout) if quit => held = vec![b'q'],
+            Err(RecvTimeoutError::Timeout) => held = if held == [0x1b] { vec![0] } else { vec![] },
+            Err(RecvTimeoutError::Disconnected) => {
+                let _ = hear.send(Heard::Gone);
+                return;
+            }
+        }
+        let long = held.len();
+        while let Some(said) = said(&mut held) {
+            if let Said::Quit = said {
+                let (before, cut) = (before.to_string(), cut.clone());
+                std::thread::spawn(move || end(None, &before, &cut));
+            }
+            if hear.send(Heard::Said(said)).is_err() {
+                return;
+            }
+        }
+        if held.len() < long {
+            (since, quit) = (Instant::now(), false);
+        }
+    }
+}
+
 /// Listens to the keys and to the signals. The threads end with the program.
-fn listen(hear: &Sender<Heard>, before: &str, resumed: &Arc<AtomicBool>) -> std::io::Result<()> {
+fn listen(hear: &Sender<Heard>, before: &str, resumed: &Arc<AtomicBool>, cut: &Arc<AtomicBool>) -> std::io::Result<()> {
     // Set before anything else runs again, so that no picture sees the time that has gone by.
     signal_hook::flag::register(SIGCONT, resumed.clone())?;
-    let mut signals = signal_hook::iterator::Signals::new([SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGTSTP, SIGCONT, SIGWINCH])?;
-    let (typed, hear, before) = (hear.clone(), hear.clone(), before.to_string());
+    let mut signals = signal_hook::iterator::Signals::new([SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGUSR1, SIGTSTP, SIGCONT, SIGWINCH])?;
+    let (typed, bytes) = channel();
+    let (keys, hear) = (hear.clone(), hear.clone());
+    let ([before, was], [cut, off]) = ([before.to_string(), before.to_string()], [cut.clone(), cut.clone()]);
+    std::thread::spawn(move || understand(&bytes, &keys, &was, &off));
     std::thread::spawn(move || {
         let mut bytes = [0; 1024];
         loop {
@@ -760,7 +882,7 @@ fn listen(hear: &Sender<Heard>, before: &str, resumed: &Arc<AtomicBool>) -> std:
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                 read => read.unwrap_or(0),
             };
-            if typed.send(Heard::Typed(bytes[..read].to_vec())).is_err() || read == 0 {
+            if read == 0 || typed.send(bytes[..read].to_vec()).is_err() {
                 return;
             }
         }
@@ -772,13 +894,7 @@ fn listen(hear: &Sender<Heard>, before: &str, resumed: &Arc<AtomicBool>) -> std:
                 signal => hear.send(Heard::Signal(signal)),
             };
             if ![SIGWINCH, SIGCONT, SIGTSTP].contains(&signal) {
-                // The scene has its time to end well. A terminal that does not read, or a picture that takes minutes, must not keep it.
-                std::thread::sleep(END);
-                stty(&[&before]);
-                if let Some(folder) = LEFT.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                    let _ = std::fs::remove_dir_all(folder);
-                }
-                let _ = emulate_default_handler(signal);
+                end(Some(signal), &before, &cut);
             }
         }
     });

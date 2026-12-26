@@ -6,6 +6,7 @@
 use super::open::{EXTENSIONS, Issue, list};
 use Kind::*;
 use serde_json::Value;
+use std::collections::HashSet;
 
 enum Kind {
     Text,
@@ -278,9 +279,10 @@ impl Walk<'_> {
             },
             Indices(to) => {
                 let Some(all) = self.list(value, at) else { return };
+                let mut seen = HashSet::new();
                 for (i, one) in all.iter().enumerate() {
                     let at = format!("{at}/{i}");
-                    if int(one).is_some_and(|n| n >= 0) && all[..i].contains(one) {
+                    if int(one).is_some_and(|n| n >= 0) && !seen.insert(one.as_number()) {
                         self.error("DUPLICATE_ELEMENTS", &at, "This is in the list already.".into());
                     }
                     self.reference(to, one, &at);

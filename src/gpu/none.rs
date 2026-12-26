@@ -48,6 +48,10 @@ impl Metal {
         match *self {}
     }
 
+    pub fn words(&self, _: usize, _: impl FnOnce(&mut [u32])) -> Result<Buffer, String> {
+        match *self {}
+    }
+
     pub fn target(&self, _: [usize; 2], _: usize, _: usize, _: bool) -> Result<Target, String> {
         match *self {}
     }

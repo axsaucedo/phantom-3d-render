@@ -3,6 +3,8 @@
 use crate::scene::animate;
 use crate::scene::commands::{Options, picture};
 use crate::scene::world::World;
+use crate::show::files;
+use std::path::Path;
 
 pub struct Stage {
     world: World,
@@ -74,6 +76,11 @@ impl Stage {
             self.options.time = Some(if round < long { round } else { 0.0 });
         }
         Ok(self.clock)
+    }
+
+    /// Refuses an output that the scene was read from.
+    pub fn spare(&self, to: &Path) -> Result<(), String> {
+        files::spare(to, &self.world.tree().files)
     }
 
     pub fn picture(&self) -> Result<Vec<u8>, String> {

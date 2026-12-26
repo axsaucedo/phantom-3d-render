@@ -73,7 +73,9 @@ struct Spin {
 
 impl Script for Spin {
     fn frame(&mut self, me: &mut Me, seconds: f64) {
-        let by = DQuat::from_rotation_y((self.speed * seconds).to_radians());
+        let angle = self.speed * seconds;
+        // A step of almost for ever could turn it by no number at all.
+        let by = DQuat::from_rotation_y(if angle.is_finite() { angle.to_radians() } else { 0.0 });
         match &mut me.place {
             Place::Parts { turn, .. } => *turn *= by,
             Place::Matrix { all, turn } => (*all, *turn) = (*all * DMat4::from_quat(by), *turn * by),

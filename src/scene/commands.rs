@@ -9,7 +9,7 @@ use crate::load::{check::check, open::File, read};
 use crate::scene::animate;
 use crate::scene::tree::{Node, Tree};
 use crate::show::files;
-use crate::show::look::{GROUND_BOTTOM, GROUND_TOP, me};
+use crate::show::look::{GROUND_BOTTOM, GROUND_TOP, me, short};
 use crate::show::pane::Way;
 use glam::{DMat4, DVec3};
 use rayon::prelude::*;
@@ -22,6 +22,8 @@ const SHOWN: [&str; 12] = ["depth", "position", "face", "normal", "node", "base"
 /// The longest side of a picture, and the most points along a side of a pixel. More is a slip of the finger.
 const LARGEST: usize = 16384;
 const SMOOTHEST: usize = 16;
+/// The seconds of the longest film.
+const LONGEST: f64 = 86400.0;
 
 /// The options for a picture.
 pub struct Options {
@@ -94,6 +96,7 @@ impl Options {
                 let sides = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 (self.width, self.height) = sides.filter(|(w, h)| (1..=LARGEST).contains(w) && (1..=LARGEST).contains(h)).ok_or(bad("WxH, each from 1 to 16384"))?;
             }
+            ("camera" | "play", _) if value.is_empty() => return Err(bad("a name")),
             ("camera", _) => self.camera = Some(value.into()),
             ("eye", _) => self.eye = Some(three().ok_or(bad("X,Y,Z"))?),
             ("look", _) => self.look = Some(three().ok_or(bad("X,Y,Z"))?),
@@ -103,7 +106,7 @@ impl Options {
             ("background", _) => self.background = Some(three().ok_or(bad("R,G,B"))?),
             ("threads", _) => self.threads = count(1024).ok_or(bad("a number from 1 to 1024"))?,
             ("fps", "film") => self.fps = number().filter(|n| *n > 0.0 && *n <= 1000.0).ok_or(bad("pictures a second, up to 1000"))?,
-            ("seconds", "film") => self.seconds = number().filter(|n| *n >= 0.0).ok_or(bad("a number from 0"))?,
+            ("seconds", "film") => self.seconds = number().filter(|n| (0.0..=LONGEST).contains(n)).ok_or(bad("seconds from 0 to 86400, which is 24 hours"))?,
             ("rest", "view") => self.rest = number().filter(|n| *n >= 0.0).ok_or(bad("seconds from 0, where 0 is never"))?,
             ("pictures", "view") => {
                 self.pictures = match value {
@@ -217,7 +220,13 @@ pub fn open(path: &Path) -> Result<File, String> {
     let name = path.display();
     let opened = check(path);
     if let Some(error) = opened.errors.first() {
-        return Err(format!("{name} is broken: {} {}: {}", error.code, error.at, error.message));
+        let why = error.message.trim_end_matches('.');
+        return Err(match (error.code, error.at.as_str()) {
+            // Not what is in the file, but the file itself.
+            ("IO_ERROR", "") => why.into(),
+            (code, "") => format!("{name} is broken: {code}: {why}"),
+            (code, at) => format!("{name} is broken: {code} {at}: {why}"),
+        });
     }
     let file = opened.file.ok_or(format!("{name} is empty"))?;
     let refused = file.refused();
@@ -237,7 +246,9 @@ fn decoded(tree: &Tree) -> Result<(), String> {
 
 /// Writes a picture.
 pub fn draw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
-    files::png(to, options.width, options.height, &picture(tree, options)?)
+    let pixels = picture(tree, options)?;
+    files::spare(to, &tree.files)?;
+    files::png(to, options.width, options.height, &pixels)
 }
 
 /// Red, green and blue of each pixel, as a screen takes them.
@@ -365,6 +376,11 @@ pub fn raw(tree: &Tree, options: &Options, to: &Path) -> Result<(), String> {
         decoded(tree)?;
         out
     };
+    if to.as_os_str().is_empty() {
+        return Err("the name to write to is empty".into());
+    }
+    let names = options.show.iter().map(|name| format!("{name}.npy")).chain(["nodes.json".into()]);
+    names.into_iter().try_for_each(|name| files::spare(&to.join(name), &tree.files))?;
     std::fs::create_dir_all(to).map_err(|e| format!("cannot make {}: {e}", to.display()))?;
     for (i, name) in options.show.iter().enumerate() {
         let (kind, shape) = match name.as_str() {
@@ -487,5 +503,5 @@ pub fn tree_json(tree: &Tree) -> String {
 pub const OK: &str = r#"{"ok":true}"#;
 
 pub fn error(why: &str) -> String {
-    format!(r#"{{"error":{}}}"#, Value::from(why))
+    format!(r#"{{"error":{}}}"#, Value::from(short(why)))
 }

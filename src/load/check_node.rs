@@ -5,6 +5,7 @@ use super::check_mesh::{bound, length, targets};
 use super::open::{list, whole};
 use super::schema::number;
 use serde_json::Value;
+use std::collections::{HashMap, HashSet};
 
 const TURNS: &[&str] = &["VEC4 FLOAT", "VEC4 BYTE normalized", "VEC4 UNSIGNED_BYTE normalized", "VEC4 SHORT normalized", "VEC4 UNSIGNED_SHORT normalized"];
 const SHARES: &[&str] = &["SCALAR FLOAT", "SCALAR BYTE normalized", "SCALAR UNSIGNED_BYTE normalized", "SCALAR SHORT normalized", "SCALAR UNSIGNED_SHORT normalized"];
@@ -24,12 +25,13 @@ impl<'a> Check<'a> {
             self.transform(node, &at);
             self.node_mesh(node, &at);
         }
-        for i in 0..nodes.len() {
-            if way_up(&parents, i).skip(1).any(|n| n == i) && !crate::fault("loop") {
+        for (i, below) in loops(&parents).into_iter().enumerate() {
+            if below && !crate::fault("loop") {
                 self.error("NODE_LOOP", format!("/nodes/{i}"), "The node is below itself.");
             }
         }
-        let skinned: Vec<_> = nodes.iter().map(|node| self.get("skins", &node["skin"]).and_then(|(_, skin)| self.root(skin, &parents))).collect();
+        let roots: Vec<_> = list(self.json, "skins").iter().map(|skin| self.root(skin, &parents)).collect();
+        let skinned: Vec<_> = nodes.iter().map(|node| self.get("skins", &node["skin"]).and_then(|(n, _)| roots[n])).collect();
         let mut lost = vec![false; nodes.len()];
         for (s, scene) in list(self.json, "scenes").iter().enumerate() {
             let mut inside = vec![false; nodes.len()];
@@ -101,16 +103,35 @@ impl<'a> Check<'a> {
 
     /// The nodes that are above every joint, or are the joint itself, from the lowest up.
     fn shared(&self, skin: &Value, parents: &[Option<usize>]) -> Vec<usize> {
-        let mut shared: Option<Vec<usize>> = None;
-        for joint in list(skin, "joints") {
-            let Some((joint, _)) = self.get("nodes", joint) else { continue };
-            let above: Vec<usize> = way_up(parents, joint).collect();
-            shared = Some(match shared {
-                None => above,
-                Some(old) => old.into_iter().filter(|n| above.contains(n)).collect(),
-            });
+        let mut joints = list(skin, "joints").iter().filter_map(|joint| self.get("nodes", joint)).map(|(n, _)| n);
+        let Some(first) = joints.next() else { return vec![] };
+        // The way up from the first joint, each node once. Those from `ring` on go round, and so each of them is above all the others.
+        let (mut way, mut place, mut ring, mut at) = (vec![], HashMap::new(), usize::MAX, Some(first));
+        while let Some(n) = at {
+            if let Some(again) = place.get(&n) {
+                ring = *again;
+                break;
+            }
+            place.insert(n, way.len());
+            way.push(n);
+            at = parents[n];
         }
-        shared.unwrap_or_default()
+        // What is above the others too begins where their way meets it. A node that was passed before says nothing new.
+        let (mut from, mut passed) = (0, HashSet::new());
+        for joint in joints {
+            let mut at = Some(joint);
+            while let Some(n) = at.filter(|n| passed.insert(*n)) {
+                if let Some(meet) = place.get(&n) {
+                    from = from.max(ring.min(*meet));
+                    break;
+                }
+                at = parents[n];
+            }
+            if at.is_none() {
+                return vec![];
+            }
+        }
+        way.split_off(from)
     }
 
     fn joints(&mut self, skin: &Value, parents: &[Option<usize>], at: &str) {
@@ -154,11 +175,19 @@ impl<'a> Check<'a> {
                 self.sampler(sampler, &format!("{at}/samplers/{s}"));
             }
             let channels = list(animation, "channels");
+            let target = |channel: &'a Value| Some((self.get("nodes", &channel["target"]["node"])?.0, channel["target"]["path"].as_str()?));
+            let targets: Vec<_> = channels.iter().map(target).collect();
+            // How many channels move the same thing from here on.
+            let mut left: HashMap<_, usize> = HashMap::new();
+            for target in targets.iter().flatten() {
+                *left.entry(target).or_default() += 1;
+            }
             for (c, channel) in channels.iter().enumerate().filter(|(_, channel)| channel.is_object()) {
                 let at = format!("{at}/channels/{c}");
-                let target = |channel: &Value| Some((self.get("nodes", &channel["target"]["node"])?.0, channel["target"]["path"].as_str()?.to_owned()));
-                let mine = target(channel);
-                let again = channels[c + 1..].iter().filter(|other| mine.is_some() && target(other) == mine).count();
+                let again = targets[c].as_ref().and_then(|t| left.get_mut(t)).map_or(0, |n| {
+                    *n -= 1;
+                    *n
+                });
                 for _ in 0..again {
                     self.error("ANIMATION_DUPLICATE_TARGETS", format!("{at}/target"), "A later channel moves the same thing.");
                 }
@@ -254,9 +283,23 @@ impl<'a> Check<'a> {
     }
 }
 
-/// A node, its parent, the parent of that and so on, at most once round a loop.
-fn way_up(parents: &[Option<usize>], from: usize) -> impl Iterator<Item = usize> + '_ {
-    std::iter::successors(Some(from), |n| parents[*n]).take(parents.len() + 1)
+/// Which nodes are below themselves. Each node is passed once, however deep the tree is.
+fn loops(parents: &[Option<usize>]) -> Vec<bool> {
+    let (mut out, mut passed) = (vec![false; parents.len()], vec![usize::MAX; parents.len()]);
+    for start in 0..parents.len() {
+        let mut at = Some(start);
+        while let Some(n) = at.filter(|n| passed[*n] == usize::MAX) {
+            passed[n] = start;
+            at = parents[n];
+        }
+        // Back at a node of this same way up: from here on it goes round.
+        at = at.filter(|n| passed[*n] == start);
+        while let Some(n) = at.filter(|n| !out[*n]) {
+            out[n] = true;
+            at = parents[n];
+        }
+    }
+    out
 }
 
 /// So many numbers, all good.
