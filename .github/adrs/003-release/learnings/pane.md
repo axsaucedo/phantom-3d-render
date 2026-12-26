@@ -9,3 +9,5 @@
 - 2026-12-25: The table of row marks in the program has 141 entries, so a picture has at most 141 rows.
 - 2026-12-25: Under the wrapper for heavy jobs (taskpolicy utility) no program reaches 30 pictures a second, not even with pictures of 64x40 that cost nothing: the program from before the flow control gives 6 a second and the new one 6 to 9, in a terminal of our own and in ph. So the two checks about pace and motion say nothing there.
 - 2026-12-25: At a load of 300 to 440 a terminal may answer the first question after more than a second. view now asks the rest when it does, and does not stay with half blocks.
+- 2026-12-26: The thread that draws may be busy for minutes, so whatever has to work always (a key that ends, a signal, the end of the screen) belongs to a thread that only listens. Who puts the screen back is decided by one lock: whoever takes the text writes it.
+- 2026-12-26: An answer of a terminal can break off anywhere. A parser that waits for the end of a string without a limit of time swallows every key after it.
