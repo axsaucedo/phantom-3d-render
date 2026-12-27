@@ -1,6 +1,4 @@
-<!-- banner -->
-
-# phantom-render
+<h1 align="center"><img src="docs/banner.png" alt="phantom-render: glTF in a terminal pane" width="820"></h1>
 
 A renderer for glTF scenes that shows them in your terminal, as real pixels, and writes pictures, films and the numbers behind each pixel. It is one program, `e3d`, with its own glTF reader, scene tree and two renderers, one for the processor and one for the GPU of a Mac.
 
