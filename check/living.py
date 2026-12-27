@@ -700,33 +700,75 @@ def folders():
 
 
 def held():
-    """A scene that is only opened writes nothing outside its folder. Each scene is two lines, opened with `e3d tree`."""
+    """What a script of a scene that is only opened may write. Each scene is a few lines, opened with `e3d tree` and with `e3d run`."""
     folder = fresh("held")
-    (folder / "scene").mkdir()
-    (folder / "out").mkdir()
-    (folder / "scene/link").symlink_to("../out")
-    (folder / "scene/loose").symlink_to("../out/loose.txt")
-    before = sorted(p.name for p in folder.iterdir())
-    lines = {
-        "save with ..": "save ../outside.txt", "save with a full path": f"save {folder / 'out/full.txt'}", "save through a folder that is a link": "save link/linked.txt",
-        "save through a file that is a link": "save loose", "save with .. after a folder": "save sub/../../outside.txt", "later save": "later save ../outside.txt",
-        "draw": "draw ../outside.png size=8x8", "draw with a full path": f"draw {folder / 'out/full.png'} size=8x8", "raw": "raw ../outside show=depth size=8x8",
+    scene, x = folder / "scene", folder / "scene/x.scene"
+    for name in ("out", "scene/.git/hooks", "scene/arrays", "scene/inner"):
+        (folder / name).mkdir(parents=True)
+    (scene / "Makefile").write_text("all:\n")
+    for name, leads in {"link": "../out", "loose": "../out/loose.txt", "hooks": ".git/hooks", "named.scene": "Makefile", "arrays/depth.npy": "../../out/depth.npy"}.items():
+        (scene / name).symlink_to(leads)
+
+    def there():
+        """All that is there but the scene itself, with what is in it."""
+        return {str(p.relative_to(folder)): os.readlink(p) if p.is_symlink() else p.read_bytes() if p.is_file() else None for p in folder.rglob("*") if p != x}
+
+    outside, dot = "inside the folder of its scene", "begins with a dot"
+    one = lambda line, on="enter": f"add a node\nscript a probe on={on} do={quoted(line)}\n"
+    cases = {
+        "save with ..": (one("save ../outside.scene"), outside),
+        "save with a full path": (one(f"save {folder / 'out/full.scene'}"), outside),
+        "save through a folder that is a link": (one("save link/linked.scene"), outside),
+        "save through a file that is a link": (one("save loose"), outside),
+        "save with .. after a folder": (one("save inner/../../outside.scene"), outside),
+        "save with .. that stays inside": (one("save inner/../inside.scene"), outside),
+        "later save": (one("later save ../outside.scene"), outside),
+        "draw": (one("draw ../outside.png size=8x8"), outside),
+        "draw with a full path": (one(f"draw {folder / 'out/full.png'} size=8x8"), outside),
+        "raw": (one("raw ../outside show=depth size=8x8"), outside),
+        "raw onto a link in its folder": (one("raw arrays show=depth size=8x8"), outside),
+        "save to a start file of the shell": (one("save .zshrc"), dot),
+        "save to a hidden scene": (one("save .hidden.scene"), dot),
+        "save into a hidden folder": (one("save .git/hooks/pre-commit"), dot),
+        "save into a hidden folder through a link": (one("save hooks/a.scene"), dot),
+        "draw into a hidden folder": (one("draw .git/a.png size=8x8"), dot),
+        "raw into a hidden folder": (one("raw .git/arrays show=depth size=8x8"), dot),
+        "save to a Makefile": (one("save Makefile"), "ends in .scene"),
+        "save to a program": (one("save index.js"), "ends in .scene"),
+        "save to a Makefile through a link": (one("save named.scene"), "ends in .scene"),
+        "draw to a Makefile": (one("draw Makefile size=8x8"), "ends in .png"),
+        "draw to a program": (one("draw index.js size=8x8"), "ends in .png"),
+        # None of these ways turns the line of a script into one that a person typed.
+        "later later": (one("later later save .zshrc"), dot),
+        "a script that a script makes": (one("script a probe on=ready do=" + quoted("save .zshrc")), dot),
+        "a scene inside a scene": ("add a node\nadd a/m model file=inner/deep.scene\n", dot),
     }
-    for name, line in lines.items():
-        (folder / "scene/x.scene").write_text(f'add a node\nscript a probe on=enter do={quoted(line)}\n')
-        out = run("tree", folder / "scene/x.scene")
-        left = sorted(p.name for p in folder.iterdir()) + [p.name for p in (folder / "out").iterdir()]
-        yield name, told(out.returncode != 0 and out.stderr.strip() or left != before and f"it wrote: {left}")
-        with start(folder / "scene/x.scene") as e3d:
+    (scene / "inner/deep.scene").write_text(one("later save .zshrc"))
+    before = there()
+    for name, (text, says) in cases.items():
+        x.write_text(text)
+        out = run("tree", x)
+        now = there()
+        yield name, told(out.returncode != 0 and out.stderr.strip() or now != before and f"it wrote: {sorted(k for k in now if now[k] != before.get(k))}")
+        with start(x) as e3d:
             why = " ".join(e.get("error", "") for e in e3d.opened.get("log", []))
-            yield f"{name}, and the log says why", told("inside the folder of its scene" not in why and e3d.opened)
-    (folder / "scene/sub").mkdir()
-    (folder / "scene/x.scene").write_text('add a node\nscript a probe on=enter do="save sub/../sub/kept.txt"\nscript a probe on=enter do="draw sub/kept.png size=8x8"\n')
-    out = run("tree", folder / "scene/x.scene")
-    yield "inside its folder it writes", told(sorted(p.name for p in (folder / "scene/sub").iterdir()) != ["kept.png", "kept.txt"] and f"{out.stderr.strip()} {list((folder / 'scene/sub').iterdir())}")
+            yield f"{name}, and the log says why", told(says not in why and e3d.opened)
+    for name, on, line in (("a step that a person types", "frame", "step 1"), ("a remove that a person types", "exit", "remove a")):
+        x.write_text(one("save .zshrc", on))
+        with start(x) as e3d:
+            got = e3d(line)
+            yield f"{name} runs the line as the script's", told((dot not in json.dumps(got) or there() != before) and got)
     with start() as e3d:
-        got = [e3d("add a node"), e3d(f"save {quoted(str(folder / 'out/typed.scene'))}")]
-        yield "a line that a person types writes where it says", told(not (folder / "out/typed.scene").exists() and got)
+        got = [e3d("add a node"), e3d("script a probe on=enter do=" + quoted(f"save {folder / 'out/asked.scene'}"))]
+        yield "so does a script that a person types", told((outside not in json.dumps(got) or there() != before) and got)
+        got = [e3d(f"save {quoted(str(folder / 'out' / name))}") for name in ("typed.scene", ".typed", "typed.js")]
+        yield "a line that a person types writes where it says", told(sorted(p.name for p in (folder / "out").iterdir()) != [".typed", "typed.js", "typed.scene"] and got)
+    (scene / "sub").mkdir()
+    (scene / "inner/deep.scene").write_text(one("save own.scene"))
+    x.write_text("".join(f"add {n} node\nscript {n} probe on=enter do={quoted(line)}\n" for n, line in zip("abc", ("save ./sub/kept.scene", "draw sub/kept.png size=8x8", "raw sub/arrays show=depth size=8x8"))) + "add m model file=inner/deep.scene\n")
+    out = run("tree", x)
+    got = sorted(str(p.relative_to(scene)) for name in ("sub", "inner") for p in (scene / name).rglob("*") if p.is_file())
+    yield "inside its folder it writes", told(got != ["inner/deep.scene", "inner/own.scene", "sub/arrays/depth.npy", "sub/arrays/nodes.json", "sub/kept.png", "sub/kept.scene"] and f"{out.stderr.strip()} {got}")
 
 
 def playing():
@@ -809,6 +851,6 @@ def checks():
     yield "a line that fails changes nothing", "own", refused()
     yield "the rules of COMMANDS.md, line by line", "own", rules()
     yield "files beside their scene", "own", folders()
-    yield "a script writes only inside the folder of its scene", "own", held()
+    yield "what a script may write", "own", held()
     yield "play, stop and once against --play --time", "own", playing()
     yield "keys against the same in a glTF file", "own", meanings()

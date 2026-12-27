@@ -42,7 +42,7 @@ pub struct Options {
     /// Drawn by the GPU. The option has no value, so whoever reads the words takes it out first and sets this.
     pub gpu: bool,
     smooth: usize,
-    show: Vec<String>,
+    pub show: Vec<String>,
     /// How far the keys of `view` have turned the camera, see `View::turned`.
     pub turned: [f64; 3],
     /// Of a film.

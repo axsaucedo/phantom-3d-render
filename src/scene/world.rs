@@ -14,7 +14,7 @@ use crate::show::look::short;
 use glam::{DMat3, DMat4, DQuat, DVec3, DVec4};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -284,12 +284,20 @@ impl World {
             }
             ("step", _) => return usage("SECONDS"),
             ("save", _) if gpu => return Err("save does not take 'gpu'".into()),
-            ("save", [file]) => self.save(&target(file, origin, asker)?)?,
+            ("save", [file]) => self.save(&target(file, Some("scene"), origin, asker)?)?,
             ("save", _) => return usage("a FILE"),
             ("tree", []) => return Ok(Answer::Whole(commands::tree_json(&self.tree))),
             ("tree", [word, ..]) => return Err(format!("tree does not take '{word}'")),
-            ("draw", [to, more @ ..]) => commands::draw(&self.tree, &options(command, more, gpu)?, &target(to, origin, asker)?)?,
-            ("raw", [to, more @ ..]) => commands::raw(&self.tree, &options(command, more, gpu)?, &target(to, origin, asker)?)?,
+            ("draw", [to, more @ ..]) => commands::draw(&self.tree, &options(command, more, gpu)?, &target(to, Some("png"), origin, asker)?)?,
+            ("raw", [to, more @ ..]) => {
+                let (how, folder) = (options(command, more, gpu)?, target(to, None, origin, asker)?);
+                // The names in the folder are its own, but one that is there already can be a link.
+                for name in &how.show {
+                    target(&format!("{to}/{name}.npy"), Some("npy"), origin, asker)?;
+                }
+                target(&format!("{to}/nodes.json"), Some("json"), origin, asker)?;
+                commands::raw(&self.tree, &how, &folder)?;
+            }
             ("draw" | "raw", _) => return usage("a place to write to and KEY=VALUE..."),
             ("at", [x, y, more @ ..]) => return Ok(Answer::Whole(commands::at(&self.tree, &options(command, more, gpu)?, x, y)?.json())),
             ("at", _) => return usage("X Y and KEY=VALUE..."),
@@ -883,21 +891,33 @@ fn found(file: &str, origin: &Origin) -> PathBuf {
     if crate::fault("folder") { file.into() } else { origin.folder.join(file) }
 }
 
-/// A file to write. A scene may come from a stranger and its scripts run when it is only opened, so what a script asks for stays inside the folder of its scene.
-fn target(file: &str, origin: &Origin, asker: Option<&str>) -> Result<PathBuf, String> {
+/// A place to write to. A scene may come from a stranger and its scripts run when it is only opened. So what a script asks for stays inside the folder
+/// of its scene, and becomes no file that another program would run or read as its settings.
+fn target(file: &str, ending: Option<&str>, origin: &Origin, asker: Option<&str>) -> Result<PathBuf, String> {
     let to = found(file, origin);
     if asker.is_none() {
         return Ok(to);
     }
-    let refused = || format!("a script writes only inside the folder of its scene, not to {file}");
+    let outside = || format!("a script writes only inside the folder of its scene, not to {file}");
+    let given = Path::new(file);
+    if given.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
+        return Err(outside());
+    }
     let folder = if origin.folder.as_os_str().is_empty() { Path::new(".") } else { &origin.folder };
-    let folder = folder.canonicalize().map_err(|_| refused())?;
+    let folder = folder.canonicalize().map_err(|_| outside())?;
     // What is there already is followed through its links. A link to nothing counts as there, since a write would follow it.
     let there = to.ancestors().find(|p| p.symlink_metadata().is_ok()).unwrap_or(Path::new(""));
-    let rest = to.strip_prefix(there).unwrap_or(Path::new(".."));
-    let real = if there.as_os_str().is_empty() { Path::new(".") } else { there }.canonicalize().map_err(|_| refused())?;
-    if Path::new(file).is_absolute() || !real.starts_with(&folder) || rest.components().any(|c| c == std::path::Component::ParentDir) {
-        return Err(refused());
+    let rest = to.strip_prefix(there).map_err(|_| outside())?;
+    let real = if there.as_os_str().is_empty() { Path::new(".") } else { there }.canonicalize().map_err(|_| outside())?.join(rest);
+    let real = real.strip_prefix(&folder).map_err(|_| outside())?;
+    // The name counts as it is given and as its links lead, since a write leaves a link and changes the file behind it.
+    for path in [given, real] {
+        if path.components().any(|c| matches!(c, Component::Normal(name) if name.to_string_lossy().starts_with('.'))) {
+            return Err(format!("a script writes to no name that begins with a dot, so not to {file}"));
+        }
+        if let Some(ending) = ending.filter(|ending| !path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending))) {
+            return Err(format!("a script writes this only to a name that ends in .{ending}, not to {file}"));
+        }
     }
     Ok(to)
 }

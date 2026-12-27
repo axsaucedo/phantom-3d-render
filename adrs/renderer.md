@@ -36,7 +36,7 @@ Why: lines work from every language and in a shell, and the same lines give the 
 
 ## A script is a Rust type in the program
 
-A script implements `Script` in `src/scripts.rs` and gets its name in `make` there. It holds only its own node, `Me`: it may change its own place and ask for any line of `e3d run` but `step`. A line that it asks for writes only inside the folder of its scene file, since a scene may come from a stranger and its scripts run when it is only opened. There is no script language.
+A script implements `Script` in `src/scripts.rs` and gets its name in `make` there. It holds only its own node, `Me`: it may change its own place and ask for any line of `e3d run` but `step`. A line that it asks for writes only inside the folder of its scene file, to no path with a part that begins with a dot, and only to `.scene`, `.png` and the files of `raw`. A scene may come from a stranger, its scripts run when it is only opened, and it may lie in a home folder or a repository, where another name could be a start file, a hook or a program. There is no script language.
 
 Why: it is the smallest thing that works, and a script cannot break the tree.
 
