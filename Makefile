@@ -1,5 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build run test holdout lint look pictures faults install dist
+.PHONY: help setup build run test holdout lint look pictures faults install dist clean start serve tests
+
+start serve: run
+tests: test
 
 # e3d takes every core unless told otherwise, and some checks run two at once. Others share this machine.
 test holdout faults pictures: export RAYON_NUM_THREADS := 1
@@ -48,6 +51,10 @@ dist: ## pack the program with its examples, for this system or TARGET=...
 	@COPYFILE_DISABLE=1 tar --no-xattrs --numeric-owner -czf $(DIST).tar.gz -C target/dist $(NAME)
 	@if command -v sha256sum >/dev/null; then sha256sum < $(DIST).tar.gz; else shasum -a 256 < $(DIST).tar.gz; fi | sed 's/-$$/$(NAME).tar.gz/' > $(DIST).tar.gz.sha256
 	@echo $(DIST).tar.gz
+
+clean: ## remove what the build and the checks made; the test models in tmp/assets stay
+	@cargo clean -q
+	@rm -rf tmp/check tmp/pictures
 
 lint: ## formatting, clippy, and no forbidden dependency
 	@if sed '/^## Allowed/,$$d' FORBIDDEN.md | grep -o '`[a-z0-9_-]*`' | tr -d '`' | sed 's/.*/name = "&"/' | grep -Fxf - Cargo.lock; then echo 'lint: FORBIDDEN.md names this dependency'; exit 1; fi
