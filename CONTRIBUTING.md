@@ -47,7 +47,7 @@ A check whose program is missing fails, it isn't left out. Say in the pull reque
 
 ## Where things are
 
-`src/load` reads files, `src/scene` holds the tree, `src/draw` and `src/gpu` are the two renderers, and `src/show` has pictures, films and the terminal. [docs/design.md](docs/design.md) says how they fit together. [COMMANDS.md](COMMANDS.md) is the contract, and [LOOK.md](LOOK.md) says how everything on a screen looks.
+`src/load` reads files, `src/scene` holds the tree, `src/draw` and `src/gpu` are the two renderers, and `src/show` has pictures, films and the terminal. [adrs/README.md](adrs/README.md) says how they fit together. [COMMANDS.md](COMMANDS.md) is the contract, and [LOOK.md](LOOK.md) says how everything on a screen looks.
 
 ## Rules
 

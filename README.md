@@ -228,4 +228,4 @@ What we didn't find elsewhere is metallic-roughness materials together with skel
 
 [Apache-2.0](LICENSE). The code and the models in `examples/` are part of this project, and [NOTICE](NOTICE) says what comes from where. The pictures of other models show Khronos sample models, which are not in this repository: [CREDITS.md](CREDITS.md) names each with its author and licence. The archives that `make dist` packs also have a `THIRD-PARTY.txt` with the notices of all crates in the program.
 
-[CONTRIBUTING.md](CONTRIBUTING.md) says how to build and check it, and [docs/design.md](docs/design.md) how it works.
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build and check it, and [adrs/README.md](adrs/README.md) how it works.

@@ -431,4 +431,4 @@ make test
 
 It needs uv, and Blender, Godot and more for some checks: [CONTRIBUTING.md](CONTRIBUTING.md) has the list. It ends with an error because of the one red check above. Any other red line is news. `make test TOPIC=view` runs one topic, and `make` lists the other commands.
 
-Read [COMMANDS.md](COMMANDS.md) first: it says exactly what every command has to do. [docs/design.md](docs/design.md) says how the parts fit together, and `src/command.rs` is where the code begins.
+Read [COMMANDS.md](COMMANDS.md) first: it says exactly what every command has to do. [adrs/README.md](adrs/README.md) says how the parts fit together, and `src/command.rs` is where the code begins.
