@@ -1,7 +1,7 @@
 //! Pictures and arrays as files.
 
 use std::fs::{self, OpenOptions, Permissions};
-use std::io::Write;
+use std::io::{PipeWriter, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, Stdio};
@@ -76,7 +76,7 @@ impl Draft {
     /// Tells the watcher which file must not stay.
     fn watch(&self) {
         if let Some(watcher) = &*WATCHER {
-            let _ = watcher.lock().unwrap().write_all(&[self.path.as_os_str().as_encoded_bytes(), b"\n"].concat());
+            let _ = watcher.0.lock().unwrap().write_all(&[self.path.as_os_str().as_encoded_bytes(), b"\n"].concat());
         }
     }
 }
@@ -91,17 +91,19 @@ impl Drop for Draft {
 
 /// A shell that waits until this program is gone, however it ends, and removes the file it was writing. A signal ends a program without a word, and
 /// catching one needs unsafe code. The names come one in a line, and only the last can still be there.
-static WATCHER: LazyLock<Option<Mutex<ChildStdin>>> = LazyLock::new(|| {
-    let wait = "trap '' INT TERM HUP QUIT; while IFS= read -r next; do name=$next; done; rm -f -- \"$name\"";
-    let started = Command::new("/bin/sh").args(["-c", wait]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-    started.ok()?.stdin.map(Mutex::new)
+///
+/// The second pipe is the standard output of a program that writes the file for us. It ends when that program does, and nothing that comes through it is
+/// taken for a name. A shell gets no other pipe than its three without unsafe code, so its own standard output is the end that it reads from.
+static WATCHER: LazyLock<Option<(Mutex<ChildStdin>, PipeWriter)>> = LazyLock::new(|| {
+    let wait = "trap '' INT TERM HUP QUIT; cat <&1 >/dev/null & while IFS= read -r next; do name=$next; done; wait; rm -f -- \"$name\"";
+    let (said, says) = std::io::pipe().ok()?;
+    let started = Command::new("/bin/sh").args(["-c", wait]).stdin(Stdio::piped()).stdout(said).stderr(Stdio::null()).spawn();
+    Some((Mutex::new(started.ok()?.stdin?), says))
 });
 
 /// Keeps the watcher waiting for a program that writes the file for us, as its standard output.
 pub fn watched() -> Stdio {
-    use std::os::fd::AsFd;
-    let same = |w: &Mutex<ChildStdin>| w.lock().unwrap().as_fd().try_clone_to_owned().ok();
-    WATCHER.as_ref().and_then(same).map_or_else(Stdio::null, Stdio::from)
+    WATCHER.as_ref().and_then(|w| w.1.try_clone().ok()).map_or_else(Stdio::null, Stdio::from)
 }
 
 /// An RGB picture with 8 bits, in sRGB.

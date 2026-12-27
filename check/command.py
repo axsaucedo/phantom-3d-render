@@ -308,6 +308,38 @@ def film_ended():
         yield name, None if good else f"exit {code}, during it {during}, left {left}"
 
 
+def film_said():
+    """What ffmpeg prints is no name of a file to remove. This ffmpeg prints one, and more than a pipe holds, and takes the pictures."""
+    folder = TMP / "command/said"
+    words, _, out = writer("film", folder)
+    theirs = folder / "theirs"
+    theirs.write_text("theirs")
+    (folder / "bin").mkdir()
+    false = folder / "bin/ffmpeg"
+    want = {"out", "theirs", "bin"}
+    for name, prints in {"one line": f"echo '{theirs}'", "more than a pipe holds": f"/usr/bin/yes '{theirs}' | /usr/bin/head -n 20000"}.items():
+        for ends in ("the film is done", "e3d is killed"):
+            false.write_text(f"#!/bin/sh\n{prints}\nexec /bin/cat > /dev/null\n")
+            false.chmod(0o755)
+            theirs.write_text("theirs")
+            program = subprocess.Popen([*words[:-1], "0.1" if ends == "the film is done" else "600"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=CLEAN | {"PATH": f"{false.parent}:/usr/bin:/bin"})
+            try:
+                if ends == "e3d is killed":
+                    while not listing(folder) - want and program.poll() is None:
+                        time.sleep(0.02)
+                    time.sleep(1)  # by now it has printed
+                    program.kill()
+                _, err = program.communicate(timeout=60)
+            except subprocess.TimeoutExpired:
+                program.kill()
+                yield f"{name}, {ends}", "it hangs"
+                continue
+            # The watcher ends after the program, so what it removes may go a moment later.
+            time.sleep(1)
+            left = settled(folder, want)
+            yield f"{name}, {ends}", None if left == want and (program.returncode == 0) == (ends == "the film is done") else f"exit {program.returncode}: {err[:200]}, left {left}"
+
+
 def places():
     """What cannot be replaced by another file is written as it is."""
     folder = TMP / "command/places"
@@ -353,6 +385,7 @@ def checks():
     yield "a broken texture does not spoil the rest of a session", "program", broken_texture()
     yield "a file is whole or as it was, and nothing is beside it", "own", whole()
     yield "a film that is ended leaves the one before", "own", film_ended()
+    yield "what ffmpeg prints removes no file", "own", film_said()
     yield "links, pipes and devices as places to write", "own", places()
     yield "packed for macOS", "spec", pack(MAC)
     yield "packed for Linux, which is not run here", "spec", pack(LINUX)
