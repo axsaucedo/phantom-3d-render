@@ -1,0 +1,1 @@
+This is the record of how the renderer was built, stage by stage, and it is not kept current: names, paths and numbers in it are those of their day, and [adrs/](../../adrs/README.md) says how things are now.

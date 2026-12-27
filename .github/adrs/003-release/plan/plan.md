@@ -1,10 +1,10 @@
 # Plan: a product that can be published
 
-Stage 3, run `2026-12-25-renderer-3d-release`. The brief is `RUN-3.md`. This page is the map. Nobody approves it, since the owner asked for the whole way without waiting.
+Stage 3, run `2026-12-25-renderer-3d-release`. This page is the map. Nobody approves it, since the owner asked for the whole way without waiting.
 
 ## What is decided at the start
 
-- **Name.** The proposal is `gltfpane` for repository, program and package. It says what goes in and where it comes out, and on 2026-12-25 it is free on crates.io, in Homebrew and on GitHub. Until the owner decides, `cargo install` puts both `e3d` and `gltfpane` in place, and each calls itself by the name it was started with.
+- **Name.** The repository is `phantom-render`, and the program and the package are `e3d`. This was open when the stage began.
 - **Where it runs.** For every terminal that speaks the kitty picture protocol, not only for ph. Three ways to show a picture, tried in this order: a file that the terminal reads, the picture as data in the stream (for ssh), and cells of two colours.
 - **Models.** The examples are made by our own script, so they are ours to give away. The Khronos samples stay a download for the checks.
 
