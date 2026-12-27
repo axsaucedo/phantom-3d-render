@@ -17,7 +17,7 @@ MAN, TRUCK = (MODELS / f"{name}/glTF/{name}.gltf" for name in ("CesiumMan", "Ces
 DEEP = ROOT / "examples/deep.scene"
 FOLDER = TMP / "view"
 PH = Path.home() / ".local/bin/ph"
-TMUX = "/opt/homebrew/bin/tmux"
+TMUX = shutil.which("tmux")
 KEYS = {"left": b"\x1b[D", "right": b"\x1b[C", "up": b"\x1b[A", "down": b"\x1b[B"}
 PICTURE = re.compile(rb"\x1b_G([^;\x1b]*);?([^\x1b]*)\x1b\\")
 PLACE, HALF = chr(0x10EEEE), chr(0x2580)
@@ -1172,6 +1172,8 @@ def odd_sizes():
 @contextlib.contextmanager
 def tmux(passthrough):
     """A tmux of our own in our terminal. Gives the terminal, and the command that speaks to that tmux."""
+    if not TMUX:
+        raise RuntimeError("tmux is not on the PATH")
     files, socket, conf = FOLDER / "files", FOLDER / "t", FOLDER / "tmux.conf"
     shutil.rmtree(files, ignore_errors=True)
     files.mkdir(parents=True)
@@ -1277,9 +1279,14 @@ def refused():
 
 def checks():
     FOLDER.mkdir(parents=True, exist_ok=True)
-    yield "in the real ph, with real keys", "program", in_ph()
+    # Only these two need ph, and without it there is nothing that they could look at. It is not public, so not everybody can have it.
+    if PH.exists():
+        yield "in the real ph, with real keys", "program", in_ph()
+    else:
+        print("    view       two groups are left out, since there is no ph at ~/.local/bin/ph", flush=True)
     yield "in other terminals", "own", outside()
-    yield "a ph window that somebody squeezes", "program", low_in_ph()
+    if PH.exists():
+        yield "a ph window that somebody squeezes", "program", low_in_ph()
     yield "hardly any room", "own", low()
     yield "the motion of LOOK.md", "own", motion()
     yield "a scene file with a script", "own", living()

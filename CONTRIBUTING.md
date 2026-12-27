@@ -37,9 +37,12 @@ The checks run on a Mac, with these programs:
 | Godot 4.3 | `tree`, `living` | `/Applications/Godot.app` |
 | ffmpeg and ffprobe | `film`, `command`, `gpu_speed` | on the `PATH` |
 | Node | `live`, `wide` | on the `PATH` |
+| npm | `make setup` | on the `PATH` |
+| tmux | `view` | on the `PATH` |
+| screen and hdiutil | `view` | `/usr/bin`, where macOS has them |
 | ph | two groups of `view` | `~/.local/bin/ph` |
 
-A check whose program is missing fails, it isn't left out. Say in the pull request which topics you ran. One check is red at the moment, "commands as they are typed", and the README says why.
+A check whose program is missing fails, it isn't left out. The one exception is ph, which not everybody can get: without it `make test` says that the two groups are left out, and runs the rest of `view`. Say in the pull request which topics you ran. One check is red at the moment, "commands as they are typed", and the README says why.
 
 `make holdout` runs a second set of checks, in `holdout/`. They are written from what the program should do, and not from its code. Don't read or edit that folder while you build the feature that it checks.
 
