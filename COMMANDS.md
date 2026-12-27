@@ -159,7 +159,7 @@ stop PATH                      back to the pose without animation
 set PATH KEY=VALUE...
 move PATH NEW_PARENT [keep]    becomes the last child; keep: its global transform stays, in place of its local one
 remove PATH                    with everything below it
-later LINE                     runs LINE when the current pass of callbacks is over; outside a callback, at once
+later LINE                     runs LINE when the current pass of callbacks is over; outside a callback, at once; several later in a row are one
 step SECONDS                   one frame: animations move, then every script's frame runs
 draw OUT.png [KEY=VALUE...]    the options above without the dashes: size=640x400 camera=world/cam
 raw DIR show=depth,node [KEY=VALUE...]

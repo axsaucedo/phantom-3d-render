@@ -594,6 +594,23 @@ def outside():
         yield "what a script asks for may still name the whole scene", None if "r/asked" in [n["path"] for n in got[2]["nodes"]] else f"{got}"
 
 
+def row():
+    """Any number of `later` in a row is one. They come from a file too, which may be from a stranger."""
+    folder, many = fresh("row"), 1_000_000
+    for name, word in {"later": "later ", "in quotes": '"later" '}.items():
+        with start() as e3d:
+            try:
+                got = [e3d(word * many + "add a node"), e3d(word * many), e3d("tree")]
+                good = got[0] == {"ok": True} and got[1] == {"error": "later takes a line"} and [n["path"] for n in got[2]["nodes"]] == ["a"]
+                yield f"{name}, typed", None if good else f"{str(got)[:300]}"
+            except (RuntimeError, BrokenPipeError) as gone:
+                yield f"{name}, typed", f"{gone}"
+        line = quoted("do=" + word * many + "add a/b node")
+        (folder / "x.scene").write_text(f"add a node\nscript a probe on=enter {line}\n")
+        out = run("tree", folder / "x.scene")
+        yield f"{name}, in a script", None if out.returncode == 0 and [n["path"] for n in json.loads(out.stdout)["nodes"]] == ["a", "a/b"] else f"exit {out.returncode}: {out.stderr[:200]}"
+
+
 def together(name, lines, asked):
     """Plays lines on a scene file and compares the answers that are given with the wanted ones."""
     folder = HERE / "together"
@@ -876,6 +893,7 @@ def checks():
     yield "saved, opened, the same tree and picture", "own", saved()
     yield "a line that fails changes nothing", "own", refused()
     yield "a scene that fails inside another leaves nothing", "own", outside()
+    yield "a long row of later", "own", row()
     yield "the rules of COMMANDS.md, line by line", "own", rules()
     yield "files beside their scene", "own", folders()
     yield "what a script may write", "own", held()

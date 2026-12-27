@@ -229,7 +229,10 @@ impl World {
                     return usage("a line");
                 }
                 if self.passes == 0 || crate::fault("later_now") {
-                    return self.answer(after, origin, asker);
+                    // A scene may hold any number of them in a row, so they all go at once and not one inside the other.
+                    let row = words.iter().take_while(|w| *w == "later").count();
+                    let after = (1..row).try_fold(after, |line, _| line.split_once(char::is_whitespace).map(|(_, after)| after.trim_start()));
+                    return after.map_or_else(|| usage("a line"), |after| self.answer(after, origin, asker));
                 }
                 self.waiting.push_back((asker.unwrap_or_default().into(), after.into(), origin.clone()));
             }
