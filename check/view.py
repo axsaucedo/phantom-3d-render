@@ -1,7 +1,7 @@
 """`e3d view` in a real ph pane and in a terminal of its own, with real keys. The pictures that arrive are held against `draw`.
 
 ph is a daemon of this check, with its own socket and HOME in ./tmp. The window it is seen in is played by this script, which answers as Ghostty would and reads what a terminal would show."""
-import base64, contextlib, fcntl, io, json, math, os, re, select, shutil, signal, struct, subprocess, termios, time
+import base64, codecs, contextlib, fcntl, io, json, math, os, re, select, shutil, signal, struct, subprocess, termios, time
 from pathlib import Path
 
 import numpy as np
@@ -675,8 +675,10 @@ def line():
         t.key(" ")
         t.listen(0.6)
         where = "in ph" if in_ph else "in a terminal"
+        # What has come so far may end in the middle of a letter.
+        text = codecs.getincrementaldecoder("utf-8")().decode(t.got)
         # The cells that stand for the picture have its number as their colour.
-        text = re.sub(r"\x1b\[38;2;[0-9;]*m" + PLACE + r"[^\x1b]*", "", re.sub(r"\x1b_.*?\x1b\\", "", t.got.decode(), flags=re.S))
+        text = re.sub(r"\x1b\[38;2;[0-9;]*m" + PLACE + r"[^\x1b]*", "", re.sub(r"\x1b_.*?\x1b\\", "", text, flags=re.S))
         colours = {tuple(map(int, m)) for m in re.findall(r"[34]8;2;(\d+);(\d+);(\d+)", text)}
         ours = colours - PLAIN - NEON - {(16, 8, 26)}
         odd = [c for c in ours if not mixed(c)]

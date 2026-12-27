@@ -31,6 +31,8 @@ A command that fails prints one line on stderr and exits with 1. The line says w
 - A tree holds at most 1,000,000 nodes, with all that a scene brings in through other files. More is an error of one line. It comes as soon as the number is known: for scene files that name each other before any model is read.
 - A picture of a texture has at most 16384 pixels on a side. A larger one counts as a broken texture: `check` says nothing about it, and it is an error only where the texture is needed.
 - The textures of one picture take at most 4 GB of memory together. A texel takes 4 bytes, or 8 if the PNG has 16 bits, and with `--gpu` twice that, since the GPU has a copy. What the largest needs while it is decoded counts too: 1 byte for each channel, or 2. All textures of the scene count that what is asked for may need, also those that no pixel sees. More is an error of one line, told before any of them is decoded. The largest of the sample models, ABeautifulGame, takes 0.6 GB and with the GPU 1.1 GB, and Sponza half of that.
+- The shapes of one picture take at most 8 GB of memory together. Each node counts with its whole mesh, also if others have the same. A point takes about 100 bytes and a triangle 280, and with `--gpu` 180 and 340, so that is some 20 million triangles. More is an error of one line, told before there is any memory for them. `check` says nothing about it, and `tree` does not need them.
+- The shapes and animations of one glTF file take at most 4 GB of memory when it is opened. Each primitive and each channel counts with all the numbers that it names, also if others name the same ones. More is an error of one line, and `check` says nothing about it.
 - Opening and checking a file take time in proportion to its size, however many children a node has and however many of them share a name. A chain of 100,000 nodes is drawn in seconds.
 - `tree` and the `nodes.json` of `raw` write every path out in full, so what they say grows with the square of the depth. A chain of 10,000 nodes makes about 100 MB of answer and takes 1.7 GB of memory.
 
@@ -157,7 +159,7 @@ stop PATH                      back to the pose without animation
 set PATH KEY=VALUE...
 move PATH NEW_PARENT [keep]    becomes the last child; keep: its global transform stays, in place of its local one
 remove PATH                    with everything below it
-later LINE                     runs LINE when the current pass of callbacks is over; outside a callback, at once
+later LINE                     runs LINE when the current pass of callbacks is over; outside a callback, at once; several later in a row are one
 step SECONDS                   one frame: animations move, then every script's frame runs
 draw OUT.png [KEY=VALUE...]    the options above without the dashes: size=640x400 camera=world/cam
 raw DIR show=depth,node [KEY=VALUE...]
@@ -180,7 +182,7 @@ Answers:
 
 `time` is all the time since the scene was opened, and `step 0` is fine. A step after which the time would be no finite number is an error and changes nothing. `log` holds what happened in the order it happened, and a `do` stands before what it causes. A `do` that fails stands there with `error` in place of `ok`, and the line that caused it is still ok.
 
-A scene file used as a `model` has its roots below that node. One that contains itself, directly or through another, is an error. `move` is refused to a parent that has a child of that name and to a place below the node itself, and to the parent it has already it changes nothing. Keys that a kind does not have are errors, and so are `turn` and `look` together.
+A scene file used as a `model` has its roots below that node, and its lines name only what is below it. What its scripts ask for may name the whole scene. One that contains itself, directly or through another, is an error. `move` is refused to a parent that has a child of that name and to a place below the node itself, and to the parent it has already it changes nothing. Keys that a kind does not have are errors, and so are `turn` and `look` together.
 
 `play` shows the pose at 0 at once, and a second `play` on a model takes the place of the first. A loop is its first pose again exactly at its end.
 

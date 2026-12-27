@@ -568,6 +568,49 @@ script r spin
         yield f"e3d tree {name}.scene", told(not (out.returncode == 1 and not out.stdout and len(out.stderr.splitlines()) == 1) and f"{out.returncode} {out.stderr!r}")
 
 
+def outside():
+    """A scene file that is a model names parts of the scene around it and then fails. The program goes on, and the scene is as it was."""
+    folder = fresh("outside")
+    for name, line in {"add": "add r/left node", "add below": "add r/p/left node", "script": "script r spin speed=90", "play": f"play r/moving 0", "add a model": f"add r/left model file={quoted(str(BOX))}"}.items():
+        (folder / "inner.scene").write_text(f"add x node\n{line}\nadd x node\n")
+        (folder / "outer.scene").write_text("add r node\nadd r/m model file=inner.scene\n")
+        with start() as e3d:
+            try:
+                ready = [e3d(line) for line in ("add r node", "add r/p node", f"add r/moving model file={quoted(str(MOVING))}")]
+                before = e3d("tree")
+                answer = e3d(f"add m model file={quoted(str(folder / 'inner.scene'))}")
+                after = [e3d(line) for line in ("tree", "step 0.5", "tree")]
+                # A new node takes the number that the failed ones had.
+                last = [e3d("add r/new node"), e3d("remove r"), e3d("tree")]
+                good = ready == [{"ok": True}] * 3 and list(answer) == ["error"] and after == [before, {"ok": True, "time": 0.5}, before] and last == [{"ok": True}, {"ok": True}, {"nodes": [], "animations": []}]
+                yield name, None if good else f"{answer} {[world(t) for t in (before, after[0], after[2])] if after[0] != after[2] else after[1]} {last}"
+            except (RuntimeError, BrokenPipeError) as gone:
+                yield name, f"{gone}"
+        out = run("tree", folder / "outer.scene")
+        yield f"{name}, e3d tree", None if out.returncode == 1 and not out.stdout and len(out.stderr.splitlines()) == 1 and out.stderr.startswith("e3d: ") else f"exit {out.returncode}: {out.stdout[:200]}{out.stderr[:200]}"
+    (folder / "asks.scene").write_text('add x node\nscript x probe on=enter do="add r/asked node"\n')
+    with start() as e3d:
+        got = [e3d("add r node"), e3d(f"add m model file={quoted(str(folder / 'asks.scene'))}"), e3d("tree")]
+        yield "what a script asks for may still name the whole scene", None if "r/asked" in [n["path"] for n in got[2]["nodes"]] else f"{got}"
+
+
+def row():
+    """Any number of `later` in a row is one. They come from a file too, which may be from a stranger."""
+    folder, many = fresh("row"), 1_000_000
+    for name, word in {"later": "later ", "in quotes": '"later" '}.items():
+        with start() as e3d:
+            try:
+                got = [e3d(word * many + "add a node"), e3d(word * many), e3d("tree")]
+                good = got[0] == {"ok": True} and got[1] == {"error": "later takes a line"} and [n["path"] for n in got[2]["nodes"]] == ["a"]
+                yield f"{name}, typed", None if good else f"{str(got)[:300]}"
+            except (RuntimeError, BrokenPipeError) as gone:
+                yield f"{name}, typed", f"{gone}"
+        line = quoted("do=" + word * many + "add a/b node")
+        (folder / "x.scene").write_text(f"add a node\nscript a probe on=enter {line}\n")
+        out = run("tree", folder / "x.scene")
+        yield f"{name}, in a script", None if out.returncode == 0 and [n["path"] for n in json.loads(out.stdout)["nodes"]] == ["a", "a/b"] else f"exit {out.returncode}: {out.stderr[:200]}"
+
+
 def together(name, lines, asked):
     """Plays lines on a scene file and compares the answers that are given with the wanted ones."""
     folder = HERE / "together"
@@ -849,6 +892,8 @@ def checks():
     yield "keys on a skewed or mirrored node", "program", like_godot(skewed())
     yield "saved, opened, the same tree and picture", "own", saved()
     yield "a line that fails changes nothing", "own", refused()
+    yield "a scene that fails inside another leaves nothing", "own", outside()
+    yield "a long row of later", "own", row()
     yield "the rules of COMMANDS.md, line by line", "own", rules()
     yield "files beside their scene", "own", folders()
     yield "what a script may write", "own", held()

@@ -34,6 +34,12 @@ pub struct Opened {
     pub warnings: Vec<Issue>,
 }
 
+/// The types that indices may have.
+pub const INDEX: [usize; 3] = [5121, 5123, 5125];
+
+/// The most bytes of an accessor that has no data and is all zeros.
+pub const BLANK: usize = 1 << 30;
+
 pub struct File {
     pub json: Value,
     /// All bytes, which may be more than `byteLength`. `None` if the buffer has no data or it could not be read.
@@ -145,7 +151,7 @@ impl File {
         } else {
             // Nothing but a count stands behind these zeros, so a damaged one could ask for all of memory.
             let length = count.checked_mul(columns * rows * size(component)?)?;
-            vec![0; Some(length).filter(|n| *n <= 1 << 30)?]
+            vec![0; Some(length).filter(|n| *n <= BLANK)?]
         };
         let sparse = &accessor["sparse"];
         let many = whole(&sparse["count"]).filter(|_| sparse["indices"].is_object() && sparse["values"].is_object());
@@ -174,7 +180,7 @@ impl File {
     pub fn sparse_indices(&self, accessor: usize) -> Option<Vec<u32>> {
         let sparse = &self.json["accessors"][accessor]["sparse"];
         let count = whole(&sparse["count"])?;
-        let component = whole(&sparse["indices"]["componentType"])?;
+        let component = whole(&sparse["indices"]["componentType"]).filter(|kind| INDEX.contains(kind))?;
         // The validator reads on behind the end of the view, and tells about what it finds there.
         let view = &self.json["bufferViews"][whole(&sparse["indices"]["bufferView"])?];
         let start = whole_or(&view["byteOffset"], 0)?.checked_add(whole_or(&sparse["indices"]["byteOffset"], 0)?)?;

@@ -157,6 +157,43 @@ def together():
     yield "a session goes on", None if len(answers) == 5 and answers.pop(1) == {"error": said(52 * texels)} and answers == [{"ok": True}] * 4 else f"{answers} {got[2][:200]}"
 
 
+def copies():
+    """A small file that names the same numbers again and again. Each copy is allowed, and all of them together would take hundreds of GB."""
+    side = 300
+    points = [[x / side, y / side, 0] for y in range(side) for x in range(side)]
+    corners = [[i, i + 1, i + side] for y in range(side - 1) for i in range(y * side, y * side + side - 1)]
+
+    def grid(name, nodes=1, primitives=1, channels=0):
+        made = Made([{"mesh": 0}] * nodes)
+        made.mesh(points, corners)
+        made.json["meshes"][0]["primitives"] *= primitives
+        if channels:
+            times = made.add(range(100_000), "SCALAR")
+            made.json["accessors"][times] |= {"min": [0], "max": [99_999]}
+            sampler = {"input": times, "output": made.add([[1, 1, 1]] * 100_000, "VEC3")}
+            made.json["animations"] = [{"samplers": [sampler], "channels": [{"sampler": 0, "target": {"node": i, "path": "scale"}} for i in range(channels)]}]
+        return made.save(name, FOLDER)
+
+    small, many = ["--size", "32x32"], grid("copies-nodes", nodes=10_000)
+    said = "the shapes of the scene take more than 8 GB of memory to draw"
+    for name, words in {
+        "draw": ["draw", many, "-o", "none.png"], "draw by the GPU": ["draw", many, "-o", "none.png", "--gpu"], "raw": ["raw", many, "-o", "none", "--show", "depth"],
+        "at": ["at", many, 1, 1], "film": ["film", many, "-o", "none.mp4", "--seconds", "0.1"],
+    }.items():
+        yield f"{name} 10,000 nodes with one mesh", refused(held(*words, *small), said)
+    got = held("tree", many)
+    yield "tree does not need them", None if got[0] == 0 else f"exit {got[0]}: {got[2][:200]}"
+    said = " GB of memory together, and 4 GB is the most"
+    for name, file in {"2,500 primitives with the same points": grid("copies-primitives", primitives=2_500), "10,000 channels with the same keys": grid("copies-channels", nodes=10_000, channels=10_000)}.items():
+        yield f"tree {name}", refused(held("tree", file), "its shapes and animations take ", said)
+    got = held("run", stdin=f'add a model file="{many}"\ndraw none.png size=32x32\nremove a\nadd k model file="{KNOT}"\ndraw some.png size=32x32\n')
+    answers = [json.loads(line) for line in got[1].splitlines()]
+    yield "a session goes on", None if len(answers) == 5 and "more than 8 GB" in answers.pop(1).get("error", "") and answers == [{"ok": True}] * 4 else f"{answers} {got[2][:200]}"
+    for more in ([], ["--gpu"]):
+        got = held("draw", grid("copies-few", nodes=10), "-o", "few.png", *small, *more)
+        yield f"ten nodes with it are drawn {' '.join(more)}", None if got[0] == 0 else f"exit {got[0]}: {got[2][:200]}"
+
+
 def ordinary():
     """A device has no end, and a pipe waits for somebody."""
     pipe = FOLDER / "pipe.scene"
@@ -219,7 +256,12 @@ def reasons():
             del data["accessors"][accessor]["bufferView"]
         return change
 
+    def kind(data):
+        data["accessors"][0]["sparse"] = {"count": 1, "indices": {"bufferView": 2, "componentType": 5126}, "values": {"bufferView": 3}}
+        data["bufferViews"] += [{"buffer": 0, "byteLength": 4}, {"buffer": 0, "byteLength": 12}]
+
     for name, change, why in [
+        ("sparse", kind, "the sparse indices of accessor 0 have the type 5126, and only 5121, 5123 and 5125 are for them"),
         ("far", away("http://127.0.0.1:9/x"), "buffer 0 is 'http://127.0.0.1:9/x', which is not beside the file and is not read"),
         ("rooted", away("file:///etc/passwd"), "buffer 0 is 'file:///etc/passwd', which is not beside the file and is not read"),
         ("points", many(0), "accessor 0 has 2000000000 elements and no data for them"),
@@ -395,6 +437,7 @@ def checks():
     yield "a deep chain is drawn in seconds", "own", deep()
     yield "a picture of a texture has at most 16384 pixels on a side", "own", textures()
     yield "textures take at most 4 GB together", "own", together()
+    yield "what a file names again and again has a limit", "own", copies()
     yield "a scene file is an ordinary file", "own", ordinary()
     yield "a tree holds a million nodes", "own", limit()
     yield "the real reason where check finds none", "own", reasons()

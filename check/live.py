@@ -151,13 +151,13 @@ def buffer(data):
     return {"byteLength": len(data), "uri": "data:application/octet-stream;base64," + base64.b64encode(data).decode()}
 
 
-def sparse(at, count=4):
+def sparse(at, count=4, kind=5123):
     """Numbers of which some are put in, at `at`."""
     data = struct.pack(f"<{len(at)}H", *at).ljust(8, b"\0") + struct.pack(f"<{len(at)}f", *range(len(at)))
     return {
         "buffers": [buffer(data)],
         "bufferViews": [{"buffer": 0, "byteLength": 8}, {"buffer": 0, "byteOffset": 8, "byteLength": 4 * len(at)}],
-        "accessors": [{"componentType": 5126, "type": "SCALAR", "count": count, "sparse": {"count": len(at), "indices": {"bufferView": 0, "componentType": 5123}, "values": {"bufferView": 1}}}],
+        "accessors": [{"componentType": 5126, "type": "SCALAR", "count": count, "sparse": {"count": len(at), "indices": {"bufferView": 0, "componentType": kind}, "values": {"bufferView": 1}}}],
     }
 
 
@@ -298,6 +298,11 @@ def checks():
     for code, (theirs, why) in zip(OWN, agree(TMP / "own", files)):
         cases.append((code, why if code in {c for c, _ in theirs} else "the validator does not find it in our file"))
     yield "codes its test data never reaches", "program", cases
+
+    # The validator only warns of such a type, and then says nothing about the numbers.
+    kinds = [5120, 5122, 5126]
+    files = write(TMP / "kinds", [{"asset": {"version": "2.0"}} | sparse([2, 1, 9, 9], kind=kind) for kind in kinds])
+    yield "sparse indices of a type that is none for them", "program", [(str(kind), why) for kind, (_, why) in zip(kinds, agree(TMP / "kinds", files))]
 
     # Here the validator finds nothing, and the specification is the judge.
     names, files = list(OVERRULED), write(TMP / "spec", [{"asset": {"version": "2.0"}} | tree for tree in OVERRULED.values()])

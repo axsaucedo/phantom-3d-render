@@ -1,6 +1,6 @@
 //! Every triangle of the scene, in the world: changing shapes, bones and transforms are worked in.
 
-use crate::load::read::{Alpha, Material};
+use crate::load::read::{Alpha, Material, Part};
 use crate::scene::tree::Tree;
 use glam::{DMat3, DMat4, DVec3, Vec3};
 use std::sync::Arc;
@@ -31,6 +31,28 @@ pub struct Drawn {
     pub first: u32,
     pub uv: Vec<Vec<[f32; 2]>>,
     pub colors: Vec<[f32; 4]>,
+}
+
+/// The most bytes that the shapes of a picture may take together: some 20 million triangles.
+const ROOM: usize = 8_000_000_000;
+
+/// Refuses a scene whose shapes take too much memory, before there is any for them. Each node gets its own copy of its mesh, so a small file can ask for any number.
+pub fn room(tree: &Tree, gpu: bool) -> Result<(), String> {
+    // What a point and a triangle take here and in the renderer, measured as the peak of the whole program. A part takes a little even if it is empty.
+    let [point, triangle] = if gpu { [180, 340] } else { [100, 280] };
+    let needs = |p: &Part| 200 + p.points.len() * (point + 8 * p.uv.len()) + p.colors.len() * 16 + p.triangles.len() * triangle;
+    let mut all = 0;
+    for part in tree.nodes.iter().flat_map(|n| &n.mesh).flat_map(|m| &m.parts) {
+        all += needs(part);
+        // Not all of them are counted, since that alone could take minutes.
+        if all > ROOM {
+            return Err(format!(
+                "the shapes of the scene take more than {} GB of memory to draw: it has too many triangles, or too many nodes with the same mesh",
+                ROOM / 1_000_000_000
+            ));
+        }
+    }
+    Ok(())
 }
 
 impl Shapes {
