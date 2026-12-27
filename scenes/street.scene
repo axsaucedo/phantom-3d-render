@@ -1,3 +1,4 @@
+# The models are not in the repository. `make setup` fetches them into tmp/assets, about 2 GB with all else that the checks need.
 # Three models, a sun, a lamp and a camera. One model rides on a node of another.
 add street node
 # The first camera in the tree is the one that counts, and the duck brings one of its own.
