@@ -1,8 +1,8 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build run test lint look pictures faults install dist
+.PHONY: help setup build run test holdout lint look pictures faults install dist
 
 # e3d takes every core unless told otherwise, and some checks run two at once. Others share this machine.
-test faults pictures: export RAYON_NUM_THREADS := 1
+test holdout faults pictures: export RAYON_NUM_THREADS := 1
 E3D := target/release/e3d
 ASSETS := $(or $(ENGINE_ASSETS),tmp/assets)
 
@@ -20,6 +20,9 @@ run: build ## run the program: make run ARGS="check a.gltf"
 
 test: build ## run the checks, or one topic: make test TOPIC=look
 	@uv run -q check/run.py $(TOPIC)
+
+holdout: build ## run the checks in holdout/, which nobody reads while building what they check
+	@uv run -q holdout/run.py
 
 # Where to: make install ROOT=./tmp/x puts it into ./tmp/x/bin. Without a word it is where cargo puts programs.
 install: ## install the program: make install ROOT=FOLDER
