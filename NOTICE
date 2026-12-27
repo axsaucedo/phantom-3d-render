@@ -1,0 +1,19 @@
+phantom-render
+Copyright 2026 Alejandro Saucedo
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+The program is e3d. Reading glTF, the scene tree and both renderers are written here. No code of another renderer, glTF loader or engine is copied, and FORBIDDEN.md lists the crates that may not be used.
+
+What comes from others:
+
+- The format is glTF 2.0, a specification of the Khronos Group (https://www.khronos.org/gltf/). glTF is a trademark of the Khronos Group. The light follows the formulas of its appendix B and of the extensions KHR_lights_punctual, KHR_materials_unlit and KHR_texture_transform. This project is not part of Khronos and is not endorsed by it.
+- The codes of the errors that "e3d check" names are those of the Khronos glTF Validator (https://github.com/KhronosGroup/glTF-Validator, Apache-2.0), so that both can be compared.
+- Pictures go to the terminal by the kitty graphics protocol, which Kovid Goyal describes (https://sw.kovidgoyal.net/kitty/graphics-protocol/).
+- The number that "e3d compare" gives is LDR-FLIP, a measure by NVIDIA (Andersson and others, 2020, https://github.com/NVlabs/flip). The arithmetic is written here, and the checks compare it with NVIDIA's program.
+- The order in which scripts are called is that of the Godot engine, and the checks compare it with Godot run live. No code of Godot is here.
+- The crates that the program is built with are named in Cargo.toml, each under its own licence. An archive made by "make dist" carries their notices in THIRD-PARTY.txt.
+
+The models in examples/ are made by examples/make.py from formulas and are part of this project.
+
+The pictures and films in docs/ that show other models show sample models of the Khronos glTF Sample Assets (https://github.com/KhronosGroup/glTF-Sample-Assets). Those models are not in this repository. CREDITS.md names each with its author and licence. The checks fetch these models, the test files of the glTF Validator and the files of the glTF Asset Generator into tmp/, where they stay.

@@ -83,7 +83,7 @@ class Model:
     """A .glb file that is filled piece by piece."""
 
     def __init__(self):
-        self.bytes, self.json = b"", {"asset": {"version": "2.0", "generator": "examples/make.py", "copyright": "MIT, as the repository"}, "scene": 0, "scenes": [{"nodes": []}]}
+        self.bytes, self.json = b"", {"asset": {"version": "2.0", "generator": "examples/make.py", "copyright": "Apache-2.0, as the repository"}, "scene": 0, "scenes": [{"nodes": []}]}
 
     def put(self, kind, thing):
         self.json.setdefault(kind, []).append(thing)

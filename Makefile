@@ -39,7 +39,7 @@ dist: ## pack the program with its examples, for this system or TARGET=...
 	@RUSTC=$(RUST:/lib/rustlib/$(TARGET)/lib=/bin/rustc) RUSTFLAGS='--remap-path-prefix=$(HOME)=/home' \
 		cargo build -q --release --locked -j 2 --target $(TARGET) --target-dir target/dist/build
 	@rm -rf $(DIST) && mkdir -p $(DIST)/examples
-	@cp target/dist/build/$(TARGET)/release/e3d README.md LICENSE $(DIST)
+	@cp target/dist/build/$(TARGET)/release/e3d README.md LICENSE NOTICE $(DIST)
 	@python3 check/notices.py $(TARGET) $(RUST:/lib/rustlib/$(TARGET)/lib=) > $(DIST)/THIRD-PARTY.txt
 	@ln -s e3d $(DIST)/gltfpane
 	@cp examples/*.glb examples/*.scene $(DIST)/examples

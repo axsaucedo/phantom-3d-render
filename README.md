@@ -167,6 +167,6 @@ After `make build`, `script middle hop` in a scene file puts it on a node. `quot
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to build and check it, and [docs/design.md](docs/design.md) how it works.
 
-The code and the models in `examples/` are under the [MIT licence](LICENSE). The archives that `make dist` packs also have a `THIRD-PARTY.txt` with the notices of all crates in the program. The Khronos sample models that some checks use are not in this repository, and each has a licence of its own.
+The code and the models in `examples/` are under [Apache-2.0](LICENSE), and [NOTICE](NOTICE) says what comes from where. The archives that `make dist` packs also have a `THIRD-PARTY.txt` with the notices of all crates in the program. The Khronos sample models that some checks use are not in this repository. Each has a licence of its own, and [CREDITS.md](CREDITS.md) names those that the pictures here show.
 
 AI agents wrote the code, the checks and these pages in an autonomous run, directed by a person.

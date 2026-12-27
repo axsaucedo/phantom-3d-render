@@ -27,7 +27,7 @@ def pack(target):
         top = file.name.removesuffix(".tar.gz")
         names = {n.removeprefix(top + "/") for n in tar.getnames() if n != top}
         models = {f"examples/{p.name}" for kind in ("*.glb", "*.scene") for p in (ROOT / "examples").glob(kind)}
-        want = {"e3d", "gltfpane", "README.md", "LICENSE", "THIRD-PARTY.txt", "examples"} | models
+        want = {"e3d", "gltfpane", "README.md", "LICENSE", "NOTICE", "THIRD-PARTY.txt", "examples"} | models
         yield "what is in it", None if names == want else f"{names ^ want}"
         owners = {m.uname for m in tar.getmembers()} - {""}
         yield "it does not name who packed it", f"{owners}" if owners else None
@@ -205,7 +205,7 @@ def package():
     names = {n for n in cargo("--list").stdout.splitlines() if not n.startswith("src/")}
     models = {f"examples/{p.name}" for kind in ("*.glb", "*.scene") for p in (ROOT / "examples").glob(kind)}
     # Cargo adds the first four itself.
-    want = {"Cargo.toml", "Cargo.toml.orig", "Cargo.lock", ".cargo_vcs_info.json", "README.md", "COMMANDS.md", "LICENSE"} | models
+    want = {"Cargo.toml", "Cargo.toml.orig", "Cargo.lock", ".cargo_vcs_info.json", "README.md", "COMMANDS.md", "LICENSE", "NOTICE"} | models
     yield "what is in it", None if names == want else f"{names ^ want}"
     out = cargo()
     yield "it builds", None if out.returncode == 0 else f"exit {out.returncode}: {out.stderr[-300:]}"
