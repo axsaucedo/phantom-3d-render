@@ -3,7 +3,7 @@
 use crate::draw::light::{Lights, Shade};
 use crate::draw::surface::Paint;
 use crate::draw::texture::{self, encoded, linear};
-use crate::draw::{fill::Frame, fill::Surface, shapes::Shapes, view::View};
+use crate::draw::{fill::Frame, fill::Surface, shapes, shapes::Shapes, view::View};
 use crate::gpu::draw::{self as gpu, Ask, surfaces};
 use crate::load::{check::check, open::File, read};
 use crate::scene::animate;
@@ -241,8 +241,9 @@ pub fn empty(tree: &Tree) -> bool {
     tree.nodes.iter().flat_map(|n| &n.mesh).flat_map(|m| &m.parts).all(|p| p.triangles.is_empty())
 }
 
-/// Refuses a scene whose textures take too much memory, as far as these names of `raw`, or a picture, may need them.
+/// Refuses a scene whose shapes take too much memory, or whose textures do, as far as these names of `raw`, or a picture, may need them.
 fn room(tree: &Tree, options: &Options, show: Option<&[String]>) -> Result<(), String> {
+    shapes::room(tree, options.gpu)?;
     let parts = tree.nodes.iter().flat_map(|n| &n.mesh).flat_map(|m| &m.parts);
     texture::room(parts.flat_map(|p| gpu::textures(&p.material, show)).flatten(), options.gpu)
 }

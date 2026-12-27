@@ -34,6 +34,9 @@ pub struct Opened {
     pub warnings: Vec<Issue>,
 }
 
+/// The most bytes of an accessor that has no data and is all zeros.
+pub const BLANK: usize = 1 << 30;
+
 pub struct File {
     pub json: Value,
     /// All bytes, which may be more than `byteLength`. `None` if the buffer has no data or it could not be read.
@@ -145,7 +148,7 @@ impl File {
         } else {
             // Nothing but a count stands behind these zeros, so a damaged one could ask for all of memory.
             let length = count.checked_mul(columns * rows * size(component)?)?;
-            vec![0; Some(length).filter(|n| *n <= 1 << 30)?]
+            vec![0; Some(length).filter(|n| *n <= BLANK)?]
         };
         let sparse = &accessor["sparse"];
         let many = whole(&sparse["count"]).filter(|_| sparse["indices"].is_object() && sparse["values"].is_object());

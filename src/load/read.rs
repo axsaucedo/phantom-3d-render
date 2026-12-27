@@ -1,6 +1,6 @@
 //! Turns a file without errors into nodes of the tree. What a node needs it holds by itself, so nothing later asks the file again.
 
-use super::open::{Elements, File, list, whole};
+use super::open::{BLANK, Elements, File, list, shape, size, whole};
 use crate::draw::texture::{Picture, Texture, Wrap};
 use crate::draw::view::{Camera, Lens};
 use crate::scene::tree::{Node, Place, Tree, unit};
@@ -130,6 +130,27 @@ pub enum Curve {
     Cubic,
 }
 
+/// The most bytes that the shapes and animations of a file may take together.
+const ROOM: usize = 4_000_000_000;
+
+/// The bytes that they take. Each primitive and each channel gets its own copy of the numbers that it names, so a small file can ask for any number by naming the same ones again.
+fn needs(file: &File) -> usize {
+    let json = &file.json;
+    let of = |accessor: &Value| {
+        let accessor = &json["accessors"][whole(accessor).unwrap_or(usize::MAX)];
+        let width = accessor["type"].as_str().and_then(shape).map_or(0, |(columns, rows)| columns * rows);
+        let count = whole(&accessor["count"]).unwrap_or(0).saturating_mul(width);
+        // One that is refused when it is read takes nothing, and that error names it.
+        let blank = count.saturating_mul(whole(&accessor["componentType"]).and_then(size).unwrap_or(0)) > BLANK && !file.points(accessor);
+        if blank { 0 } else { count.saturating_mul(4) }
+    };
+    let all = |names: &Value| names.as_object().into_iter().flat_map(|names| names.values()).map(of).fold(0, usize::saturating_add);
+    let parts = list(json, "meshes").iter().flat_map(|mesh| list(mesh, "primitives"));
+    let shapes = parts.map(|p| list(p, "targets").iter().map(all).fold(all(&p["attributes"]).saturating_add(of(&p["indices"])), usize::saturating_add));
+    let curves = list(json, "animations").iter().flat_map(|a| list(a, "channels").iter().map(|c| &a["samplers"][whole(&c["sampler"]).unwrap_or(usize::MAX)]));
+    shapes.chain(curves.map(|s| of(&s["input"]).saturating_add(of(&s["output"])))).fold(0, usize::saturating_add)
+}
+
 /// The numbers in a list that are those of nodes.
 fn numbers(json: &Value, list_of: &Value) -> Vec<usize> {
     let count = list(json, "nodes").len();
@@ -167,6 +188,10 @@ pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> R
     // Only if all of them would be too many it counts which are in the scene.
     if tree.room(nodes.len() + 1).is_err() {
         tree.room(count(json))?;
+    }
+    let needs = needs(file);
+    if needs > ROOM {
+        return Err(format!("its shapes and animations take {:.1} GB of memory together, and {} GB is the most", needs as f64 / 1e9, ROOM / 1_000_000_000));
     }
 
     let pictures: Vec<Option<Arc<Picture>>> = (0..list(json, "images").len()).map(|i| Some(Arc::new(Picture::new(i, file.image(i)?.to_vec())))).collect();
