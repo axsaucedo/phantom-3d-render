@@ -1,6 +1,6 @@
 # Proposed research
 
-Status: approved 2026-12-24 by the orchestrator in the owner's place, after a separate review whose eight findings are all worked in. The input is the research page. Its measurements were made elsewhere and their scripts are not in this repository, so nothing in it counts here until it is run again.
+Status: approved 2026-12-24 by the orchestrator in the owner's place, after a separate review whose eight findings are all worked in. The input is desk research. Its measurements were made elsewhere and their scripts are not in this repository, so nothing in it counts here until it is run again.
 
 ## The question
 
