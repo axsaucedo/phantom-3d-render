@@ -518,7 +518,7 @@ def R4():
         step("R4", form, lambda: None if (g := good(call(form))) == f"e3d {version}\n" else repr(g))
 
     # Exit codes and errors.
-    (d / "broken.gltf").write_text('{"asset":{"version":"2.0"},"scene":3}'); call("draw", totem, "-o", box / "far.png", "--exposure", "0.3")
+    (d / "broken.gltf").write_text('{"asset":{"version":"2.0"},"scene":3}'); call("draw", totem, "-o", box / "a.png"); call("draw", totem, "-o", box / "far.png", "--exposure", "0.3")
     for name, args, code in (("check of a good file", ("check", totem), 0), ("check of a broken file", ("check", d / "broken.gltf"), 1), ("check of a good and a broken file", ("check", totem, d / "broken.gltf"), 1), ("compare of two pictures that differ", ("compare", box / "a.png", box / "far.png"), 0), ("nothing at all", (), 1)):
         step("R4", f"exit code of {name}", lambda: None if (p := call(*args)).returncode == code else f"{p.returncode}, not {code}: {p.stderr[:100]}")
     for name, args, words in (("no such command", ("drow", totem), ("drow", "help")), ("no such option", ("draw", totem, "-o", box / "n.png", "--sise", "3x3"), ("sise",)), ("an option of another command", ("tree", totem, "--rest", "3"), ("--rest",)), ("no name for the picture", ("draw", totem), ("-o",)), ("a size that is none", ("draw", totem, "-o", box / "n.png", "--size", "big"), ("size", "big", "x")),
