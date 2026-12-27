@@ -182,7 +182,7 @@ Answers:
 
 `time` is all the time since the scene was opened, and `step 0` is fine. A step after which the time would be no finite number is an error and changes nothing. `log` holds what happened in the order it happened, and a `do` stands before what it causes. A `do` that fails stands there with `error` in place of `ok`, and the line that caused it is still ok.
 
-A scene file used as a `model` has its roots below that node. One that contains itself, directly or through another, is an error. `move` is refused to a parent that has a child of that name and to a place below the node itself, and to the parent it has already it changes nothing. Keys that a kind does not have are errors, and so are `turn` and `look` together.
+A scene file used as a `model` has its roots below that node, and its lines name only what is below it. What its scripts ask for may name the whole scene. One that contains itself, directly or through another, is an error. `move` is refused to a parent that has a child of that name and to a place below the node itself, and to the parent it has already it changes nothing. Keys that a kind does not have are errors, and so are `turn` and `look` together.
 
 `play` shows the pose at 0 at once, and a second `play` on a model takes the place of the first. A loop is its first pose again exactly at its end.
 

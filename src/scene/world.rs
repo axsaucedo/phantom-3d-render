@@ -383,11 +383,18 @@ impl World {
                 continue;
             }
             let words = words(line);
-            let done = words.and_then(|words| match words[0].as_str() {
-                "add" => self.add(&words, &origin).map(|_| ()),
-                "script" => self.script(&words, &origin).map(|_| ()),
-                "play" => self.play(&words, &origin),
-                other => Err(format!("a scene file has only add, script and play, not '{other}'")),
+            let done = words.and_then(|words| {
+                // A file has its paths below its model. What it put elsewhere would stay when a later line fails.
+                let on = words.get(1).and_then(|path| if words[0] == "add" { path.rsplit_once('/').map(|(parent, _)| parent) } else { Some(path) });
+                if let Some(path) = on.filter(|path| top.is_some() && ["add", "script", "play"].contains(&words[0].as_str()) && self.tree.find_from(top, path).is_none()) {
+                    return Err(format!("no node {}", if path.is_empty() { "''" } else { path }));
+                }
+                match words[0].as_str() {
+                    "add" => self.add(&words, &origin).map(|_| ()),
+                    "script" => self.script(&words, &origin).map(|_| ()),
+                    "play" => self.play(&words, &origin),
+                    other => Err(format!("a scene file has only add, script and play, not '{other}'")),
+                }
             });
             done.map_err(|why| {
                 let all = self.tree.order();
