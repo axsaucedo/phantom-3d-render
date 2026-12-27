@@ -679,7 +679,8 @@ def folders():
         e3d("remove out/late")
         yield "it is saved elsewhere", told((got := e3d(f"save {quoted(str(folder / 'c d/moved.scene'))}")) != {"ok": True} and got)
     wrong, _ = played(folder / "c d/moved.scene")
-    # The saved line draws to ../a/picture.png, which is outside the folder of the new scene.
+    # The saved line draws to ../a/picture.png, outside the folder of the new scene. It cannot be let through because e3d wrote it itself:
+    # the file looks the same as one that a stranger wrote with that line, and nothing in it could prove the difference.
     outside = [e for e in wrong if isinstance(e, dict) and "inside the folder of its scene" in e.get("error", "") and "picture.png" in e.get("do", "")]
     yield "and all that it reads is found from there", told([e for e in wrong if e not in outside])
     yield "the picture of its script is refused, since its old place is outside now", told((len(outside) != 1 or (folder / "a/picture.png").exists()) and wrong)
