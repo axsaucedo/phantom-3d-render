@@ -27,7 +27,7 @@ def pack(target):
         top = file.name.removesuffix(".tar.gz")
         names = {n.removeprefix(top + "/") for n in tar.getnames() if n != top}
         models = {f"examples/{p.name}" for kind in ("*.glb", "*.scene") for p in (ROOT / "examples").glob(kind)}
-        want = {"e3d", "gltfpane", "README.md", "LICENSE", "NOTICE", "THIRD-PARTY.txt", "examples"} | models
+        want = {"e3d", "README.md", "LICENSE", "NOTICE", "THIRD-PARTY.txt", "examples"} | models
         yield "what is in it", None if names == want else f"{names ^ want}"
         owners = {m.uname for m in tar.getmembers()} - {""}
         yield "it does not name who packed it", f"{owners}" if owners else None
@@ -49,29 +49,25 @@ def install():
     shutil.rmtree(folder, ignore_errors=True)
     out = make("install", f"ROOT={folder}")
     yield "make install", None if out.returncode == 0 else f"exit {out.returncode}: {out.stderr[-300:]}"
-    for name in ("e3d", "gltfpane"):
-        out = subprocess.run([folder / "bin" / name, "tree", KNOT], capture_output=True, text=True, env=CLEAN)
-        yield f"{name} shows an example", None if out.returncode == 0 and out.stdout.startswith('{"nodes":[{"path":"knot"') else f"exit {out.returncode}: {out.stdout[:100]}{out.stderr[:200]}"
+    out = subprocess.run([folder / "bin/e3d", "tree", KNOT], capture_output=True, text=True, env=CLEAN)
+    yield "e3d shows an example", None if out.returncode == 0 and out.stdout.startswith('{"nodes":[{"path":"knot"') else f"exit {out.returncode}: {out.stdout[:100]}{out.stderr[:200]}"
 
 
 def names():
-    """Each text of the program about itself has the name it was started with, and never the other."""
+    """Each text of the program about itself has its name."""
     folder = TMP / "command/names"
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
     (folder / "needs.gltf").write_text('{"asset":{"version":"2.0"},"extensionsUsed":["KHR_draco_mesh_compression"],"extensionsRequired":["KHR_draco_mesh_compression"]}')
     picture = folder / "a.png"
     Image.new("RGB", (4, 4)).save(picture)
-    for name, other in (("e3d", "gltfpane"), ("gltfpane", "e3d")):
-        program = folder / name
-        program.symlink_to(E3D)
-        for words in (["nonsense"], ["check"], ["tree", folder / "needs.gltf"], ["tree", KNOT], ["at", KNOT, "1", "1"], ["check", KNOT], ["compare", picture, picture], ["help"]):
-            text, _ = terminal(*words, program=program)
-            text = text.replace(str(folder), "").replace(str(ROOT), "")
-            yield f"{name} {words[0]} in a terminal", None if name in text and other not in text else text[:200]
-            if words[0] in ("nonsense", "check") and len(words) == 1 or "needs" in str(words[-1]):
-                out = subprocess.run([program, *words], capture_output=True, text=True, env=CLEAN)
-                yield f"{name} {words[0]} in a pipe", None if out.stderr.startswith(f"{name}: ") and other not in out.stderr else out.stderr
+    for words in (["nonsense"], ["check"], ["tree", folder / "needs.gltf"], ["tree", KNOT], ["at", KNOT, "1", "1"], ["check", KNOT], ["compare", picture, picture], ["help"]):
+        text, _ = terminal(*words)
+        text = text.replace(str(folder), "").replace(str(ROOT), "")
+        yield f"e3d {words[0]} in a terminal", None if "e3d" in text else text[:200]
+        if words[0] in ("nonsense", "check") and len(words) == 1 or "needs" in str(words[-1]):
+            out = subprocess.run([E3D, *words], capture_output=True, text=True, env=CLEAN)
+            yield f"e3d {words[0]} in a pipe", None if out.stderr.startswith("e3d: ") else out.stderr
 
 
 def helped():
@@ -348,7 +344,7 @@ def places():
 def checks():
     (TMP / "command").mkdir(parents=True, exist_ok=True)
     yield "make install puts a program that works in a folder", "program", install()
-    yield "e3d and gltfpane, each by its own name", "own", names()
+    yield "e3d names itself in every text about itself", "own", names()
     yield "help and version, however one asks", "own", helped()
     yield "errors say what is wrong and what to do", "own", errors()
     yield "the examples of the help run in a fresh clone", "program", examples()

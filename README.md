@@ -14,7 +14,7 @@ It needs Rust 1.90 or newer, and on a Mac Xcode's command line tools, which brin
 cargo install --locked --git https://github.com/axsaucedo/renderer-3d e3d
 ```
 
-The repository is `renderer-3d`, the program is `e3d`, and `gltfpane` is a second name of the same program that is installed with it. If your shell doesn't find `e3d` afterwards, cargo's last line says which folder has to be on your `PATH`.
+The program is `e3d`. If your shell doesn't find `e3d` afterwards, cargo's last line says which folder has to be on your `PATH`.
 
 Building took 48 seconds on an Apple M1 Max with two jobs at a time, without downloading the crates. On a busy machine it can take a few minutes.
 

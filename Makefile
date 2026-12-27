@@ -41,7 +41,6 @@ dist: ## pack the program with its examples, for this system or TARGET=...
 	@rm -rf $(DIST) && mkdir -p $(DIST)/examples
 	@cp target/dist/build/$(TARGET)/release/e3d README.md LICENSE NOTICE $(DIST)
 	@python3 check/notices.py $(TARGET) $(RUST:/lib/rustlib/$(TARGET)/lib=) > $(DIST)/THIRD-PARTY.txt
-	@ln -s e3d $(DIST)/gltfpane
 	@cp examples/*.glb examples/*.scene $(DIST)/examples
 	@COPYFILE_DISABLE=1 tar --no-xattrs --numeric-owner -czf $(DIST).tar.gz -C target/dist $(NAME)
 	@if command -v sha256sum >/dev/null; then sha256sum < $(DIST).tar.gz; else shasum -a 256 < $(DIST).tar.gz; fi | sed 's/-$$/$(NAME).tar.gz/' > $(DIST).tar.gz.sha256

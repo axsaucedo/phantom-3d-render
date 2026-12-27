@@ -485,7 +485,6 @@ def R4():
             raise ValueError(f"exit {p.returncode}, {p.stderr[:150]!r}, {p.stdout[:80]!r}")
         return p.stdout
     has = lambda text, words: [w for w in words if not re.search(rf"(?<![\w-]){re.escape(w)}(?![\w-])", text)]
-    shutil.copy2(k.E3D, box / "gltfpane"); (box / "link").mkdir(); (box / "link" / "gltfpane").symlink_to(k.E3D)
 
     def general():
         text = good(call("help")); lost = has(text, [*TAKES, *(w for w in CAMERA if w[0] == "-"), "--smooth", "--pictures", "--rest", "--json", "version"]); own = [l for l in text.splitlines() if re.search(rf"e3d \w+ .*{EXAMPLE}", l)]
@@ -517,12 +516,6 @@ def R4():
     step("R4", "the examples of the help work as they stand", examples)
     for form in ("version", "--version", "-V"):
         step("R4", form, lambda: None if (g := good(call(form))) == f"e3d {version}\n" else repr(g))
-    for how, program in (("a copy", box / "gltfpane"), ("a link", box / "link" / "gltfpane")):
-        def named():
-            texts = [good(call(*a, program=program)) for a in (("version",), ("help",), *(("help", c) for c in TAKES))]; old = [t for t in texts if re.search(r"\be3d\b", t)]; wrong = call("drow", program=program).stderr
-            return repr(texts[0]) if texts[0] != f"gltfpane {version}\n" else f"{len(old)} texts still say e3d" if old else "help does not say gltfpane" if "gltfpane draw" not in texts[1] else f"an error says e3d: {wrong!r}" if re.search(r"\be3d\b", wrong) else None
-        step("R4", f"{how} called gltfpane calls itself so", named)
-    step("R4", "gltfpane draws the same picture", lambda: None if [good(call("compare", box / "a.png", box / "b.png")) for _ in [call("draw", totem, "-o", box / "a.png"), call("draw", totem, "-o", box / "b.png", program=box / "gltfpane")]][0].count('"same":true') else "another picture")
 
     # Exit codes and errors.
     (d / "broken.gltf").write_text('{"asset":{"version":"2.0"},"scene":3}'); call("draw", totem, "-o", box / "far.png", "--exposure", "0.3")

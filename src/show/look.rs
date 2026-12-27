@@ -171,13 +171,9 @@ pub fn short(text: &str) -> String {
     cut(&text.split_inclusive(char::is_whitespace).map(|word| cut(word, 200)).collect::<String>(), 2000)
 }
 
-/// The name that this program was started with, since it is installed under two.
+/// The name of the program in every text that it prints about itself.
 pub fn me() -> &'static str {
-    static ME: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let start = std::env::args_os().next().unwrap_or_default();
-        std::path::Path::new(&start).file_name().map_or("e3d".into(), |name| clean(&name.to_string_lossy()))
-    });
-    &ME
+    "e3d"
 }
 
 /// Says on stderr, in one line, why a command failed.
