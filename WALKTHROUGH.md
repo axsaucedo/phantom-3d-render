@@ -428,6 +428,6 @@ The checks are in `check`. One command runs them all:
 make test
 ```
 
-It needs uv, and Blender, Godot and more for some checks: [CONTRIBUTING.md](CONTRIBUTING.md) has the list. It ends with an error because of the one red check above. Any other red line is news. `make test TOPIC=view` runs one topic, and `make` lists the other commands.
+It needs uv, and Blender, Godot and more for some checks: [CONTRIBUTING.md](CONTRIBUTING.md) has the list. A red line is news, unless it is about speed or pace: then run its topic again alone on a quiet machine. `make test TOPIC=view` runs one topic, and `make` lists the other commands.
 
 Read [COMMANDS.md](COMMANDS.md) first: it says exactly what every command has to do. [adrs/README.md](adrs/README.md) says how the parts fit together, and `src/command.rs` is where the code begins.
