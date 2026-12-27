@@ -418,7 +418,6 @@ It has been tried on the sample models of Khronos, on the examples of this repos
 - **A small one in `view`:** while a slow picture is drawn, only `q` and ctrl-c act at once. The other keys and ctrl-z wait until it is done.
 - **Another small one:** where see-through surfaces lie in one plane that faces the camera, the first one is not always in front, as `COMMANDS.md` says it is. Only scenes made for the test show it.
 - There are limits, so that a broken or huge file cannot take all memory: 1,000,000 nodes, 16384 pixels on a side of a texture, 4 GB of textures in one picture and 24 hours of film. Beyond them you get one line that says so.
-- **One check is red, and we know it.** It is "commands as they are typed", with the case "good and bad lines". That expects `add` to fail, because it is older than `add`. The line is valid now, and the check stays red until somebody decides, since nobody here changes a check to make it pass.
 - **Only an eye can judge** whether the motion feels smooth in your terminal and whether the whole looks finished. `make look` shows every screen in turn.
 
 ## If something looks wrong
