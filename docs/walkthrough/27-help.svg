@@ -1,7 +1,74 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="875" height="500" viewBox="0 0 875 500" font-family="Menlo, ui-monospace, monospace" font-size="14"><title>target/release/e3d help at; target/release/gltfpane version; target/release/e3d veiw</title><rect width="100%" height="100%" rx="8" fill="#0a0612"/>
-<rect x="33" width="67" y="16" height="18" fill="#370d4d"/>
-<text x="32.86" y="29.5" fill="#b82cff" textLength="67.44" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> e3d at </text>
-<text x="108.73" y="29.5" fill="#b82cff" textLength="573.24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="875" height="500" viewBox="0 0 875 500" font-family="Menlo, ui-monospace, monospace" font-size="14"><title>target/release/e3d help at; target/release/e3d version; target/release/e3d veiw</title><rect width="100%" height="100%" rx="8" fill="#0a0612"/>
+<rect x="33" width="67" y="16" height="18" fill="#10081a"/>
+<text x="32.86" y="29.5" fill="#a870ff" textLength="67.44" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> e3d at </text>
+<text x="108.73" y="29.5" fill="#a870ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="117.16" y="29.5" fill="#9f73ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="125.59" y="29.5" fill="#9677ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="134.02" y="29.5" fill="#8d7aff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="142.45" y="29.5" fill="#847eff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="150.88" y="29.5" fill="#7b81ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="159.31" y="29.5" fill="#7285ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="167.74" y="29.5" fill="#6988ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="176.17" y="29.5" fill="#608bff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="184.60" y="29.5" fill="#578fff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="193.03" y="29.5" fill="#4e92ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="201.46" y="29.5" fill="#4596ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="209.89" y="29.5" fill="#3c99ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="218.32" y="29.5" fill="#339dff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="226.75" y="29.5" fill="#2aa0ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="235.18" y="29.5" fill="#21a3ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="243.61" y="29.5" fill="#18a7ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="252.04" y="29.5" fill="#0faaff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="260.47" y="29.5" fill="#06aeff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="268.90" y="29.5" fill="#05affd" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="277.33" y="29.5" fill="#12aaf6" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="285.76" y="29.5" fill="#20a6f0" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="294.19" y="29.5" fill="#2ea1ea" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="302.62" y="29.5" fill="#3b9de3" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="311.05" y="29.5" fill="#4999dd" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="319.48" y="29.5" fill="#5794d6" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="327.91" y="29.5" fill="#6490d0" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="336.34" y="29.5" fill="#728bc9" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="344.77" y="29.5" fill="#8087c3" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="353.20" y="29.5" fill="#8d83bd" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="361.63" y="29.5" fill="#9b7eb6" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="370.06" y="29.5" fill="#a87ab0" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="378.49" y="29.5" fill="#b675a9" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="386.92" y="29.5" fill="#c471a3" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="395.35" y="29.5" fill="#d16d9c" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="403.78" y="29.5" fill="#df6896" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="412.21" y="29.5" fill="#ed6490" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="420.64" y="29.5" fill="#fa5f89" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="429.07" y="29.5" fill="#fc5f8b" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="437.50" y="29.5" fill="#f76092" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="445.93" y="29.5" fill="#f36198" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="454.36" y="29.5" fill="#ee629f" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="462.79" y="29.5" fill="#e963a5" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="471.22" y="29.5" fill="#e563ab" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="479.65" y="29.5" fill="#e064b2" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="488.08" y="29.5" fill="#db65b8" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="496.51" y="29.5" fill="#d766bf" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="504.94" y="29.5" fill="#d267c5" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="513.37" y="29.5" fill="#cd68cc" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="521.80" y="29.5" fill="#c969d2" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="530.23" y="29.5" fill="#c46ad8" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="538.66" y="29.5" fill="#bf6bdf" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="547.09" y="29.5" fill="#bb6ce5" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="555.52" y="29.5" fill="#b66dec" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="563.95" y="29.5" fill="#b16ef2" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="572.38" y="29.5" fill="#ad6ff9" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="580.81" y="29.5" fill="#a870ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="589.24" y="29.5" fill="#9f73ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="597.67" y="29.5" fill="#9677ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="606.10" y="29.5" fill="#8d7aff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="614.53" y="29.5" fill="#847eff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="622.96" y="29.5" fill="#7b81ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="631.39" y="29.5" fill="#7285ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="639.82" y="29.5" fill="#6988ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="648.25" y="29.5" fill="#608bff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="656.68" y="29.5" fill="#578fff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="665.11" y="29.5" fill="#4e92ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
+<text x="673.54" y="29.5" fill="#4596ff" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">━</text>
 <text x="690.40" y="29.5" fill="#969696" textLength="151.74" lengthAdjust="spacingAndGlyphs" xml:space="preserve">what is at a pixel</text>
 <text x="16.00" y="65.5" fill="#e6e6e6" textLength="236.04" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  e3d at SCENE X Y [OPTIONS]</text>
 <text x="32.86" y="101.5" fill="#969696" textLength="590.10" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SCENE is a glTF file (.gltf or .glb) or a scene file (any other name).</text>
@@ -34,8 +101,8 @@
 <text x="16.00" y="389.5" fill="#e6e6e6" textLength="67.44" lengthAdjust="spacingAndGlyphs" xml:space="preserve">  --json</text>
 <text x="209.89" y="389.5" fill="#969696" textLength="387.78" lengthAdjust="spacingAndGlyphs" xml:space="preserve">answer in JSON in a terminal too, as in a pipe</text>
 <text x="32.86" y="425.5" fill="#969696" textLength="92.73" lengthAdjust="spacingAndGlyphs" xml:space="preserve">For example</text>
-<text x="32.86" y="443.5" fill="#b82cff" textLength="286.62" lengthAdjust="spacingAndGlyphs" xml:space="preserve">e3d at examples/deep.scene 320 200</text>
-<text x="16.00" y="461.5" fill="#e6e6e6" textLength="118.02" lengthAdjust="spacingAndGlyphs" xml:space="preserve">gltfpane 0.1.0</text>
+<text x="32.86" y="443.5" fill="#a870ff" textLength="286.62" lengthAdjust="spacingAndGlyphs" xml:space="preserve">e3d at examples/deep.scene 320 200</text>
+<text x="16.00" y="461.5" fill="#e6e6e6" textLength="75.87" lengthAdjust="spacingAndGlyphs" xml:space="preserve">e3d 0.1.0</text>
 <text x="32.86" y="479.5" fill="#ff5c5c" textLength="8.43" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✕</text>
 <text x="41.29" y="479.5" fill="#e6e6e6" textLength="387.78" lengthAdjust="spacingAndGlyphs" xml:space="preserve"> there is no command veiw; e3d help lists them</text>
 </svg>
