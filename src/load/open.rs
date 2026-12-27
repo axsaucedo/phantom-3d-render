@@ -34,6 +34,9 @@ pub struct Opened {
     pub warnings: Vec<Issue>,
 }
 
+/// The types that indices may have.
+pub const INDEX: [usize; 3] = [5121, 5123, 5125];
+
 /// The most bytes of an accessor that has no data and is all zeros.
 pub const BLANK: usize = 1 << 30;
 
@@ -177,7 +180,7 @@ impl File {
     pub fn sparse_indices(&self, accessor: usize) -> Option<Vec<u32>> {
         let sparse = &self.json["accessors"][accessor]["sparse"];
         let count = whole(&sparse["count"])?;
-        let component = whole(&sparse["indices"]["componentType"])?;
+        let component = whole(&sparse["indices"]["componentType"]).filter(|kind| INDEX.contains(kind))?;
         // The validator reads on behind the end of the view, and tells about what it finds there.
         let view = &self.json["bufferViews"][whole(&sparse["indices"]["bufferView"])?];
         let start = whole_or(&view["byteOffset"], 0)?.checked_add(whole_or(&sparse["indices"]["byteOffset"], 0)?)?;

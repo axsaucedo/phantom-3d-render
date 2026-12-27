@@ -4,7 +4,7 @@
 //! images, cameras and lights, `check_mesh.rs` the meshes, and `check_node.rs` the nodes, skins and animations.
 
 use super::check_mesh::bound;
-use super::open::{Elements, File, Issue, Opened, list, open, shape, size, stride, whole};
+use super::open::{Elements, File, INDEX, Issue, Opened, list, open, shape, size, stride, whole};
 use super::read::count;
 use super::schema::{escape, int, number, used, walk};
 use crate::scene::tree::MOST;
@@ -194,7 +194,8 @@ impl<'a> Check<'a> {
                 if many > count && count.is_some() {
                     self.error("ACCESSOR_SPARSE_COUNT_OUT_OF_RANGE", format!("{at}/sparse/count"), "It replaces more elements than there are.");
                 }
-                let kind = whole(&sparse["indices"]["componentType"]).unwrap_or(0);
+                // The validator only warns of any other type, and does not judge the numbers.
+                let kind = whole(&sparse["indices"]["componentType"]).filter(|kind| INDEX.contains(kind)).unwrap_or(0);
                 for (name, component, form) in [("indices", kind, Some((1, 1))), ("values", component, form)] {
                     let (part, at) = (&sparse[name], format!("{at}/sparse/{name}"));
                     self.fits(part, component, form, many, &at);

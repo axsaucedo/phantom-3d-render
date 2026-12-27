@@ -256,7 +256,12 @@ def reasons():
             del data["accessors"][accessor]["bufferView"]
         return change
 
+    def kind(data):
+        data["accessors"][0]["sparse"] = {"count": 1, "indices": {"bufferView": 2, "componentType": 5126}, "values": {"bufferView": 3}}
+        data["bufferViews"] += [{"buffer": 0, "byteLength": 4}, {"buffer": 0, "byteLength": 12}]
+
     for name, change, why in [
+        ("sparse", kind, "the sparse indices of accessor 0 have the type 5126, and only 5121, 5123 and 5125 are for them"),
         ("far", away("http://127.0.0.1:9/x"), "buffer 0 is 'http://127.0.0.1:9/x', which is not beside the file and is not read"),
         ("rooted", away("file:///etc/passwd"), "buffer 0 is 'file:///etc/passwd', which is not beside the file and is not read"),
         ("points", many(0), "accessor 0 has 2000000000 elements and no data for them"),

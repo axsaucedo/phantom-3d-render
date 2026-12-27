@@ -1,6 +1,6 @@
 //! Turns a file without errors into nodes of the tree. What a node needs it holds by itself, so nothing later asks the file again.
 
-use super::open::{BLANK, Elements, File, list, shape, size, whole};
+use super::open::{BLANK, Elements, File, INDEX, list, shape, size, whole};
 use crate::draw::texture::{Picture, Texture, Wrap};
 use crate::draw::view::{Camera, Lens};
 use crate::scene::tree::{Node, Place, Tree, unit};
@@ -427,6 +427,10 @@ fn read(file: &File, accessor: usize, width: usize) -> Result<Elements, String> 
 /// Why the elements of an accessor cannot be had, though `check` finds no error in the file.
 fn unread(file: &File, accessor: usize) -> String {
     let from = &file.json["accessors"][accessor];
+    let kind = &from["sparse"]["indices"]["componentType"];
+    if whole(kind).is_some_and(|kind| !INDEX.contains(&kind)) {
+        return format!("the sparse indices of accessor {accessor} have the type {kind}, and only 5121, 5123 and 5125 are for them");
+    }
     let Some(view) = whole(&from["bufferView"]) else {
         return format!("accessor {accessor} has {} elements and no data for them, which is too many", from["count"]);
     };
