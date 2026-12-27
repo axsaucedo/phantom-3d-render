@@ -668,7 +668,7 @@ def folders():
             first, second, tree = e3d.opened, e3d("step 1"), e3d("tree")
             errors = [e for a in (first, second) for e in a.get("log", [a]) if "error" in e]
             paths = [n["path"] for n in tree["nodes"]]
-            wrong = errors or [p for p in ("out/m/in/box/node0", "out/late/node0", "out/m/in/late/node0") if not any(x.startswith(p.rsplit("/", 1)[0] + "/") for x in paths)]
+            wrong = errors + [p for p in ("out/m/in/box/node0", "out/late/node0", "out/m/in/late/node0") if not any(x.startswith(p.rsplit("/", 1)[0] + "/") for x in paths)]
             return wrong, e3d(f"save {quoted(str(folder / 'c d/never.scene'))}")
 
     wrong, _ = played(folder / "a/outer.scene")
@@ -679,8 +679,10 @@ def folders():
         e3d("remove out/late")
         yield "it is saved elsewhere", told((got := e3d(f"save {quoted(str(folder / 'c d/moved.scene'))}")) != {"ok": True} and got)
     wrong, _ = played(folder / "c d/moved.scene")
-    yield "and all is found from there", told(wrong)
-    yield "the picture still goes to its old place", None if (folder / "a/picture.png").exists() else "it does not"
+    # The saved line draws to ../a/picture.png, which is outside the folder of the new scene.
+    outside = [e for e in wrong if isinstance(e, dict) and "inside the folder of its scene" in e.get("error", "") and "picture.png" in e.get("do", "")]
+    yield "and all that it reads is found from there", told([e for e in wrong if e not in outside])
+    yield "the picture of its script is refused, since its old place is outside now", told((len(outside) != 1 or (folder / "a/picture.png").exists()) and wrong)
     text = (folder / "c d/moved.scene").read_text()
     shutil.move(folder, HERE / "folders moved")
     try:
@@ -694,6 +696,36 @@ def folders():
         got = e3d("step 1")
         yield "a script cannot put its scene into itself", told("error" not in got.get("log", [{}])[-1] and got)
         yield "a model is not written over", told("error" not in (got := [e3d(f"add x model file={quoted(str(folder / 'me.scene'))}"), e3d(f"save {quoted(str(folder / 'me.scene'))}")][1]) and got)
+
+
+def held():
+    """A scene that is only opened writes nothing outside its folder. Each scene is two lines, opened with `e3d tree`."""
+    folder = fresh("held")
+    (folder / "scene").mkdir()
+    (folder / "out").mkdir()
+    (folder / "scene/link").symlink_to("../out")
+    (folder / "scene/loose").symlink_to("../out/loose.txt")
+    before = sorted(p.name for p in folder.iterdir())
+    lines = {
+        "save with ..": "save ../outside.txt", "save with a full path": f"save {folder / 'out/full.txt'}", "save through a folder that is a link": "save link/linked.txt",
+        "save through a file that is a link": "save loose", "save with .. after a folder": "save sub/../../outside.txt", "later save": "later save ../outside.txt",
+        "draw": "draw ../outside.png size=8x8", "draw with a full path": f"draw {folder / 'out/full.png'} size=8x8", "raw": "raw ../outside show=depth size=8x8",
+    }
+    for name, line in lines.items():
+        (folder / "scene/x.scene").write_text(f'add a node\nscript a probe on=enter do={quoted(line)}\n')
+        out = run("tree", folder / "scene/x.scene")
+        left = sorted(p.name for p in folder.iterdir()) + [p.name for p in (folder / "out").iterdir()]
+        yield name, told(out.returncode != 0 and out.stderr.strip() or left != before and f"it wrote: {left}")
+        with start(folder / "scene/x.scene") as e3d:
+            why = " ".join(e.get("error", "") for e in e3d.opened.get("log", []))
+            yield f"{name}, and the log says why", told("inside the folder of its scene" not in why and e3d.opened)
+    (folder / "scene/sub").mkdir()
+    (folder / "scene/x.scene").write_text('add a node\nscript a probe on=enter do="save sub/../sub/kept.txt"\nscript a probe on=enter do="draw sub/kept.png size=8x8"\n')
+    out = run("tree", folder / "scene/x.scene")
+    yield "inside its folder it writes", told(sorted(p.name for p in (folder / "scene/sub").iterdir()) != ["kept.png", "kept.txt"] and f"{out.stderr.strip()} {list((folder / 'scene/sub').iterdir())}")
+    with start() as e3d:
+        got = [e3d("add a node"), e3d(f"save {quoted(str(folder / 'out/typed.scene'))}")]
+        yield "a line that a person types writes where it says", told(not (folder / "out/typed.scene").exists() and got)
 
 
 def playing():
@@ -776,5 +808,6 @@ def checks():
     yield "a line that fails changes nothing", "own", refused()
     yield "the rules of COMMANDS.md, line by line", "own", rules()
     yield "files beside their scene", "own", folders()
+    yield "a script writes only inside the folder of its scene", "own", held()
     yield "play, stop and once against --play --time", "own", playing()
     yield "keys against the same in a glTF file", "own", meanings()

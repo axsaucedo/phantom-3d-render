@@ -284,12 +284,12 @@ impl World {
             }
             ("step", _) => return usage("SECONDS"),
             ("save", _) if gpu => return Err("save does not take 'gpu'".into()),
-            ("save", [file]) => self.save(&found(file, origin))?,
+            ("save", [file]) => self.save(&target(file, origin, asker)?)?,
             ("save", _) => return usage("a FILE"),
             ("tree", []) => return Ok(Answer::Whole(commands::tree_json(&self.tree))),
             ("tree", [word, ..]) => return Err(format!("tree does not take '{word}'")),
-            ("draw", [to, more @ ..]) => commands::draw(&self.tree, &options(command, more, gpu)?, &found(to, origin))?,
-            ("raw", [to, more @ ..]) => commands::raw(&self.tree, &options(command, more, gpu)?, &found(to, origin))?,
+            ("draw", [to, more @ ..]) => commands::draw(&self.tree, &options(command, more, gpu)?, &target(to, origin, asker)?)?,
+            ("raw", [to, more @ ..]) => commands::raw(&self.tree, &options(command, more, gpu)?, &target(to, origin, asker)?)?,
             ("draw" | "raw", _) => return usage("a place to write to and KEY=VALUE..."),
             ("at", [x, y, more @ ..]) => return Ok(Answer::Whole(commands::at(&self.tree, &options(command, more, gpu)?, x, y)?.json())),
             ("at", _) => return usage("X Y and KEY=VALUE..."),
@@ -881,6 +881,25 @@ fn text(file: &Path) -> Result<String, String> {
 /// A file as the one that names it sees it.
 fn found(file: &str, origin: &Origin) -> PathBuf {
     if crate::fault("folder") { file.into() } else { origin.folder.join(file) }
+}
+
+/// A file to write. A scene may come from a stranger and its scripts run when it is only opened, so what a script asks for stays inside the folder of its scene.
+fn target(file: &str, origin: &Origin, asker: Option<&str>) -> Result<PathBuf, String> {
+    let to = found(file, origin);
+    if asker.is_none() {
+        return Ok(to);
+    }
+    let refused = || format!("a script writes only inside the folder of its scene, not to {file}");
+    let folder = if origin.folder.as_os_str().is_empty() { Path::new(".") } else { &origin.folder };
+    let folder = folder.canonicalize().map_err(|_| refused())?;
+    // What is there already is followed through its links. A link to nothing counts as there, since a write would follow it.
+    let there = to.ancestors().find(|p| p.symlink_metadata().is_ok()).unwrap_or(Path::new(""));
+    let rest = to.strip_prefix(there).unwrap_or(Path::new(".."));
+    let real = if there.as_os_str().is_empty() { Path::new(".") } else { there }.canonicalize().map_err(|_| refused())?;
+    if Path::new(file).is_absolute() || !real.starts_with(&folder) || rest.components().any(|c| c == std::path::Component::ParentDir) {
+        return Err(refused());
+    }
+    Ok(to)
 }
 
 fn options(command: &str, words: &[String], gpu: bool) -> Result<Options, String> {

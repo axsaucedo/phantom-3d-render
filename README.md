@@ -62,7 +62,7 @@ On a Mac, `e3d view examples/deep.scene --gpu` is smoother and can be larger. [W
 - Other formats than glTF, and extensions beyond the three above. A file that requires another one, such as Draco compression, is refused by name
 - A script language. A new script is a Rust type and a new build
 
-**Take care:** `draw`, `film`, `raw`, `compare -o` and the line `save` replace a file of the name you give without asking. They never write over a file that they have read. `film` needs ffmpeg. Few people have used it yet: please [open an issue](https://github.com/axsaucedo/phantom-render/issues) when a model of yours looks wrong.
+**Take care:** `draw`, `film`, `raw`, `compare -o` and the line `save` replace a file of the name you give without asking. They never write over a file that they have read. A scene file can run such lines when it is opened, through a script on a node, and those write only inside the folder of the scene file: [COMMANDS.md](COMMANDS.md#scripts) has the rule. `film` needs ffmpeg. Few people have used it yet: please [open an issue](https://github.com/axsaucedo/phantom-render/issues) when a model of yours looks wrong.
 
 ## Where it shows pictures
 
