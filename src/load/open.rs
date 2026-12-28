@@ -32,10 +32,15 @@ pub struct Opened {
     pub file: Option<File>,
     pub errors: Vec<Issue>,
     pub warnings: Vec<Issue>,
+    /// The bytes of the files that it names, each as often as it is named.
+    named: u64,
 }
 
 /// The types that indices may have.
 pub const INDEX: [usize; 3] = [5121, 5123, 5125];
+
+/// The most bytes that a file may take when it is opened: its shapes and animations together, its images, and the files that it names.
+pub const ROOM: usize = 4_000_000_000;
 
 /// The most bytes of an accessor that has no data and is all zeros.
 pub const BLANK: usize = 1 << 30;
@@ -444,7 +449,13 @@ fn resource(thing: &Value, at: &str, folder: &Path, buffer: bool, out: &mut Open
     let name = uri.split(['?', '#']).next().unwrap_or("");
     let name = if crate::fault("percent") { name.into() } else { unescape(name) };
     let data = String::from_utf8(name).map_err(|_| format!("'{uri}' is not UTF-8.")).and_then(|name| {
-        files.push(folder.join(name));
+        let file = folder.join(name);
+        // Each name gets its own copy, so a small file can ask for any number by naming the same one again.
+        out.named = out.named.saturating_add(std::fs::metadata(&file).map_or(0, |m| m.len()));
+        files.push(file);
+        if out.named > ROOM as u64 {
+            return Err(format!("The files that it names have more than {} GB together.", ROOM / 1_000_000_000));
+        }
         read(&files[files.len() - 1])
     });
     data.map_err(|why| out.errors.push(Issue::new("IO_ERROR", at, why))).ok()

@@ -186,6 +186,20 @@ def copies():
     said = " GB of memory together, and 4 GB is the most"
     for name, file in {"2,500 primitives with the same points": grid("copies-primitives", primitives=2_500), "10,000 channels with the same keys": grid("copies-channels", nodes=10_000, channels=10_000)}.items():
         yield f"tree {name}", refused(held("tree", file), "its shapes and animations take ", said)
+    # A picture of 1 MB that is named by its place in a buffer, and a file of 5 GB that takes no room on the disk.
+    Image.new("RGB", (8, 8)).save(FOLDER / "copies.png")
+    os.truncate(FOLDER / "copies.png", 1_000_000)
+    with open(FOLDER / "large.bin", "wb") as large:
+        large.truncate(5_000_000_000)
+    for name, images, good in ("ten images with the same bytes", 10, True), ("5,000 images with the same bytes", 5_000, False):
+        file = FOLDER / f"copies-images-{images}.gltf"
+        file.write_text(json.dumps({"asset": {"version": "2.0"}, "buffers": [{"uri": "copies.png", "byteLength": 1_000_000}], "bufferViews": [{"buffer": 0, "byteLength": 1_000_000}], "images": [{"bufferView": 0, "mimeType": "image/png"}] * images}))
+        got = held("tree", file)
+        yield f"tree {name}", (None if got[0] == 0 else f"exit {got[0]}: {got[2][:200]}") if good else refused(got, "its images take 5.0", said)
+    file = FOLDER / "copies-files.gltf"
+    file.write_text(json.dumps({"asset": {"version": "2.0"}, "buffers": [{"uri": "large.bin", "byteLength": 4}]}))
+    got = held("check", file)
+    yield "check a file that names 5 GB", None if got[0] == 1 and '"IO_ERROR"' in got[1] and "more than 4 GB" in got[1] else f"exit {got[0]}: {got[1][:200]}{got[2][:200]}"
     got = held("run", stdin=f'add a model file="{many}"\ndraw none.png size=32x32\nremove a\nadd k model file="{KNOT}"\ndraw some.png size=32x32\n')
     answers = [json.loads(line) for line in got[1].splitlines()]
     yield "a session goes on", None if len(answers) == 5 and "more than 8 GB" in answers.pop(1).get("error", "") and answers == [{"ok": True}] * 4 else f"{answers} {got[2][:200]}"

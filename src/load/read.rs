@@ -1,6 +1,6 @@
 //! Turns a file without errors into nodes of the tree. What a node needs it holds by itself, so nothing later asks the file again.
 
-use super::open::{BLANK, Elements, File, INDEX, list, shape, size, whole};
+use super::open::{BLANK, Elements, File, INDEX, ROOM, list, shape, size, whole};
 use crate::draw::texture::{Picture, Texture, Wrap};
 use crate::draw::view::{Camera, Lens};
 use crate::scene::tree::{Node, Place, Tree, unit};
@@ -130,10 +130,7 @@ pub enum Curve {
     Cubic,
 }
 
-/// The most bytes that the shapes and animations of a file may take together.
-const ROOM: usize = 4_000_000_000;
-
-/// The bytes that they take. Each primitive and each channel gets its own copy of the numbers that it names, so a small file can ask for any number by naming the same ones again.
+/// The bytes that the shapes and animations of a file take together. Each primitive and each channel gets its own copy of the numbers that it names, so a small file can ask for any number by naming the same ones again.
 fn needs(file: &File) -> usize {
     let json = &file.json;
     let of = |accessor: &Value| {
@@ -189,9 +186,12 @@ pub fn add(tree: &mut Tree, parent: Option<usize>, name: &str, file: &File) -> R
     if tree.room(nodes.len() + 1).is_err() {
         tree.room(count(json))?;
     }
-    let needs = needs(file);
-    if needs > ROOM {
-        return Err(format!("its shapes and animations take {:.1} GB of memory together, and {} GB is the most", needs as f64 / 1e9, ROOM / 1_000_000_000));
+    // Each image gets its own copy too, also of bytes that another one names.
+    let images: usize = (0..list(json, "images").len()).filter_map(|i| file.image(i)).map(<[u8]>::len).sum();
+    for (what, needs) in [("shapes and animations", needs(file)), ("images", images)] {
+        if needs > ROOM {
+            return Err(format!("its {what} take {:.1} GB of memory together, and {} GB is the most", needs as f64 / 1e9, ROOM / 1_000_000_000));
+        }
     }
 
     let pictures: Vec<Option<Arc<Picture>>> = (0..list(json, "images").len()).map(|i| Some(Arc::new(Picture::new(i, file.image(i)?.to_vec())))).collect();
