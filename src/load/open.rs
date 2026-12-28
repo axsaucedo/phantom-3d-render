@@ -436,7 +436,8 @@ fn resource(thing: &Value, at: &str, folder: &Path, buffer: bool, out: &mut Open
             return None;
         }
     }
-    if first.contains(':') || uri.starts_with('/') {
+    // A slash can be written as %2F, and an absolute name would take the place of the folder.
+    if first.contains(':') || unescape(uri).starts_with(b"/") {
         out.warnings.push(Issue::new("NON_RELATIVE_URI", at, format!("'{uri}' is not beside the file and is not read.")));
         return None;
     }

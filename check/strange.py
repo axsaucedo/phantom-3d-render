@@ -264,6 +264,7 @@ def reasons():
         ("sparse", kind, "the sparse indices of accessor 0 have the type 5126, and only 5121, 5123 and 5125 are for them"),
         ("far", away("http://127.0.0.1:9/x"), "buffer 0 is 'http://127.0.0.1:9/x', which is not beside the file and is not read"),
         ("rooted", away("file:///etc/passwd"), "buffer 0 is 'file:///etc/passwd', which is not beside the file and is not read"),
+        ("rooted and coded", away(str(KNOT).replace("/", "%2F")), f"buffer 0 is '{str(KNOT).replace('/', '%2F')}', which is not beside the file and is not read"),
         ("points", many(0), "accessor 0 has 2000000000 elements and no data for them"),
         ("indices", many(1), "accessor 1 has 1500000000 elements and no data for them"),
     ]:
