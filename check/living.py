@@ -609,6 +609,14 @@ def row():
         (folder / "x.scene").write_text(f"add a node\nscript a probe on=enter {line}\n")
         out = run("tree", folder / "x.scene")
         yield f"{name}, in a script", None if out.returncode == 0 and [n["path"] for n in json.loads(out.stdout)["nodes"]] == ["a", "a/b"] else f"exit {out.returncode}: {out.stderr[:200]}"
+        (folder / "out").mkdir(exist_ok=True)
+        with start(folder / "x.scene") as e3d:
+            try:
+                got = [e3d(f"save {quoted(str(folder / 'out/x.scene'))}"), e3d("tree")]
+                good = got[0] == {"ok": True} and [n["path"] for n in got[1]["nodes"]] == ["a", "a/b"]
+                yield f"{name}, in a script that is saved into another folder", None if good else f"{str(got)[:300]}"
+            except (RuntimeError, BrokenPipeError) as gone:
+                yield f"{name}, in a script that is saved into another folder", f"{gone}"
 
 
 def together(name, lines, asked):
