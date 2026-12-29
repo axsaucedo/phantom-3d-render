@@ -198,9 +198,13 @@ pub fn relative(file: &Path, folder: &Path) -> Result<String, String> {
 
 /// A line that a script runs, for a scene file in another folder: the files in it are found from there.
 pub fn carried(line: &str, from: &Path, to: &Path) -> Result<String, String> {
-    let line = line.trim();
-    if let Some((_, rest)) = line.split_once(char::is_whitespace).filter(|(first, _)| *first == "later") {
-        return Ok(format!("later {}", carried(rest, from, to)?));
+    // A scene may hold any number of `later` in a row, so they all go at once and not one inside the other.
+    let (mut line, mut row) = (line.trim(), 0);
+    while let Some((_, rest)) = line.split_once(char::is_whitespace).filter(|(first, _)| *first == "later") {
+        (line, row) = (rest.trim_start(), row + 1);
+    }
+    if row > 0 {
+        return Ok("later ".repeat(row) + &carried(line, from, to)?);
     }
     // A line that cannot be read fails there as it does here.
     let Ok(mut all) = words(line) else { return Ok(line.into()) };
