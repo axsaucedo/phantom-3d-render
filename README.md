@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/banner.png" alt="phantom-render: glTF in a terminal pane" width="820"></h1>
+<h1 align="center"><img src="docs/banner.png" alt="phantom-3d-render: glTF in a terminal pane" width="820"></h1>
 
 A renderer for glTF scenes that shows them in your terminal, as real pixels, and writes pictures, films and the numbers behind each pixel. It is one program, `e3d`, with its own glTF reader, scene tree and two renderers, one for the processor and one for the GPU of a Mac.
 
@@ -11,10 +11,10 @@ The film is one real session of `e3d view` in a pseudo-terminal, made by [docs/w
 You need [Rust](https://rustup.rs) 1.90 or later, and on a Mac Xcode's command line tools, which bring the linker. It was tested with Rust 1.95.
 
 ```sh
-cargo install --locked --git https://github.com/axsaucedo/phantom-render e3d
+cargo install phantom-3d-render --locked
 ```
 
-The repository is `phantom-render` and the program is `e3d`. If your shell doesn't find `e3d` afterwards, cargo's last line says which folder has to be on your `PATH`. In a clone, `make install` does the same.
+The repository is `phantom-3d-render` and the program is `e3d`. If your shell doesn't find `e3d` afterwards, cargo's last line says which folder has to be on your `PATH`. In a clone, `make install` does the same.
 
 It was built and tested on macOS on Apple silicon only. [Platforms](#platforms) says what that means for others.
 
@@ -23,8 +23,8 @@ It was built and tested on macOS on Apple silicon only. [Platforms](#platforms) 
 `e3d view` shows any `.glb` or `.gltf` file that you have. The examples used here come with the repository, so get that first:
 
 ```sh
-git clone https://github.com/axsaucedo/phantom-render
-cd phantom-render
+git clone https://github.com/axsaucedo/phantom-3d-render
+cd phantom-3d-render
 ```
 
 ```sh
@@ -62,7 +62,7 @@ On a Mac, `e3d view examples/deep.scene --gpu` is smoother and can be larger. [W
 - Other formats than glTF, and extensions beyond the three above. A file that requires another one, such as Draco compression, is refused by name
 - A script language. A new script is a Rust type and a new build
 
-**Take care:** `draw`, `film`, `raw`, `compare -o` and the line `save` replace a file of the name you give without asking. They never write over a file that they have read. A scene file can run such lines when it is opened, through a script on a node, and those write only inside the folder of the scene file: [COMMANDS.md](COMMANDS.md#scripts) has the rule. `film` needs ffmpeg. Few people have used it yet: please [open an issue](https://github.com/axsaucedo/phantom-render/issues) when a model of yours looks wrong.
+**Take care:** `draw`, `film`, `raw`, `compare -o` and the line `save` replace a file of the name you give without asking. They never write over a file that they have read. A scene file can run such lines when it is opened, through a script on a node, and those write only inside the folder of the scene file: [COMMANDS.md](COMMANDS.md#scripts) has the rule. `film` needs ffmpeg. Few people have used it yet: please [open an issue](https://github.com/axsaucedo/phantom-3d-render/issues) when a model of yours looks wrong.
 
 ## Where it shows pictures
 
@@ -202,8 +202,8 @@ The renderer for the GPU is held against the one for the processor, sample by sa
 - `make faults` plants one fault at a time in the program and shows that some check notices each. In its last full run all 151 were noticed.
 
 ```sh
-git clone https://github.com/axsaucedo/phantom-render
-cd phantom-render
+git clone https://github.com/axsaucedo/phantom-3d-render
+cd phantom-3d-render
 make build
 make lint
 make test TOPIC="command examples speed"    # needs uv, ffmpeg and the Rust target x86_64-unknown-linux-musl, and no download of models

@@ -1,6 +1,6 @@
-# Working in phantom-render
+# Working in phantom-3d-render
 
-A renderer for glTF scenes that shows them in a terminal. The repository is `phantom-render`, and the program, the crate and the package are `e3d`.
+A renderer for glTF scenes that shows them in a terminal. The repository and the package on crates.io are `phantom-3d-render`, and the program is `e3d`.
 
 ## Architecture
 

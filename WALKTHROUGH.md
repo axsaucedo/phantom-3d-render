@@ -21,8 +21,8 @@ All state is in the tree, in the memory of one process. It is gone when the comm
 You need git, Rust 1.90 or newer, and npm for the last command, which also fetches the validator that the checks use. Step 2 needs tmux, step 9 needs ffmpeg, and step 17 needs uv.
 
 ```sh
-git clone https://github.com/axsaucedo/phantom-render
-cd phantom-render
+git clone https://github.com/axsaucedo/phantom-3d-render
+cd phantom-3d-render
 mkdir -p tmp
 make build
 make setup

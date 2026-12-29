@@ -1,16 +1,23 @@
 [package]
-name = "e3d"
+name = "phantom-3d-render"
 version = "0.1.0"
 edition = "2024"
 default-run = "e3d"
 rust-version = "1.90" # the oldest that was tried
 description = "A renderer for glTF scenes that shows them in a terminal pane, and writes pictures, films and numbers"
 license = "Apache-2.0"
-repository = "https://github.com/axsaucedo/phantom-render"
+repository = "https://github.com/axsaucedo/phantom-3d-render"
 keywords = ["gltf", "renderer", "terminal", "3d", "kitty"]
 categories = ["command-line-utilities", "graphics", "rendering"]
 include = ["/src", "/examples/*.glb", "/examples/*.scene", "/README.md", "/COMMANDS.md", "/LICENSE", "/NOTICE"]
-publish = false
+readme = "README.md"
+
+[lib]
+name = "e3d"
+
+[[bin]]
+name = "e3d"
+path = "src/main.rs"
 
 [features]
 faults = [] # Planted faults, chosen by E3D_FAULT. Only `make faults` turns this on.

@@ -1,6 +1,6 @@
 # Architecture
 
-These files say how phantom-render is built today. They are the single source of truth: read them first, and a change that alters a decision edits its file in the same change. Git history is the log. Where a file and the code disagree, the code wins and the file is fixed in the same change. The research and the trials behind the decisions are in the design record, `.github/adrs/`, which is not kept current.
+These files say how phantom-3d-render is built today. They are the single source of truth: read them first, and a change that alters a decision edits its file in the same change. Git history is the log. Where a file and the code disagree, the code wins and the file is fixed in the same change. The research and the trials behind the decisions are in the design record, `.github/adrs/`, which is not kept current.
 
 | File | Covers |
 |---|---|
