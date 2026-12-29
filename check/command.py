@@ -1,5 +1,5 @@
 """The program as a stranger gets it: packed for other systems, installed, asked for help, and writing files."""
-import hashlib, os, re, resource, shutil, signal, subprocess, tarfile, time, tomllib
+import hashlib, os, re, resource, shutil, signal, struct, subprocess, tarfile, time, tomllib, zlib
 from pathlib import Path
 
 from PIL import Image
@@ -150,6 +150,9 @@ def errors():
     (folder / "closed.png").chmod(0o400)
     for name, side in (("small.png", 4), ("large.png", 5)):
         Image.new("RGB", (side, 4)).save(folder / name)
+    # Its head claims more than any memory holds, in rows that are short enough for the decoder.
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    (folder / "huge.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 60_000_000, 2**31 - 1, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"")) + chunk(b"IEND", b""))
     shutil.copy(KNOT, folder / "picture.scene")
     out, parts = ["-o", "x.png"], "parts.scene"
     for words, wrong, todo in [
@@ -186,6 +189,7 @@ def errors():
         (["view", KNOT], "view needs a terminal", "e3d draw writes a picture instead"),
         (["compare", "small.png", "large.png"], "the pictures have different sizes: 4x4 and 5x4", "the same --size"),
         (["compare", "small.png", parts], "is no PNG that can be read", "compare takes PNG files"),
+        (["compare", "small.png", "huge.png"], "huge.png is no PNG that can be read", "compare takes PNG files"),
     ]:
         got = subprocess.run([E3D, *words], capture_output=True, text=True, env=CLEAN, cwd=folder, timeout=60)
         first, _, second = got.stderr.partition(wrong)
