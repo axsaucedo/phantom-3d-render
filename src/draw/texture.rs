@@ -143,7 +143,10 @@ fn jpeg_of(bytes: &[u8]) -> JpegDecoder<Cursor<&[u8]>> {
 fn png(bytes: &[u8], most: usize) -> Result<Texels, String> {
     let mut reader = png_of(bytes)?;
     fits(reader.info().width as usize, reader.info().height as usize, most)?;
-    let mut data = vec![0; reader.output_buffer_size().ok_or("it is too large")?];
+    let size = reader.output_buffer_size().ok_or("it is too large")?;
+    // The head may claim more than there is, and asking for that would end the program.
+    Vec::<u8>::new().try_reserve_exact(size).map_err(|_| "there is no memory for it")?;
+    let mut data = vec![0; size];
     let info = reader.next_frame(&mut data).map_err(|e| e.to_string())?;
     data.truncate(info.buffer_size());
     let channels = info.color_type.samples();
