@@ -20,8 +20,8 @@ use std::sync::Arc;
 #[derive(Default)]
 pub struct World {
     tree: Tree,
-    /// The scene file that all began with, onto which it may be saved.
-    opened: Option<PathBuf>,
+    /// The scene file that all began with, onto which it may be saved, and what was in it when we last read or wrote it.
+    opened: Option<(PathBuf, String)>,
     /// What the tree does not know about its nodes, by the same numbers.
     lives: Vec<Life>,
     /// Seconds since the scene was opened.
@@ -125,8 +125,9 @@ impl World {
             let stem = path.file_stem().unwrap_or_default().to_string_lossy();
             world.add(&["add".into(), stem.into(), "model".into(), format!("file={name}")], &Arc::default())?;
         } else {
+            let said = text(path)?;
             world.read(path, None, &Origin::default())?;
-            world.opened = path.canonicalize().ok();
+            world.opened = path.canonicalize().ok().map(|path| (path, said));
         }
         world.pass(|w| w.enter(&w.tree.roots.clone()));
         Ok(world)
@@ -803,7 +804,7 @@ impl World {
 
     // ---- Saving.
 
-    fn save(&self, to: &Path) -> Result<(), String> {
+    fn save(&mut self, to: &Path) -> Result<(), String> {
         if is_gltf(to) {
             return Err(format!("{} would be opened as a glTF file: give a scene file another name", to.display()));
         }
@@ -811,6 +812,18 @@ impl World {
         let folder = folder.canonicalize().map_err(|e| format!("cannot write {}: {e}", to.display()))?;
         let there = to.canonicalize().ok();
         let mut out = String::new();
+        let onto = self.opened.as_ref().filter(|(file, _)| there.as_ref() == Some(file));
+        if let Some((_, said)) = onto {
+            if text(to)? != *said {
+                return Err(format!("{} was changed since it was opened, and that would be lost: give it another name", to.display()));
+            }
+            // The nodes have no place for the comments, so they go to the top.
+            for line in said.trim_start_matches('\u{feff}').lines().filter(|line| line.trim().starts_with('#')) {
+                out += line;
+                out.push('\n');
+            }
+        }
+        let onto = onto.is_some();
         for node in self.tree.order() {
             let (life, from) = (&self.lives[node], &self.tree.nodes[node]);
             let path = self.tree.path(node);
@@ -859,8 +872,12 @@ impl World {
                 out.push('\n');
             }
         }
-        files::spare(to, self.tree.files.iter().filter(|file| Some(*file) != self.opened.as_ref()))?;
-        files::write(to, out.as_bytes())
+        files::spare(to, self.tree.files.iter().filter(|file| self.opened.as_ref().is_none_or(|(opened, _)| opened != *file)))?;
+        files::write(to, out.as_bytes())?;
+        if let Some((_, said)) = self.opened.as_mut().filter(|_| onto) {
+            *said = out;
+        }
+        Ok(())
     }
 }
 
