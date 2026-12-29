@@ -34,7 +34,7 @@ Tried on 2026-12-25 with Ghostty 1.4.0, tmux 3.4, screen 4.00.03, OpenSSH 10.6 a
 
 ## Not tried
 
-iTerm2, Terminal.app, VS Code and Zed: a second instance shares the owner's settings. kitty and WezTerm: not looked for. To try one, paste this into it, and end it with `q`:
+iTerm2, Terminal.app, VS Code and Zed: a second instance shares the settings of the first. kitty and WezTerm: not looked for. To try one, paste this into it, and end it with `q`:
 
 ```sh
 target/release/e3d view scenes/street.scene

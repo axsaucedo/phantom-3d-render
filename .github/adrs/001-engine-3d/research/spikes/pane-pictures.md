@@ -2,7 +2,7 @@
 
 Enough for moving pictures, if they are sent as files. ph passes on 30 of 30 pictures a second at 640x400 and at 1280x800 by file, on a laptop at a load of over 200. By data it is 2 to 13 a second, and that limit is the pseudo-terminal and not ph. The gate of 5 a second is passed by file at every size. **Feature 10 can stay moving, by file.** One thing is not measured: whether the owner's Ghostty draws them that fast.
 
-Run on 2026-12-24 with `~/.local/bin/ph` as installed at 17:41 that day.
+Run on 2026-12-24 with an installed ph.
 
 ```sh
 uv run --no-project --python 3.12 python .github/adrs/001-engine-3d/research/spikes/pane-pictures/measure.py 2 3000
