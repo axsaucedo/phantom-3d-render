@@ -353,6 +353,28 @@ def outputs():
     yield "save onto the scene that was opened", None if got[1].splitlines() == ['{"ok":true}'] * 4 and '"path":"z"' in again[1] and '"path":"i/k' in again[1] else f"{got} {again[1][-200:]}"
 
 
+def saved():
+    """Saving onto the scene that was opened keeps what the program doesn't hold itself: the comments, and what somebody else has written since."""
+    file = FOLDER / "saved.scene"
+    file.write_text("# where the lamp stands\nadd a node\n")
+    with subprocess.Popen([E3D, "run", file.name], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=CLEAN, cwd=FOLDER) as program:
+        def ask(line):
+            print(line, file=program.stdin, flush=True)
+            return program.stdout.readline()
+        program.stdout.readline()
+        ask("add b node")
+        first = ask("save saved.scene")
+        now = file.read_text()
+        yield "the comments", None if '"ok"' in first and "# where the lamp stands\n" in now and "add b " in now else f"{first} {now}"
+        ask("add c node")
+        file.write_text(changed := now + "add by_hand node\n")
+        second = ask("save saved.scene")
+        yield "what somebody else wrote", None if "error" in second and file.read_text() == changed else f"{second} {file.read_text()}"
+        third = ask("save other.scene")
+        yield "another name still works", None if '"ok"' in third and "add c " in (FOLDER / "other.scene").read_text() else third
+        program.stdin.close()
+
+
 def endings():
     """What a name says about a file is so. No name is written that a program would open as something else."""
     a, b = FOLDER / "a.png", FOLDER / "b.png"
@@ -458,6 +480,7 @@ def checks():
     yield "the real reason where check finds none", "own", reasons()
     yield "a time that is no number", "own", numbers()
     yield "an output that was read is refused", "own", outputs()
+    yield "saving onto the opened scene loses nothing", "own", saved()
     yield "the ending of an output is that of its kind", "own", endings()
     yield "a scene with nothing to draw", "own", nothing()
     yield "errors are one short line with the real reason", "own", told()
