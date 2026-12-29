@@ -1281,7 +1281,7 @@ def refused():
 
 def checks():
     FOLDER.mkdir(parents=True, exist_ok=True)
-    # Only these two need ph, and without it there is nothing that they could look at. It is not public, so not everybody can have it.
+    # Only these two need ph, and without it there is nothing that they could look at. Not everybody has it.
     if PH.exists():
         yield "in the real ph, with real keys", "program", in_ph()
     else:

@@ -1,6 +1,6 @@
 # Dependencies
 
-Looked at on 2026-12-25, offline: `Cargo.lock`, the licence fields of the crates on this Mac, and the local copy of the crates.io index. That copy is as old as the last time cargo asked for each crate, 2026-12-21 for `glam`, so something newer may be out there.
+Looked at on 2026-12-25, offline: `Cargo.lock`, the licence fields of the crates, and a local copy of the crates.io index. That copy may be old, so something newer may be out there.
 
 ## What the program uses itself
 
@@ -19,13 +19,13 @@ ffmpeg is a separate program that `film` starts. It is not packed with ours.
 
 `Cargo.toml` names ranges in which cargo may take any compatible version. `Cargo.lock` names the exact ones, is committed, and is in the package. `make install` and `make dist` build with `--locked`. `cargo install` without `--locked` takes the newest that fit.
 
-**glam 0.27.** The first commit of the program took "the newest in the local cargo cache", since nothing was downloaded, and 0.27.0 is the only one whose source is on this Mac. No other reason is written down, and nothing in the code is known to need the old one. Each 0.x of glam may break something, so this is a change to make by hand: raise it, build, and run `make test`, since the last bits of a product may change. It is not urgent: only plain maths on numbers of our own goes through it.
+**glam 0.27.** The first commit of the program took "the newest in the local cargo cache", since nothing was downloaded, and that was 0.27.0. No other reason is written down, and nothing in the code is known to need the old one. Each 0.x of glam may break something, so this is a change to make by hand: raise it, build, and run `make test`, since the last bits of a product may change. It is not urgent: only plain maths on numbers of our own goes through it.
 
 **zune-jpeg 0.5.19 and zune-core 0.5.6** since the evening of 2026-12-25, before that 0.5.17 and 0.5.5. This crate reads files of strangers, so it is the first one to update before a release. The topics `samples` and `light` pass with it.
 
 **miniz_oxide is there twice,** 0.8.9 for `png` and 0.9.1 for `flate2`. That goes away when `png` moves on.
 
-All others are the newest that the index knows. `cargo audit` finds nothing in `Cargo.lock`, with the copy of its database on this Mac, which is from 2026-04-20. A newer one is a download.
+All others are the newest that the index knows. `cargo audit` finds nothing in `Cargo.lock`, with a local copy of its database that is some months old. A newer one is a download.
 
 ## Licences of everything in Cargo.lock
 
