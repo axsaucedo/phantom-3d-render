@@ -812,9 +812,11 @@ impl World {
         let folder = folder.canonicalize().map_err(|e| format!("cannot write {}: {e}", to.display()))?;
         let there = to.canonicalize().ok();
         let mut out = String::new();
-        let onto = self.opened.as_ref().filter(|(file, _)| there.as_ref() == Some(file));
+        // The opened file may be gone by now. It is still the same one, by its place.
+        let place = there.clone().or_else(|| to.file_name().map(|name| folder.join(name)));
+        let onto = self.opened.as_ref().filter(|(file, _)| place.as_ref() == Some(file));
         if let Some((_, said)) = onto {
-            if text(to)? != *said {
+            if there.is_some() && text(to)? != *said {
                 return Err(format!("{} was changed since it was opened, and that would be lost: give it another name", to.display()));
             }
             // The nodes have no place for the comments, so they go to the top.
