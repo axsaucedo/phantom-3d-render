@@ -23,6 +23,7 @@ You need git, Rust 1.90 or newer, and npm for the last command, which also fetch
 ```sh
 git clone https://github.com/axsaucedo/phantom-render
 cd phantom-render
+mkdir -p tmp
 make build
 make setup
 ```
