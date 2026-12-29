@@ -49,7 +49,7 @@ Raw RGB, one pane in front, best of 3 runs of 2 seconds.
 ## Who is looking
 
 - **A tab that is not in front is not drawn.** 0 pictures leave ph. The program is not told and its writes go on as before.
-- **A window with ph's shader that he is not in gets at most 4 frames a second.** 3.5/s left ph when 60/s were asked. The source says 250 ms between frames (`BEHIND` in `src/core/render.rs`). `ph setup --check` says that the owner's Ghostty has the shader set up, so our film slows down when he clicks into another program. That is ph's choice and not a fault of ours.
+- **A window with ph's shader that he is not in gets at most 4 frames a second.** 3.5/s left ph when 60/s were asked. The source says 250 ms between frames (`BEHIND` in `src/core/render.rs`). So our film slows down there when another program is in front. That is ph's choice and not a fault of ours.
 
 ## Memory
 
@@ -62,9 +62,9 @@ Raw RGB, one pane in front, best of 3 runs of 2 seconds.
 
 Nothing grows with the number of pictures. **Old pictures are freed**: with the same number for each new picture, ph drops the old one and sends the terminal a delete for it. In the file run 144 left and 144 were deleted. What Ghostty does with its own memory is not measured.
 
-## In the owner's ph
+## In a ph in daily use
 
-One tab at a time, opened with `ph new`, never in front, and closed again. 41 pictures of 640x400 by data at 10/s and 121 of 1280x800 by file at 30/s. ph took both at their pace. The daemon went from 11 to 15 MB, and the focus stayed where it was. As the tab was not in front, no pictures were drawn, so this only shows that ph takes them and stays small. A whole tab has 147 by 47 cells there.
+One tab at a time, opened with `ph new`, never in front, and closed again. 41 pictures of 640x400 by data at 10/s and 121 of 1280x800 by file at 30/s. ph took both at their pace. The daemon went from 11 to 15 MB, and the focus stayed where it was. As the tab was not in front, no pictures were drawn, so this only shows that ph takes them and stays small.
 
 ## Two traps
 
