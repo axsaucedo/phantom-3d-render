@@ -118,7 +118,7 @@ add sun sun turn=-45,30,0 power=3 color=1,0.9,0.8
 script middle spin speed=30
 ```
 
-A path names a node, and its parent has to be there already. Files are found from the folder of the scene file, so this one belongs at the top of the repository. Saved there as `my.scene` it is shown by `e3d view my.scene` and drawn by `e3d draw my.scene -o my.png`. A scene file can be the `file=` of a model in another one.
+What can be added is a `node`, `model`, `sun`, `lamp`, `spot` or `camera`: [COMMANDS.md](COMMANDS.md#run-and-scene-files) has all lines and their keys. A path names a node, and its parent has to be there already. Files are found from the folder of the scene file, so this one belongs at the top of the repository. Saved there as `my.scene` it is shown by `e3d view my.scene` and drawn by `e3d draw my.scene -o my.png`. A scene file can be the `file=` of a model in another one.
 
 ## Use it from a program
 
@@ -158,7 +158,7 @@ A line that is wrong changes nothing, and the session goes on. Time passes only 
 
 ## Write a script
 
-A script is a Rust type in `src/scripts.rs` and a line in `make` there, which gives it its name and reads its keys. This one lets a node hop:
+A script is a Rust type in `src/scripts.rs` and a line in the function `make` of that file, which gives it its name and reads its keys. This one lets a node hop:
 
 ```rust
 use crate::scene::file::quote;
