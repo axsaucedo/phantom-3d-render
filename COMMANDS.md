@@ -191,6 +191,8 @@ A scene file used as a `model` has its roots below that node, and its lines name
 
 `save` writes scripts and `play` lines too, and files so that they are found from the new folder. An opened scene starts from the beginning: animations at 0, and scripts as if new. A scene file cannot say everything: if a part inside a model file was set, moved or removed, or a `move` with `keep` left a node skewed, `save` is refused and names the node.
 
+Saved onto the scene file that was opened, the comments of that file are kept and go to the top. If somebody else has changed the file since it was opened or last saved, `save` is refused and the file stays as it is: another name still works. A file of another name is replaced without asking, and gets no comments.
+
 A line that fails changes nothing and answers with `error` alone, one line of JSON whatever was wrong. Blank lines and comments get no answer. `log` is there when scripts said something. `time` comes with `step`. `at` and `tree` answer as above. With a SCENE, the first line that `run` prints is the answer to opening it.
 
 ## Scripts

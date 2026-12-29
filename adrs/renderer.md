@@ -30,7 +30,7 @@ Why: a tree is easy to think in, and Godot can be asked what is right.
 
 ## Every change is one line of text
 
-A scene file has one line for each thing, and `e3d run` takes the same lines and more on its standard input and answers each in one line of JSON (`src/scene/commands.rs`, `src/scene/file.rs`). A line that is refused changes nothing. In `run` time passes only with `step`. `save` refuses what a scene file cannot say, such as a changed part inside a model file. There is no library to import and no server.
+A scene file has one line for each thing, and `e3d run` takes the same lines and more on its standard input and answers each in one line of JSON (`src/scene/commands.rs`, `src/scene/file.rs`). A line that is refused changes nothing. In `run` time passes only with `step`. `save` refuses what a scene file cannot say, such as a changed part inside a model file. Onto the scene that was opened it keeps the comments, at the top, and refuses if the file was changed meanwhile. There is no library to import and no server.
 
 Why: lines work from every language and in a shell, and the same lines give the same answers each time.
 

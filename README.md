@@ -62,7 +62,7 @@ On a Mac, `e3d view examples/deep.scene --gpu` is smoother and can be larger. [W
 - Other formats than glTF, and extensions beyond the three above. A file that requires another one, such as Draco compression, is refused by name
 - A script language. A new script is a Rust type and a new build
 
-**Take care:** `draw`, `film`, `raw`, `compare -o` and the line `save` replace a file of the name you give without asking. They never write over a file that they have read. A scene file can run such lines when it is opened, through a script on a node, and those write only inside the folder of the scene file: [COMMANDS.md](COMMANDS.md#scripts) has the rule. `film` needs ffmpeg. Few people have used it yet: please [open an issue](https://github.com/axsaucedo/phantom-3d-render/issues) when a model of yours looks wrong.
+**Take care:** `draw`, `film`, `raw`, `compare -o` and the line `save` replace a file of the name you give without asking. They never write over a file that they have read, except `save` onto the scene that you opened: it moves the comments to the top, and refuses if the file was changed meanwhile. A scene file can run such lines when it is opened, through a script on a node, and those write only inside the folder of the scene file: [COMMANDS.md](COMMANDS.md#scripts) has the rule. `film` needs ffmpeg. Few people have used it yet: please [open an issue](https://github.com/axsaucedo/phantom-3d-render/issues) when a model of yours looks wrong.
 
 ## Where it shows pictures
 
@@ -195,7 +195,7 @@ The checks run the program from outside and ask other programs or the specificat
 
 The renderer for the GPU is held against the one for the processor, sample by sample. Checks that rest only on our own rules are counted apart, and `make test` prints how many there are of each kind.
 
-- `make test` has 182 groups of checks, and in the last full run, on 27 December 2026, all of them passed. The ones about speed and pace need a normal priority: at a low one they fail whatever the program does.
+- `make test` has 183 groups of checks. In the full run on 27 December 2026 there were 182, and all of them passed. The ones about speed and pace need a normal priority: at a low one they fail whatever the program does.
 - `make holdout` has 3,296 cases, written apart from the code. On the same night all but one passed. That one wants no picture of a film to be later than 100 ms, on a machine that did other work too. Run again alone it passed three times out of three.
 - The full run needs a Mac with Blender, Godot, ffmpeg, Node and about 2 GB of test files that `make setup` fetches. [CONTRIBUTING.md](CONTRIBUTING.md) has the list, and says which checks need nothing but the clone.
 - Ten models drawn beside Blender Cycles, with one sun, no shadows and no light that bounces, differ by a mean FLIP below 0.01 in nine cases. The tenth, a hall with fine textures far away, differs by 0.044. `make pictures` makes the page with all of them.

@@ -24,7 +24,7 @@ Why: a look that is spread over the code drifts.
 
 ## A file that a command writes appears whole or not at all
 
-`draw`, `film`, `raw`, `compare -o` and `save` write only where they are told (`src/show/files.rs`). If writing fails, the file that was there before is still there. A command never writes over a file that it has read, and a picture is a PNG and a film an mp4 whatever the name says, so a name that says otherwise is refused. ffmpeg, a separate program, packs the films.
+`draw`, `film`, `raw`, `compare -o` and `save` write only where they are told (`src/show/files.rs`). If writing fails, the file that was there before is still there. A command never writes over a file that it has read, except `save` onto the scene that was opened, and a picture is a PNG and a film an mp4 whatever the name says, so a name that says otherwise is refused. ffmpeg, a separate program, packs the films.
 
 Why: a model or a scene must not be lost to a slip in a name.
 
