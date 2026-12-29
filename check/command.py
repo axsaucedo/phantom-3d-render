@@ -35,6 +35,9 @@ def pack(target):
     direct = tomllib.loads((ROOT / "Cargo.toml").read_text())["dependencies"]
     missing = [name for name in [*direct, "The Rust Standard Library"] if name not in notices]
     yield "the notices of the crates in it", None if not missing and str(Path.home()) not in notices else f"missing: {missing}, or a folder of who built it"
+    parts = [part.split("\n" + "-" * 80 + "\n") for part in notices.split("\n" + "=" * 80 + "\n")]
+    wrong = [crates for crates, *text in parts if text and re.search(r"^\S+ \S+ \(MIT\)$", crates, re.M) and "Permission is hereby granted, free of charge" not in text[0]]
+    yield "a crate under MIT alone has the text of MIT", f"{wrong}" if wrong else None
     yield "a program for that system", None if HEADS[target](program) else f"it starts with {program[:20]}"
     yield "it does not name the folder of who built it", None if str(Path.home()).encode() not in program else "it does"
 
