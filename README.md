@@ -122,7 +122,7 @@ A path names a node, and its parent has to be there already. Files are found fro
 
 ## Use it from a program
 
-`e3d run` takes the same lines and more, one at a time on its standard input, and answers each in one line of JSON. So any language can build, change and ask about a scene, with nothing to import. This one runs from the top of the repository too:
+`e3d run` takes the same lines and more, one at a time on its standard input, and answers each in one line of JSON. So any language can build, change and ask about a scene, with nothing to import. Save this one in a file and start it with `python3`, from the top of the repository too:
 
 ```python
 import json, subprocess
