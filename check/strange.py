@@ -372,6 +372,9 @@ def saved():
         yield "what somebody else wrote", None if "error" in second and file.read_text() == changed else f"{second} {file.read_text()}"
         third = ask("save other.scene")
         yield "another name still works", None if '"ok"' in third and "add c " in (FOLDER / "other.scene").read_text() else third
+        file.unlink()
+        answers = [ask("save saved.scene"), ask("save saved.scene")]
+        yield "a file that is gone, saved twice", None if answers == ['{"ok":true}\n'] * 2 and file.read_text().count("# where the lamp stands\n") == 1 else f"{answers} {file.read_text()}"
         program.stdin.close()
 
 
