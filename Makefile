@@ -55,11 +55,12 @@ all-run:
 	@mkdir -p tmp/all && for p in $(PARTS); do echo none > tmp/all/$$p.code; : > tmp/all/$$p.log; done
 	@$(MAKE) --no-print-directory -k -j $(JOBS) all-holdout $(QUICK:%=all-%) || true
 	@$(MAKE) --no-print-directory -k -j 1 $(TIMED:%=all-%) all-holdout-timed || true
-	@cat $(PARTS:%=tmp/all/%.log) | awk -v bad="$$(cat $(PARTS:%=tmp/all/%.code) | grep -vcx 0)" ' \
-	  / checks pass against / { ok += $$2; all += $$4 } \
+	@awk -v bad="$$(cat $(PARTS:%=tmp/all/%.code) | grep -vcx 0)" ' \
+	  / checks pass against / { ok += $$2; all += $$4; groups[FILENAME] += $$4 } \
 	  /^intent [0-9A-Z]+: / { cases += $$3; there += $$5 } \
-	  END { printf "test-all: %d of %d groups of checks and %d of %d cases of the holdouts passed, %d of $(words $(PARTS)) parts are red\n", ok, all, cases, there, bad; \
-	    exit bad != 0 || ok != all || cases != there || !all || !there }'
+	  END { for (i = 1; i < ARGC; i++) if (ARGV[i] !~ /holdout/ && !groups[ARGV[i]]) { empty++; print ARGV[i] ": no check ran" } \
+	    printf "test-all: %d of %d groups of checks and %d of %d cases of the holdouts passed, %d of $(words $(PARTS)) parts are red, %d topics had no check\n", ok, all, cases, there, bad, empty; \
+	    exit bad != 0 || empty != 0 || ok != all || cases != there || !there }' $(PARTS:%=tmp/all/%.log)
 
 # Each intent is a start of its own, and the exit code is 1 if one of them is red.
 ASK = red=0; for i in $(1); do uv run -q holdout/run.py --intent $$i --detail || red=1; done; for i in $(2); do uv run -q holdout/run.py --gpu --intent $$i --detail || red=1; done; exit $$red
