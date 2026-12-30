@@ -294,17 +294,23 @@ def answers(home):
         return False
 
 
-def begin(home, env):
+def start_ph(home, env):
     """A ph daemon of our own. It has to answer before the first ph command, which would start a second one otherwise."""
     daemon = subprocess.Popen([PH, "daemon", home / "s", home / "layout.json", home / "log.jsonl"], env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(200):
-        if answers(home) or daemon.poll() is not None:
+        there = answers(home)
+        if daemon.poll() is not None:
             break
+        if there:
+            return daemon
         time.sleep(0.1)
-    return daemon
+    ended = daemon.poll()
+    daemon.kill()
+    daemon.wait()
+    raise RuntimeError(f"the ph daemon of this check {'does not answer' if ended is None else f'ended at once with {ended}'}, so no ph command may run")
 
 
-def end(daemon, home):
+def end_ph(daemon, home):
     """Ends the daemon that we started, by its id, and no other: somebody works in the other ones."""
     line = subprocess.run(["/bin/ps", "-ww", "-o", "command=", "-p", str(daemon.pid)], capture_output=True, text=True).stdout
     if daemon.poll() is not None or f"daemon {home / 's'} " not in line:
@@ -324,7 +330,7 @@ def in_ph():
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home / "home"), "LANG": "en_US.UTF-8", "SHELL": "/bin/sh", "PH_DEFAULT_CMD": "/bin/sh", "PH_SOCK": str(home / "s"), "PH_DIR": str(home / "home"), "PH_STORES": str(home / "home/stores"), "TERM": "xterm-ghostty", "TMPDIR": str(home / "files")}
     env |= {k: os.environ[k] for k in ("E3D_FAULT",) if k in os.environ}
     ph = lambda *a: subprocess.run([PH, *map(str, a)], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
-    daemon = begin(home, env)
+    daemon = start_ph(home, env)
     window = None
     try:
         pane = ph("new")
@@ -384,7 +390,7 @@ def in_ph():
                 window.close()
         finally:
             # Reading the last of the window can fail on a picture that is gone. The daemon has to end all the same.
-            end(daemon, home)
+            end_ph(daemon, home)
 
 
 def halves(screen, rows, columns):
@@ -452,7 +458,7 @@ def low_window(name):
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home / "home"), "LANG": "en_US.UTF-8", "SHELL": "/bin/sh", "PH_DEFAULT_CMD": "/bin/sh", "PH_SOCK": str(home / "s"), "PH_DIR": str(home / "home"), "PH_STORES": str(home / "home/stores"), "TERM": "xterm-ghostty", "TMPDIR": str(home / "files")}
     env |= {k: os.environ[k] for k in ("E3D_FAULT",) if k in os.environ}
     ph = lambda *a: subprocess.run([PH, *map(str, a)], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
-    daemon = begin(home, env)
+    daemon = start_ph(home, env)
     window = None
     try:
         pane = ph("new")
@@ -467,7 +473,7 @@ def low_window(name):
                 window.close()
         finally:
             # Reading the last of the window can fail on a picture that is gone. The daemon has to end all the same.
-            end(daemon, home)
+            end_ph(daemon, home)
 
 
 def low_in_ph():
