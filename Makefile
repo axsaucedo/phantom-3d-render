@@ -75,7 +75,7 @@ all-%:
 	[ $$code = 0 ] || { grep -A3 -E '✕|^Traceback|^  .*: ' tmp/all/$*.log | head -40; false; }
 
 # Where to: make install ROOT=./tmp/x puts it into ./tmp/x/bin. Without a word it is where cargo puts programs.
-install: ## install the program: make install ROOT=FOLDER
+install: ## put e3d where cargo puts programs, or into FOLDER/bin: make install ROOT=FOLDER
 	@cargo install -q --locked -j 2 --path . $(if $(ROOT),--root "$(ROOT)")
 
 # One system at a time: make dist TARGET=x86_64-unknown-linux-musl. Without a word it is this one.
