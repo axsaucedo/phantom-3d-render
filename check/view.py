@@ -1,7 +1,7 @@
 """`e3d view` in a real ph pane and in a terminal of its own, with real keys. The pictures that arrive are held against `draw`.
 
 ph is a daemon of this check, with its own socket and HOME in ./tmp. The window it is seen in is played by this script, which answers as Ghostty would and reads what a terminal would show."""
-import base64, codecs, contextlib, fcntl, io, json, math, os, re, select, shutil, signal, struct, subprocess, termios, time
+import base64, codecs, contextlib, fcntl, io, json, math, os, re, select, shutil, signal, socket, struct, subprocess, termios, time
 from pathlib import Path
 
 import numpy as np
@@ -285,6 +285,36 @@ def same(picture, want):
     return f"{(a != b).sum()} of {len(b)} bytes differ, by up to {abs(a - b).max()}"
 
 
+def answers(home):
+    try:
+        with socket.socket(socket.AF_UNIX) as line:
+            line.connect(str(home / "s"))
+        return True
+    except OSError:  # nobody is there, or the folder's name is too long for a socket
+        return False
+
+
+def begin(home, env):
+    """A ph daemon of our own. It has to answer before the first ph command, which would start a second one otherwise."""
+    daemon = subprocess.Popen([PH, "daemon", home / "s", home / "layout.json", home / "log.jsonl"], env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(200):
+        if answers(home) or daemon.poll() is not None:
+            break
+        time.sleep(0.1)
+    return daemon
+
+
+def end(daemon, home):
+    """Ends the daemon that we started, by its id, and no other: somebody works in the other ones."""
+    line = subprocess.run(["/bin/ps", "-ww", "-o", "command=", "-p", str(daemon.pid)], capture_output=True, text=True).stdout
+    if daemon.poll() is not None or f"daemon {home / 's'} " not in line:
+        raise RuntimeError(f"process {daemon.pid} is no longer the ph daemon of this check: {line.strip()[:200]!r}")
+    daemon.terminate()
+    daemon.wait(20)
+    if answers(home):
+        raise RuntimeError(f"a second ph daemon runs on {home / 's'}, and this check did not start it")
+
+
 def in_ph():
     """The real event: somebody starts e3d view in a ph pane, looks, types, stops time and quits."""
     home = FOLDER / "ph"
@@ -294,13 +324,9 @@ def in_ph():
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home / "home"), "LANG": "en_US.UTF-8", "SHELL": "/bin/sh", "PH_DEFAULT_CMD": "/bin/sh", "PH_SOCK": str(home / "s"), "PH_DIR": str(home / "home"), "PH_STORES": str(home / "home/stores"), "TERM": "xterm-ghostty", "TMPDIR": str(home / "files")}
     env |= {k: os.environ[k] for k in ("E3D_FAULT",) if k in os.environ}
     ph = lambda *a: subprocess.run([PH, *map(str, a)], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
-    daemon = subprocess.Popen([PH, "daemon", home / "s", home / "layout.json", home / "log.jsonl"], env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    daemon = begin(home, env)
     window = None
     try:
-        for _ in range(200):
-            if (home / "s").exists():
-                break
-            time.sleep(0.1)
         pane = ph("new")
         window = Terminal(PH, "attach", env=env, size=(50, 160))
         window.listen(2.5)
@@ -358,10 +384,7 @@ def in_ph():
                 window.close()
         finally:
             # Reading the last of the window can fail on a picture that is gone. The daemon has to end all the same.
-            daemon.terminate()
-            daemon.wait(20)
-            # Under load a ph command can find the socket not ready yet and start a second daemon on it, which nobody else would end.
-            subprocess.run(["/usr/bin/pkill", "-f", f"ph daemon {home / 's'} "])
+            end(daemon, home)
 
 
 def halves(screen, rows, columns):
@@ -429,13 +452,9 @@ def low_window(name):
     env = {"PATH": "/usr/bin:/bin", "HOME": str(home / "home"), "LANG": "en_US.UTF-8", "SHELL": "/bin/sh", "PH_DEFAULT_CMD": "/bin/sh", "PH_SOCK": str(home / "s"), "PH_DIR": str(home / "home"), "PH_STORES": str(home / "home/stores"), "TERM": "xterm-ghostty", "TMPDIR": str(home / "files")}
     env |= {k: os.environ[k] for k in ("E3D_FAULT",) if k in os.environ}
     ph = lambda *a: subprocess.run([PH, *map(str, a)], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
-    daemon = subprocess.Popen([PH, "daemon", home / "s", home / "layout.json", home / "log.jsonl"], env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    daemon = begin(home, env)
     window = None
     try:
-        for _ in range(200):
-            if (home / "s").exists():
-                break
-            time.sleep(0.1)
         pane = ph("new")
         window = Terminal(PH, "attach", env=env, size=(50, 160))
         window.listen(2.5)
@@ -448,9 +467,7 @@ def low_window(name):
                 window.close()
         finally:
             # Reading the last of the window can fail on a picture that is gone. The daemon has to end all the same.
-            daemon.terminate()
-            daemon.wait(20)
-            subprocess.run(["/usr/bin/pkill", "-f", f"ph daemon {home / 's'} "])
+            end(daemon, home)
 
 
 def low_in_ph():
