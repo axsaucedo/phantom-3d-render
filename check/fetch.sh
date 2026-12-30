@@ -28,6 +28,11 @@ if [ ! -f "$live/package/index.js" ]; then
   echo "4e03dbdc3bc0d1342afd5d2d7ae341a7e3474502ccb872b02dbbaddaee0fdec6  $pack" | shasum -a 256 -c -
   tar -xzf "$pack" -C "$live"
 fi
+# holdout/ looks for it in a folder of its own, and would fetch it there without a check of its hash.
+if [ ! -e "$root/tmp/validator/package" ]; then
+  mkdir -p "$root/tmp/validator"
+  cp -R "$live/package" "$root/tmp/validator/package"
+fi
 
 get samples KhronosGroup/glTF-Sample-Assets 6927e3f720516e33929f0361d564a2c075f4b3d2 '/Models/model-index.json' '/Models/*/glTF/' '/Models/*/glTF-Binary/' '/Models/*/glTF-Embedded/'
 get validator KhronosGroup/glTF-Validator 40a561dad1bfaee4f1adbcb3d0fb0718fdf6b200 '/test/' '/ISSUES.md' '/lib/src/errors.dart'

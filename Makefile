@@ -42,7 +42,7 @@ INTENTS = $(shell uv run -q holdout/run.py --intent 99 2>&1 | sed -n 's/.*choose
 # Written by hand: those that holdout/run.py asks again with --gpu. A new one there has to come in here too.
 GPU_INTENTS := 2 3 4 5 6 7 8 9 10 11 12
 NEEDS := uv cargo git ffmpeg ffprobe node tmux
-PLACES := /Applications/Blender.app /Applications/Godot.app $(HOME)/.local/bin/ph $(ASSETS)/samples $(ASSETS)/validator $(ASSETS)/generated tmp/gltf-validator
+PLACES := /Applications/Blender.app /Applications/Godot.app $(HOME)/.local/bin/ph $(ASSETS)/samples $(ASSETS)/validator $(ASSETS)/generated tmp/gltf-validator tmp/validator/package
 
 test-all: build ## every check there is, those of the holdout too, and how many passed: before a merge
 	@for tool in $(NEEDS); do command -v $$tool > /dev/null || { echo "make test-all needs $$tool, which is not on this machine"; exit 1; }; done
@@ -101,7 +101,7 @@ dist: ## pack the program with its examples, for this system or TARGET=...
 
 clean: ## remove what the build and the checks made; the test models in tmp/assets stay
 	@cargo clean -q
-	@rm -rf tmp/check tmp/pictures
+	@rm -rf tmp/check tmp/holdout tmp/pictures
 
 # ruff reads the Python of the project, and not holdout/, which somebody else writes.
 lint: ## formatting, clippy, ruff, and no forbidden dependency
