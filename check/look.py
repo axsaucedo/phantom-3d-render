@@ -96,7 +96,7 @@ def checks():
                     why = why or "no neon inside ph"
                 if not in_ph and not any(mixed(c) for c in colours):
                     why = why or "no purple outside ph"
-            elif f"\x1b[38;2;255;92;92m✕" not in text:
+            elif "\x1b[38;2;255;92;92m✕" not in text:
                 why = why or "no red mark"
             cases.append((f"{screen} {'in ph' if in_ph else 'in a terminal'}", why))
     yield "in a terminal, the colours and spaces of LOOK.md", "own", cases

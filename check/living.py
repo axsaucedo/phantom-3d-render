@@ -450,7 +450,7 @@ def saved():
                 return answer
 
             do("add top node")
-            do(f"add view camera pos=3,3,8 look=0,0,0")
+            do("add view camera pos=3,3,8 look=0,0,0")
             kinds = {"top": "node", "view": "camera"}
             for i in range(rng.randint(12, 30)):
                 what = rng.random()
@@ -571,7 +571,7 @@ script r spin
 def outside():
     """A scene file that is a model names parts of the scene around it and then fails. The program goes on, and the scene is as it was."""
     folder = fresh("outside")
-    for name, line in {"add": "add r/left node", "add below": "add r/p/left node", "script": "script r spin speed=90", "play": f"play r/moving 0", "add a model": f"add r/left model file={quoted(str(BOX))}"}.items():
+    for name, line in {"add": "add r/left node", "add below": "add r/p/left node", "script": "script r spin speed=90", "play": "play r/moving 0", "add a model": f"add r/left model file={quoted(str(BOX))}"}.items():
         (folder / "inner.scene").write_text(f"add x node\n{line}\nadd x node\n")
         (folder / "outer.scene").write_text("add r node\nadd r/m model file=inner.scene\n")
         with start() as e3d:
@@ -829,7 +829,6 @@ def playing():
         file = next((MODELS / model).glob("glTF/*.gltf"))
         animation = next(a for a in json.loads(run("tree", file).stdout)["animations"] if name in (str(a["number"]), a["name"]))
         long = animation["seconds"]
-        eye = "eye=4,3,6 look=0,0.5,0"
 
         def at(time):
             out = run("draw", file, "-o", folder / "at.png", "--size", "96x64", "--eye", "4,3,6", "--look", "0,0.5,0", *(["--play", name, "--time", repr(time)] if time is not None else []))

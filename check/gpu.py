@@ -10,8 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-import light, shapes, tool
-from tool import E3D, LIMITS, ROOT, TMP, Made, ask, run
+import light, shapes
+from tool import LIMITS, ROOT, TMP, Made, ask, run
 
 ARRAYS = ["depth", "position", "face", "node", "normal", "base", "metal", "rough", "diffuse", "specular", "emit", "light"]
 # The one place that says what `--gpu` can show already: names of arrays, "clear" for see-through surfaces, and "draw" for finished pictures, which need "light".

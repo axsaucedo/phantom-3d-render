@@ -2,9 +2,8 @@
 a reference from one object to another, an object that nothing uses, or a byte at the start of the file. Text and binary take turns.
 """
 import base64, copy, json, random, shutil, struct
-from collections import Counter
 
-from live import ODD, agree, blender, change, judged
+from live import agree, blender, change, judged
 from tool import ASSETS, TMP
 
 SEED, CASES = 20261224, 1000

@@ -100,7 +100,10 @@ clean: ## remove what the build and the checks made; the test models in tmp/asse
 	@cargo clean -q
 	@rm -rf tmp/check tmp/pictures
 
-lint: ## formatting, clippy, and no forbidden dependency
+# ruff reads the Python of the project, and not holdout/, which somebody else writes.
+lint: ## formatting, clippy, ruff, and no forbidden dependency
+	@command -v ruff > /dev/null || { echo "make lint needs ruff, which reads the Python"; exit 1; }
+	@ruff check --quiet --isolated --no-cache --select F,E9 check docs examples
 	@if sed '/^## Allowed/,$$d' FORBIDDEN.md | grep -o '`[a-z0-9_-]*`' | tr -d '`' | sed 's/.*/name = "&"/' | grep -Fxf - Cargo.lock; then echo 'lint: FORBIDDEN.md names this dependency'; exit 1; fi
 	@if grep -rl unsafe_code src check/gpu/src | grep -vFx -e src/gpu/metal.rs -e src/show/map.rs; then echo 'lint: only src/gpu/metal.rs and src/show/map.rs may use unsafe code'; exit 1; fi
 	@grep -q '^unsafe_code = "deny"' Cargo.toml || { echo 'lint: Cargo.toml has to deny unsafe code'; exit 1; }

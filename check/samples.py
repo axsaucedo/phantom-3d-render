@@ -28,7 +28,7 @@ def checks():
     files = sorted(f for f in models.glob("*/*/*") if f.suffix in (".gltf", ".glb"))
     answers, _ = check(files)
     assert len(answers) == len(files) == 316, f"{len(answers)} answers for {len(files)} files"
-    opened, refused, wrong = {}, {}, {}
+    opened, refused = {}, {}
     for file, answer in zip(files, answers):
         model = file.parts[-3]
         want = REFUSED.get(model) or (REFUSED_GLB.get(model) if file.suffix == ".glb" else None) or []
