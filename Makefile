@@ -28,7 +28,7 @@ holdout: build ## run the checks in holdout/, which nobody reads while building 
 	@uv run -q holdout/run.py
 
 # Where to: make install ROOT=./tmp/x puts it into ./tmp/x/bin. Without a word it is where cargo puts programs.
-install: ## install the program: make install ROOT=FOLDER
+install: ## put e3d where cargo puts programs, or into FOLDER/bin: make install ROOT=FOLDER
 	@cargo install -q --locked -j 2 --path . $(if $(ROOT),--root "$(ROOT)")
 
 # One system at a time: make dist TARGET=x86_64-unknown-linux-musl. Without a word it is this one.
