@@ -195,7 +195,7 @@ The checks run the program from outside and ask other programs or the specificat
 
 The renderer for the GPU is held against the one for the processor, sample by sample. Checks that rest only on our own rules are counted apart, and `make test` prints how many there are of each kind.
 
-- `make test` has 183 groups of checks. In the full run on 27 December 2026 there were 182, and all of them passed. The ones about speed and pace need a normal priority: at a low one they fail whatever the program does.
+- `make test` has 184 groups of checks. In the full run on 27 December 2026 there were 182, and all of them passed. The ones about speed and pace need a normal priority: at a low one they fail whatever the program does.
 - `make holdout` has 3,296 cases, written apart from the code. On the same night all but one passed. That one wants no picture of a film to be later than 100 ms, on a machine that did other work too. Run again alone it passed three times out of three.
 - The full run needs a Mac with Blender, Godot, ffmpeg, Node and about 2 GB of test files that `make setup` fetches. [CONTRIBUTING.md](CONTRIBUTING.md) has the list, and says which checks need nothing but the clone.
 - Ten models drawn beside Blender Cycles, with one sun, no shadows and no light that bounces, differ by a mean FLIP below 0.01 in nine cases. The tenth, a hall with fine textures far away, differs by 0.044. `make pictures` makes the page with all of them.

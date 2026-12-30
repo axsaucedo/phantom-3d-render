@@ -1,10 +1,10 @@
 """The living tree: scene files, the lines of `run` and scripts. Godot says in which order things happen and what is refused."""
-import json, os, random, re, shutil
+import json, os, random, re, shutil, subprocess
 
 import numpy as np
 from PIL import Image
 
-from tool import ASSETS, LIMITS, TMP, Made, run, start
+from tool import ASSETS, CLEAN, E3D, LIMITS, TMP, Made, run, start
 from tree import godot
 
 HERE = TMP / "living"
@@ -750,6 +750,46 @@ def folders():
         yield "a model is not written over", told("error" not in (got := [e3d(f"add x model file={quoted(str(folder / 'me.scene'))}"), e3d(f"save {quoted(str(folder / 'me.scene'))}")][1]) and got)
 
 
+def moved():
+    """A scene that somebody works on in its own folder, by short names, and saves elsewhere. It has to open from there with all its models."""
+    folder = fresh("moved")
+    for name in ("work/my models", "away/deep"):
+        (folder / name).mkdir(parents=True)
+    for name in ("box.glb", "my models/box.glb"):
+        shutil.copy(MODELS / "Box/glTF-Binary/Box.glb", folder / "work" / name)
+    # A folder at another depth than the link to it, as /tmp is on a Mac.
+    (folder / "link").symlink_to("away/deep")
+
+    def ask(*words, lines=()):
+        """The answers of `e3d run` that is started in the folder of the work."""
+        out = subprocess.run([E3D, "run", *words], input="".join(f"{line}\n" for line in lines), capture_output=True, text=True, env=CLEAN, timeout=60, cwd=folder / "work")
+        return [json.loads(line) for line in out.stdout.splitlines()]
+
+    def opens(scene, *wants):
+        """None if this scene opens without an error, also in its log, and has these nodes."""
+        out = run("tree", scene)
+        paths = [n["path"] for n in json.loads(out.stdout)["nodes"]] if out.returncode == 0 else []
+        lost = [w for w in wants if not any(p.startswith(w + "/") for p in paths)]
+        return told(lost and f"exit {out.returncode}, nothing below {lost}: {out.stderr[:200]}")
+
+    got = ask("box.glb", lines=["add box/lamp lamp", "save ../away/model.scene"])
+    yield "a model opened by its short name, saved elsewhere", told(got != [{"ok": True}] * 3 and got) or opens(folder / "away/model.scene", "box")
+    got = ask(lines=["add m model file=box.glb", "save ../link/linked.scene"])
+    yield "saved into a folder that is a link", told(got != [{"ok": True}] * 2 and got) or opens(folder / "link/linked.scene", "m")
+    # The model goes before the save, so that only the script can bring it back.
+    line = "add a/late model " + quoted("file=my models/box.glb")
+    got = ask(lines=["add a node", "script a probe on=enter do=" + quoted(line), "remove a/late", "save ../away/script.scene"])
+    yield "a script that names a file with a blank", told((len(got) != 4 or "error" in json.dumps(got)) and got) or opens(folder / "away/script.scene", "a/late")
+
+    # Some editors of Windows put this mark at the start of a file.
+    scene = folder / "work/marked.scene"
+    scene.write_text("\ufeff# mine\nadd m model file=box.glb\n", "utf-8")
+    yield "a file that begins with a byte order mark", opens(scene, "m")
+    got = ask("marked.scene", lines=["add b node", "save marked.scene"])
+    now = scene.read_text("utf-8")
+    yield "and keeps its first comment when it is saved", told((got != [{"ok": True}] * 3 or now.splitlines()[0] != "# mine") and f"{got} {now[:200]!r}") or opens(scene, "m")
+
+
 def held():
     """What a script of a scene that is only opened may write. Each scene is a few lines, opened with `e3d tree` and with `e3d run`."""
     folder = fresh("held")
@@ -903,6 +943,7 @@ def checks():
     yield "a long row of later", "own", row()
     yield "the rules of COMMANDS.md, line by line", "own", rules()
     yield "files beside their scene", "own", folders()
+    yield "a scene that is saved elsewhere", "own", moved()
     yield "what a script may write", "own", held()
     yield "play, stop and once against --play --time", "own", playing()
     yield "keys against the same in a glTF file", "own", meanings()
