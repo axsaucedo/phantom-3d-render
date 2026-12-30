@@ -208,6 +208,7 @@ make build
 make lint
 make test TOPIC="command examples speed"    # needs uv, ffmpeg and the Rust target x86_64-unknown-linux-musl, and no download of models
 make setup && make test                     # everything, see CONTRIBUTING.md
+make test-all                               # these and the holdouts, with one count: before a merge, with make lint
 ```
 
 ## Others that do this

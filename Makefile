@@ -1,11 +1,11 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup build run test holdout lint look pictures faults install dist clean start serve tests
+.PHONY: help setup build run test test-all holdout lint look pictures faults install dist clean start serve tests
 
 start serve: run
 tests: test
 
 # e3d takes every core unless told otherwise, and some checks run two at once. Others share this machine.
-test holdout faults pictures: export RAYON_NUM_THREADS := 1
+test test-all holdout faults pictures: export RAYON_NUM_THREADS := 1
 E3D := target/release/e3d
 ASSETS := $(or $(ENGINE_ASSETS),tmp/assets)
 
@@ -26,6 +26,49 @@ test: build ## run the checks, or one topic: make test TOPIC=look
 
 holdout: build ## run the checks in holdout/, which nobody reads while building what they check
 	@uv run -q holdout/run.py
+
+# test-all is every topic of check/ and every intent of holdout/, those of make holdout and those that its --gpu asks again with the GPU. The
+# topics run JOBS at a time, each with a folder of its own, beside the holdouts, which share one folder and so run one after the other. What
+# measures seconds or pace comes last and alone. What a part printed is in tmp/all/PART.log. Not in it:
+# - make faults, which judges the checks and not the program: it builds another program and shows that each fault planted in it is noticed
+# - make pictures, make look and check/gpu_table.py: they show something to a person, and have no expected answer
+JOBS ?= 4
+TIMED := budget gpu_speed speed view
+TIMED_INTENTS := 10 13 14 G% R%
+LONG := light shapes motion live wide
+# Both lists come from the programs themselves, which name what there is when they are asked for something that is not.
+TOPICS = $(shell uv run -q check/run.py none 2>&1 | sed -n 's/.*there are //p' | tr -d ,)
+INTENTS = $(shell uv run -q holdout/run.py --intent 99 2>&1 | sed -n 's/.*choose from //p' | tr -d "',()")
+GPU_INTENTS := 2 3 4 5 6 7 8 9 10 11 12
+NEEDS := uv cargo git ffmpeg ffprobe node tmux
+PLACES := /Applications/Blender.app /Applications/Godot.app $(HOME)/.local/bin/ph $(ASSETS)/samples $(ASSETS)/validator $(ASSETS)/generated tmp/gltf-validator
+
+test-all: build ## every check there is, those of the holdout too, and how many passed: before a merge
+	@for tool in $(NEEDS); do command -v $$tool > /dev/null || { echo "make test-all needs $$tool, which is not on this machine"; exit 1; }; done
+	@for place in $(PLACES); do test -e $$place || { echo "make test-all needs $$place, see CONTRIBUTING.md"; exit 1; }; done
+	@$(MAKE) --no-print-directory all-run TOPICS="$(TOPICS)" INTENTS="$(INTENTS)"
+
+QUICK = $(filter $(LONG),$(TOPICS)) $(filter-out $(LONG) $(TIMED),$(TOPICS))
+PARTS = $(QUICK) holdout $(TIMED) holdout-timed
+all-run:
+	@test -n "$(TOPICS)" && test -n "$(INTENTS)" || { echo "make test-all cannot read which checks there are"; exit 1; }
+	@mkdir -p tmp/all && for p in $(PARTS); do echo none > tmp/all/$$p.code; : > tmp/all/$$p.log; done
+	@$(MAKE) --no-print-directory -k -j $(JOBS) all-holdout $(QUICK:%=all-%) || true
+	@$(MAKE) --no-print-directory -k -j 1 $(TIMED:%=all-%) all-holdout-timed || true
+	@cat $(PARTS:%=tmp/all/%.log) | awk -v bad="$$(cat $(PARTS:%=tmp/all/%.code) | grep -vcx 0)" ' \
+	  / checks pass against / { ok += $$2; all += $$4 } \
+	  /^intent [0-9A-Z]+: / { cases += $$3; there += $$5 } \
+	  END { printf "test-all: %d of %d groups of checks and %d of %d cases of the holdouts passed, %d of $(words $(PARTS)) parts are red\n", ok, all, cases, there, bad; \
+	    exit bad != 0 || ok != all || cases != there || !all || !there }'
+
+# Each intent is a start of its own, and the exit code is 1 if one of them is red.
+ASK = red=0; for i in $(1); do uv run -q holdout/run.py --intent $$i --detail || red=1; done; for i in $(2); do uv run -q holdout/run.py --gpu --intent $$i --detail || red=1; done; exit $$red
+all-%: RUN = CHECK_TMP="$(if $(filter $(TIMED),$*),,$(CURDIR)/tmp/check/all-$*)" uv run -q check/run.py $*
+all-holdout: RUN = $(call ASK,$(filter-out $(TIMED_INTENTS),$(INTENTS)),$(filter-out $(TIMED_INTENTS),$(GPU_INTENTS)))
+all-holdout-timed: RUN = $(call ASK,$(filter $(TIMED_INTENTS),$(INTENTS)),$(filter $(TIMED_INTENTS),$(GPU_INTENTS)))
+all-%:
+	@begun=$$(date +%s); ($(RUN)) > tmp/all/$*.log 2>&1; code=$$?; echo $$code > tmp/all/$*.code; echo "$*: exit code $$code, $$(($$(date +%s) - begun)) s"; \
+	[ $$code = 0 ] || { grep -A3 -E '✕|^Traceback|^  .*: ' tmp/all/$*.log | head -40; false; }
 
 # Where to: make install ROOT=./tmp/x puts it into ./tmp/x/bin. Without a word it is where cargo puts programs.
 install: ## install the program: make install ROOT=FOLDER

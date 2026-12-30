@@ -46,6 +46,8 @@ A check whose program is missing fails, it isn't left out. The one exception is 
 
 `make holdout` runs a second set of checks, in `holdout/`. They are written from what the program should do, and not from its code. Don't read or edit that folder while you build the feature that it checks.
 
+`make test-all` runs both sets, and the holdouts once more with the GPU. It counts them and is red if anything is missing. Run it with `make lint` before a merge.
+
 `make faults` plants one fault at a time in a test build and shows that some check notices each. It takes over an hour. `make faults TOPIC=light` takes only those of one topic.
 
 ## Where things are
