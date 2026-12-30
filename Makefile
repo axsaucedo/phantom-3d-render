@@ -39,6 +39,7 @@ LONG := light shapes motion live wide
 # Both lists come from the programs themselves, which name what there is when they are asked for something that is not.
 TOPICS = $(shell uv run -q check/run.py none 2>&1 | sed -n 's/.*there are //p' | tr -d ,)
 INTENTS = $(shell uv run -q holdout/run.py --intent 99 2>&1 | sed -n 's/.*choose from //p' | tr -d "',()")
+# Written by hand: those that holdout/run.py asks again with --gpu. A new one there has to come in here too.
 GPU_INTENTS := 2 3 4 5 6 7 8 9 10 11 12
 NEEDS := uv cargo git ffmpeg ffprobe node tmux
 PLACES := /Applications/Blender.app /Applications/Godot.app $(HOME)/.local/bin/ph $(ASSETS)/samples $(ASSETS)/validator $(ASSETS)/generated tmp/gltf-validator
