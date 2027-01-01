@@ -345,6 +345,10 @@ def film_said():
             time.sleep(1)
             left = settled(folder, want)
             yield f"{name}, {ends}", None if left == want and (program.returncode == 0) == (ends == "the film is done") else f"exit {program.returncode}: {err[:200]}, left {left}"
+    # A film into /dev/null is written as it is, so no file is named to the watcher. Its shell has the user's variables.
+    got = subprocess.run(["/dev/null" if w == out else w for w in [*words[:-1], "0.1"]], capture_output=True, env=CLEAN | {"PATH": f"{false.parent}:/usr/bin:/bin", "name": str(theirs)}, timeout=60)
+    time.sleep(1)
+    yield "nor is a variable of the user", None if got.returncode == 0 and theirs.exists() else f"exit {got.returncode}: {got.stderr[:200]}, left {listing(folder)}"
 
 
 def places():

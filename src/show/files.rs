@@ -95,7 +95,8 @@ impl Drop for Draft {
 /// The second pipe is the standard output of a program that writes the file for us. It ends when that program does, and nothing that comes through it is
 /// taken for a name. A shell gets no other pipe than its three without unsafe code, so its own standard output is the end that it reads from.
 static WATCHER: LazyLock<Option<(Mutex<ChildStdin>, PipeWriter)>> = LazyLock::new(|| {
-    let wait = "trap '' INT TERM HUP QUIT; cat <&1 >/dev/null & while IFS= read -r next; do name=$next; done; wait; [ ! -e \"$name\" ] && [ ! -L \"$name\" ] || rm -f -- \"$name\"";
+    let wait =
+        "trap '' INT TERM HUP QUIT; name=; cat <&1 >/dev/null & while IFS= read -r next; do name=$next; done; wait; [ ! -e \"$name\" ] && [ ! -L \"$name\" ] || rm -f -- \"$name\"";
     let (said, says) = std::io::pipe().ok()?;
     let started = Command::new("/bin/sh").args(["-c", wait]).stdin(Stdio::piped()).stdout(said).stderr(Stdio::null()).spawn();
     Some((Mutex::new(started.ok()?.stdin?), says))
