@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 E3D = Path(os.environ.get("E3D_PROGRAM", ROOT / "target/release/e3d"))
 ASSETS = Path(os.environ.get("ENGINE_ASSETS", ROOT / "tmp/assets"))
 LIMITS = json.loads((ROOT / "check/limits.json").read_text())
-TMP = ROOT / "tmp/check"
+# make test-all gives each topic a folder of its own, since some that run at once write files of the same name.
+TMP = Path(os.environ.get("CHECK_TMP") or ROOT / "tmp/check")
 BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender"
 
 # What decides the look is set by each check, never taken from the terminal that runs it.

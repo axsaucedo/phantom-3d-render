@@ -20,6 +20,7 @@ jobs:
       - run: pipx install uv==0.8.13
       # The checks build without a network.
       - run: cargo fetch --locked
+      - run: pipx install ruff==0.16.6
       - run: make lint
       - run: make test TOPIC="command examples"
 

@@ -1,5 +1,5 @@
 """The scene tree: Godot's transforms, live, and the names and order of COMMANDS.md."""
-import importlib.util, json, math, random, subprocess
+import json, math, random, subprocess
 
 import numpy as np
 

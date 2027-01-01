@@ -20,7 +20,8 @@ import broken, gpu, lab, live, motion, release, screen, surfaces
 from scenes import camera, local, look, node, quat, truth, walk, write
 
 ROOT = Path(__file__).resolve().parent.parent
-TMP = ROOT / "tmp" / "holdout"
+# make test-all gives each start a folder of its own, since a start empties `out` in it and some run at once.
+TMP = Path(os.environ.get("HOLDOUT_TMP") or ROOT / "tmp" / "holdout").resolve()
 ASSETS = Path(os.environ.get("ENGINE_ASSETS", ROOT / "tmp" / "assets"))
 results, escaped = [], []
 GPU, DRAWS = False, ("draw", "raw", "at", "film", "view")

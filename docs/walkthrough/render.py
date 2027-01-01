@@ -40,7 +40,7 @@ SHOTS = [
     ("17-scripts", 100, 0, f"{E3D} run < tmp/script-lines"),
     ("18-check", 120, 0, f"{E3D} check {S}/Duck/glTF/Duck.gltf {S}/SheenChair/glTF/SheenChair.gltf tmp/half.glb"),
     ("19-broken", 130, 0, f"{E3D} draw tmp/half.glb -o tmp/half.png; {E3D} draw {S}/Duck/glTF/Duck.gltf -o tmp/duck.png --camera nobody"),
-    ("20-raw", 90, 0, f"uv run -q --no-project --with numpy python -c \"import numpy; d = numpy.load('tmp/numbers/depth.npy'); print(d.shape, d[200, 320])\"; " + f"{E3D} at {S}/Duck/glTF/Duck.gltf 320 200"),
+    ("20-raw", 90, 0, "uv run -q --no-project --with numpy python -c \"import numpy; d = numpy.load('tmp/numbers/depth.npy'); print(d.shape, d[200, 320])\"; " + f"{E3D} at {S}/Duck/glTF/Duck.gltf 320 200"),
     ("21-plain", 120, 0, f"{E3D} at scenes/street.scene 300 105 | cat; NO_COLOR=1 {E3D} check {S}/Duck/glTF/Duck.gltf"),
     ("22-halves", 80, 26, f"TERM=xterm-256color {E3D} view scenes/street.scene", [2.5, " ", 0.6]),
     ("23-time", 90, 0, f"time {E3D} draw {S}/FlightHelmet/glTF/FlightHelmet.gltf -o tmp/flight.png --threads 1"),

@@ -45,6 +45,8 @@ Why: a limit that follows the program checks nothing.
 
 `holdout/` holds a second set of checks, run by `make holdout`. They are written from what the program should do, by somebody who does not build the feature, and whoever builds a feature does not read or edit that folder.
 
+`make test-all` runs both sets, topics and intents side by side, each with a folder of its own, and then alone what measures seconds or pace. `make faults` is not in it, since it judges the checks.
+
 Why: they find what the builder did not think of, and what a repair breaks.
 
 ## Planted faults check the checks
