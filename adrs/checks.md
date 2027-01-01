@@ -63,6 +63,6 @@ Why: the machine is usually shared.
 
 ## The full run needs one Mac, and GitHub runs a part
 
-The full run needs macOS with Blender, Godot, ffmpeg, Node, ph and the test files of `make setup`. CONTRIBUTING.md has the list. `.github/workflows/check.yml` runs `make lint` and the topics `command` and `examples` on macOS for a pull request, and builds and starts the program on Linux. `.github/workflows/release.yml` packs the program for four systems into a draft release when a tag `v*` is pushed.
+The full run needs macOS with Blender, Godot, ffmpeg, Node, ph and the test files of `make setup`. CONTRIBUTING.md has the list. `.github/workflows/check.yml` runs `make lint` and the topics `command` and `examples` on macOS, and builds and starts the program on Linux. `.github/workflows/release.yml` packs the program for four systems into a draft release, for the tag that it is started with. Both start only by hand.
 
 Why: the test files have many licences and stay out of the repository, and Blender and Godot are not on a hosted runner.
