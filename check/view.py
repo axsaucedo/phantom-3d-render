@@ -327,7 +327,7 @@ def in_ph():
     shutil.rmtree(home, ignore_errors=True)
     for folder in ("home/stores", "files"):
         (home / folder).mkdir(parents=True)
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(home / "home"), "LANG": "en_US.UTF-8", "SHELL": "/bin/sh", "PH_DEFAULT_CMD": "/bin/sh", "PH_SOCK": str(home / "s"), "PH_DIR": str(home / "home"), "PH_STORES": str(home / "home/stores"), "TERM": "xterm-ghostty", "TMPDIR": str(home / "files")}
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home / "home"), "LANG": "en_US.UTF-8", "SHELL": "/bin/sh", "PH_DEFAULT_CMD": "/bin/sh", "PH_NO_PHANTOM": "1", "PH_SOCK": str(home / "s"), "PH_DIR": str(home / "home"), "PH_STORES": str(home / "home/stores"), "TERM": "xterm-ghostty", "TMPDIR": str(home / "files")}
     env |= {k: os.environ[k] for k in ("E3D_FAULT",) if k in os.environ}
     ph = lambda *a: subprocess.run([PH, *map(str, a)], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
     daemon = start_ph(home, env)
@@ -455,7 +455,7 @@ def low_window(name):
     shutil.rmtree(home, ignore_errors=True)
     for folder in ("home/stores", "files"):
         (home / folder).mkdir(parents=True)
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(home / "home"), "LANG": "en_US.UTF-8", "SHELL": "/bin/sh", "PH_DEFAULT_CMD": "/bin/sh", "PH_SOCK": str(home / "s"), "PH_DIR": str(home / "home"), "PH_STORES": str(home / "home/stores"), "TERM": "xterm-ghostty", "TMPDIR": str(home / "files")}
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home / "home"), "LANG": "en_US.UTF-8", "SHELL": "/bin/sh", "PH_DEFAULT_CMD": "/bin/sh", "PH_NO_PHANTOM": "1", "PH_SOCK": str(home / "s"), "PH_DIR": str(home / "home"), "PH_STORES": str(home / "home/stores"), "TERM": "xterm-ghostty", "TMPDIR": str(home / "files")}
     env |= {k: os.environ[k] for k in ("E3D_FAULT",) if k in os.environ}
     ph = lambda *a: subprocess.run([PH, *map(str, a)], env=env, capture_output=True, text=True, timeout=60).stdout.strip()
     daemon = start_ph(home, env)
