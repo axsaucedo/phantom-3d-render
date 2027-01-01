@@ -1,7 +1,7 @@
+# Started by hand: gh workflow run check.yml --ref BRANCH
 # What can be checked without the test models, Blender, Godot and ph. The rest runs on a Mac that has them: make setup, then make test.
 name: check
 on:
-  pull_request:
   workflow_dispatch:
 
 permissions:

@@ -1,8 +1,7 @@
+# Started by hand, for a tag that is on GitHub already: gh workflow run release.yml --ref TAG
 # Packs the program for four systems into a draft release. Nobody sees a draft: somebody has to look at it and publish it.
 name: release
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
