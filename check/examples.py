@@ -1,10 +1,11 @@
 """The models and scenes in examples/, which a stranger sees first: whole, drawn, and made by the script beside them."""
-import subprocess
+import re, subprocess
 
 import numpy as np
 from PIL import Image
 
-from tool import ROOT, TMP, ask, check, run
+from tool import E3D, ROOT, TMP, ask, check, run
+from view import Terminal
 
 EXAMPLES = ROOT / "examples"
 FOLDER = TMP / "examples"
@@ -30,6 +31,18 @@ def checks():
         part = 0 if out.returncode else seen(picture)
         cases.append((file.name, None if part > 0.05 else f"exit {out.returncode}, {part:.1%} is not ground: {out.stderr[:200]}"))
     yield "each draws a picture that is not only ground", "own", cases
+
+    # As a reader types them. The models of a scene are its parts and need no line.
+    lines = re.findall(r"^e3d view examples/(\S+\.glb) (.+)$", (ROOT / "README.md").read_text(), re.M)
+    parts = {name for s in scenes for name in re.findall(r"file=(\S+)", s.read_text())}
+    cases = [("every model has its line", None if sorted(name for name, _ in lines) == sorted({m.name for m in models} - parts) else str(lines))]
+    for name, options in lines:
+        seen_in = Terminal(E3D, "view", EXAMPLES / name, *options.split(), "--size", "320x200", "--threads", "2")
+        moves = seen_in.listen(60, lambda seen_in=seen_in: len({p[2] for p in seen_in.pictures}) > 1)
+        seen_in.key("q")
+        code = seen_in.ended()
+        cases.append((name, None if moves and code == 0 else f"{len(seen_in.pictures)} pictures, moves: {moves}, exit {code}"))
+    yield "each line of the README opens its model in a terminal, and it moves", "own", cases
 
     # The film in the README runs in a loop.
     first, half, last = (FOLDER / f"at{i}.png" for i in (0, 4, 8))
