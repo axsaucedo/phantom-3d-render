@@ -552,9 +552,9 @@ def flower():
     gold = model.material("Gold", (0.5, 0.25, 0.02, 1), 0.0, 0.6, (0.85, 0.42, 0.05))
     dust = model.mesh("dust", model.shape(ball(0.035, 0.05, 0.035, 8, 6), uv=False), gold)
     model.node("heart", top, translation=[0, 0.08, 0], mesh=model.mesh("heart", model.shape(ball(0.13, 0.11, 0.13, 16, 10), uv=False), gold))
-    for i in range(18):  # as the seeds of a sunflower stand
+    for i in range(18):  # as the seeds of a sunflower stand, at heights that no processor rounds another way
         far, angle = 0.11 * (i + 0.5) ** 0.5 / 18**0.5 * 1.5, i * 2.39996
-        model.node(f"dust{i}", top, translation=four([far * cos(angle), 0.24 - far * 0.5, far * sin(angle)]), mesh=dust)
+        model.node(f"dust{i}", top, translation=four([far * cos(angle), 0.2401 - far * 0.5, far * sin(angle)]), mesh=dust)
     green = model.material("Green", (0.10, 0.42, 0.20, 1), 0.0, 0.6, doubleSided=True)
     stem = lambda v: stack(0.16 * sin(v * 2.6) - 0.083, -1.5 + 2.4 * v, 0.02 * sin(v * 5))
     model.node("stem", mesh=model.mesh("stem", model.shape(tube(stem, lambda v: 0.055 + 0.02 * (1 - v), 10, 20), uv=False), green))
