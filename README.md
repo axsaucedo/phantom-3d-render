@@ -46,7 +46,7 @@ On a Mac, `e3d view examples/deep.scene --gpu` is smoother and can be larger. [W
 
 ## Models to try
 
-![Six models: a robot that waves, a pink flower, three gears, a planet with rings and a moon, an island in the air with a house, and a metal knot](docs/models.png)
+![Six models: a robot that waves, a pink flower, three gears, a planet with a ring and a moon, an island in the air with a house, and a metal knot](docs/models.png)
 
 Each is one small file in [examples/](examples), and each line shows it in motion. `--play` names the animation: without it a model stands still.
 
@@ -64,7 +64,7 @@ e3d view examples/knot.glb --play turn
 - `gears.glb`: three wheels of 24, 16 and 12 teeth that turn each other
 - `planet.glb`: a picture wrapped round a ball, and a ring that lets light through
 - `island.glb`: flat triangles, with a house, trees and clouds
-- `knot.glb`: scales that come from a normal map and not from the shape
+- `knot.glb`: scales that come from its textures and not from the shape
 
 [examples/make.py](examples/make.py) makes them from formulas. Change one and make it again with `uv run examples/make.py`.
 

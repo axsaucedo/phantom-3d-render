@@ -37,7 +37,7 @@ def checks():
     parts = {name for s in scenes for name in re.findall(r"file=(\S+)", s.read_text())}
     cases = [("every model has its line", None if sorted(name for name, _ in lines) == sorted({m.name for m in models} - parts) else str(lines))]
     for name, options in lines:
-        seen_in = Terminal(E3D, "view", EXAMPLES / name, *options.split(), "--size", "320x200")
+        seen_in = Terminal(E3D, "view", EXAMPLES / name, *options.split(), "--size", "320x200", "--threads", "2")
         moves = seen_in.listen(60, lambda seen_in=seen_in: len({p[2] for p in seen_in.pictures}) > 1)
         seen_in.key("q")
         code = seen_in.ended()
