@@ -44,6 +44,30 @@ e3d at examples/deep.scene 320 200
 
 On a Mac, `e3d view examples/deep.scene --gpu` is smoother and can be larger. [WALKTHROUGH.md](WALKTHROUGH.md) shows every feature in 22 steps, with pictures of the real program, and [COMMANDS.md](COMMANDS.md) has every command, option and answer.
 
+## Models to try
+
+![Six models: a robot that waves, a pink flower, three gears, a planet with rings and a moon, an island in the air with a house, and a metal knot](docs/models.png)
+
+Each is one small file in [examples/](examples), and each line shows it in motion. `--play` names the animation: without it a model stands still.
+
+```sh
+e3d view examples/robot.glb --play wave
+e3d view examples/flower.glb --play bloom
+e3d view examples/gears.glb --play turn
+e3d view examples/planet.glb --play turn
+e3d view examples/island.glb --play float
+e3d view examples/knot.glb --play turn
+```
+
+- `robot.glb`: the hand hangs on the arm and the arm on the body, so the hand follows
+- `flower.glb`: each petal has two forms, open and closed, and the animation mixes them
+- `gears.glb`: three wheels of 24, 16 and 12 teeth that turn each other
+- `planet.glb`: a picture wrapped round a ball, and a ring that lets light through
+- `island.glb`: flat triangles, with a house, trees and clouds
+- `knot.glb`: scales that come from a normal map and not from the shape
+
+[examples/make.py](examples/make.py) makes them from formulas. Change one and make it again with `uv run examples/make.py`.
+
 ## What works
 
 - Loading glTF 2.0 with textures, metallic-roughness materials, normal maps, see-through surfaces, animations, bones and morph targets, and the extensions `KHR_lights_punctual`, `KHR_materials_unlit` and `KHR_texture_transform`
